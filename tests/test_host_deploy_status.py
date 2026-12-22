@@ -144,8 +144,7 @@ class Process:
 
 
 async def test_ssh_transport_and_failures(binding, monkeypatch):
-    collector = deploy_status_mod.DeployStatus({'worker': binding}, timeout_s=.01)
-    argv = collector.argv(binding)
+    argv = deploy_status_mod.DeployStatus({'worker': binding}).argv(binding)
     assert argv[:6] == ('ssh', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', 'fixture-alias')
     assert argv[6].startswith('python3 -I -S -B -c ')
     cases = [(json.dumps(helper.collect(binding, fixture_run)).encode(), b'', False, None),
@@ -153,6 +152,8 @@ async def test_ssh_transport_and_failures(binding, monkeypatch):
              (b'{}', b'SECRET' * 2000, False, 'invalid_reply'), (b'', b'', True, 'host_unreachable')]
     for out, err, blocked, error in cases:
         process = Process(out, err, blocked)
+        # Only the blocked exchange may end by timeout. On a loaded machine a short limit also cuts off the others.
+        collector = deploy_status_mod.DeployStatus({'worker': binding}, timeout_s=.01 if blocked else 30)
 
         async def spawn(*args, **kwargs):
             assert args == argv
