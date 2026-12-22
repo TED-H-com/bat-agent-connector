@@ -1,5 +1,5 @@
 // Generated from desktop/src. Run: cd desktop && npm ci && npm run build:browser. Do not edit.
-//#region \0rolldown/runtime.js
+// \0rolldown/runtime.js
 var __defProp = Object.defineProperty;
 var __esmMin = (fn, res, err) => () => {
 	if (err) throw err[0];
@@ -18,8 +18,7 @@ var __exportAll = (all, no_symbols) => {
 	if (!no_symbols) __defProp(target, Symbol.toStringTag, { value: "Module" });
 	return target;
 };
-//#endregion
-//#region src/relative-age.js
+// src/relative-age.js
 function relativeAgeTranslator(locale = "en") {
 	const strings = relativeAgeStrings[String(locale).toLowerCase().startsWith("zh") ? "zh-TW" : "en"];
 	return (key, vars = {}) => (strings[key] ?? key).replace(/\{(\w+)\}/g, (_, name) => String(vars[name] ?? ""));
@@ -57,8 +56,7 @@ var init_relative_age = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/health-fact.js
+// src/health-fact.js
 function healthReadError(reason, error) {
 	return reason === "host_unreachable" && error?.unchangedDeadline === true ? null : error;
 }
@@ -114,8 +112,7 @@ var init_health_fact = __esmMin((() => {
 	init_relative_age();
 	time$2 = (value) => typeof value === "number" && Number.isFinite(value) ? value : typeof value === "string" && value ? Date.parse(value) : NaN;
 }));
-//#endregion
-//#region src/health-summary.js
+// src/health-summary.js
 init_health_fact();
 function healthSummaryContent(projection, { h, t }) {
 	const summary = projection.summary;
@@ -176,8 +173,7 @@ function healthSummaryContent(projection, { h, t }) {
 		}, t("health_checking")) : null
 	].filter(Boolean);
 }
-//#endregion
-//#region src/managed-service.js
+// src/managed-service.js
 async function managedServiceControls(root, { h, t, managedControl, errorBox, guard, onStarted }) {
 	const box = h("section", { "data-managed-service": "" });
 	const facts = h("p", {
@@ -313,8 +309,7 @@ async function managedServiceControls(root, { h, t, managedControl, errorBox, gu
 	}
 	return status;
 }
-//#endregion
-//#region src/startup-role.js
+// src/startup-role.js
 function startupRoleChoice({ h, t, errorBox, snapshot, select }) {
 	let busy = false;
 	const info = h("div", { "aria-live": "polite" });
@@ -357,8 +352,7 @@ function startupRoleChoice({ h, t, errorBox, snapshot, select }) {
 		"aria-labelledby": "startup-role-title"
 	}, h("h2", { id: "startup-role-title" }, t("desktop_role_title")), h("p", {}, t("desktop_role_help")), ...options, info);
 }
-//#endregion
-//#region src/ui/dom.js
+// src/ui/dom.js
 function place(node, method, ...children) {
 	const kept = children.flat(Infinity).filter((child) => child !== null && child !== void 0 && child !== false);
 	node[method](...kept);
@@ -382,8 +376,7 @@ function h$1(tag, attrs = {}, ...children) {
 	}
 	return el;
 }
-//#endregion
-//#region src/operation-audit-strings.js
+// src/operation-audit-strings.js
 var operationAuditStrings;
 var init_operation_audit_strings = __esmMin((() => {
 	operationAuditStrings = {
@@ -403,8 +396,7 @@ var init_operation_audit_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/health-strings.js
+// src/health-strings.js
 var healthStrings;
 var init_health_strings = __esmMin((() => {
 	healthStrings = {
@@ -468,8 +460,7 @@ var init_health_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/session-archive-strings.js
+// src/session-archive-strings.js
 var sessionArchiveStrings;
 var init_session_archive_strings = __esmMin((() => {
 	sessionArchiveStrings = {
@@ -527,8 +518,7 @@ var init_session_archive_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/connection-operation-strings.js
+// src/connection-operation-strings.js
 var connectionOperationStrings;
 var init_connection_operation_strings = __esmMin((() => {
 	connectionOperationStrings = {
@@ -568,8 +558,7 @@ var init_connection_operation_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/setup-observation-strings.js
+// src/setup-observation-strings.js
 var setupObservationStrings;
 var init_setup_observation_strings = __esmMin((() => {
 	setupObservationStrings = {
@@ -619,8 +608,7 @@ var init_setup_observation_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/result-sources-strings.js
+// src/result-sources-strings.js
 var resultSourcesStrings;
 var init_result_sources_strings = __esmMin((() => {
 	resultSourcesStrings = {
@@ -638,8 +626,7 @@ var init_result_sources_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/earlier-drafts-strings.js
+// src/earlier-drafts-strings.js
 var earlierDraftStrings;
 var init_earlier_drafts_strings = __esmMin((() => {
 	earlierDraftStrings = {
@@ -1045,8 +1032,7 @@ var init_earlier_drafts_strings = __esmMin((() => {
 		earlierDraftStrings["zh-TW"]["earlier_field_" + name] = zh;
 	}
 }));
-//#endregion
-//#region src/pm-external-history-strings.js
+// src/pm-external-history-strings.js
 var externalHistoryStrings;
 var init_pm_external_history_strings = __esmMin((() => {
 	externalHistoryStrings = {
@@ -1292,8 +1278,7 @@ var init_pm_external_history_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-adopt-start-strings.js
+// src/pm-adopt-start-strings.js
 var adoptStartStrings;
 var init_pm_adopt_start_strings = __esmMin((() => {
 	adoptStartStrings = {
@@ -1395,8 +1380,7 @@ var init_pm_adopt_start_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-work-profile-strings.js
+// src/pm-work-profile-strings.js
 var workProfileStrings;
 var init_pm_work_profile_strings = __esmMin((() => {
 	workProfileStrings = {
@@ -1540,8 +1524,7 @@ var init_pm_work_profile_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/workbench-strings.js
+// src/workbench-strings.js
 var workbenchStrings$1;
 var init_workbench_strings = __esmMin((() => {
 	workbenchStrings$1 = {
@@ -1673,8 +1656,7 @@ var init_workbench_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/work-paths-strings.js
+// src/work-paths-strings.js
 var workPathsStrings;
 var init_work_paths_strings = __esmMin((() => {
 	workPathsStrings = {
@@ -1806,8 +1788,7 @@ var init_work_paths_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/diagnostics-strings.js
+// src/diagnostics-strings.js
 var diagnosticsStrings;
 var init_diagnostics_strings = __esmMin((() => {
 	diagnosticsStrings = {
@@ -2045,8 +2026,7 @@ var init_diagnostics_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-overview-assessment-strings.js
+// src/pm-overview-assessment-strings.js
 var overviewAssessmentStrings;
 var init_pm_overview_assessment_strings = __esmMin((() => {
 	overviewAssessmentStrings = {
@@ -2178,8 +2158,7 @@ var init_pm_overview_assessment_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-overview-strings.js
+// src/pm-overview-strings.js
 var overviewStrings;
 var init_pm_overview_strings = __esmMin((() => {
 	overviewStrings = {
@@ -2319,8 +2298,7 @@ var init_pm_overview_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-schedule-strings.js
+// src/pm-schedule-strings.js
 var scheduleStrings;
 var init_pm_schedule_strings = __esmMin((() => {
 	scheduleStrings = {
@@ -2422,8 +2400,7 @@ var init_pm_schedule_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-work-view-strings.js
+// src/pm-work-view-strings.js
 var workViewStrings;
 var init_pm_work_view_strings = __esmMin((() => {
 	workViewStrings = {
@@ -2623,8 +2600,7 @@ var init_pm_work_view_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/ui/ui-strings.js
+// src/ui/ui-strings.js
 function reasonLabel(t, reason) {
 	return t("ui_reason_" + (Object.hasOwn(reasonLabels, reason) ? reason : "unavailable"));
 }
@@ -3146,8 +3122,7 @@ var init_ui_strings = __esmMin((() => {
 		uiStrings["zh-TW"]["ui_reason_" + reason] = labels[1];
 	}
 }));
-//#endregion
-//#region src/board-github-strings.js
+// src/board-github-strings.js
 var boardGitHubStrings;
 var init_board_github_strings = __esmMin((() => {
 	boardGitHubStrings = {
@@ -3241,8 +3216,7 @@ var init_board_github_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/global-strings.js
+// src/global-strings.js
 var globalStrings;
 var init_global_strings = __esmMin((() => {
 	init_board_github_strings();
@@ -3679,8 +3653,7 @@ var init_global_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-ahp-observer-strings.js
+// src/pm-ahp-observer-strings.js
 var ahpObserverStrings;
 var init_pm_ahp_observer_strings = __esmMin((() => {
 	ahpObserverStrings = {
@@ -3796,8 +3769,7 @@ var init_pm_ahp_observer_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-maintenance-repairs-strings.js
+// src/pm-maintenance-repairs-strings.js
 var pmMaintenanceRepairsStrings;
 var init_pm_maintenance_repairs_strings = __esmMin((() => {
 	pmMaintenanceRepairsStrings = {
@@ -4031,8 +4003,7 @@ var init_pm_maintenance_repairs_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-quality-reviews-strings.js
+// src/pm-quality-reviews-strings.js
 var pmQualityReviewsStrings;
 var init_pm_quality_reviews_strings = __esmMin((() => {
 	pmQualityReviewsStrings = {
@@ -4290,8 +4261,7 @@ var init_pm_quality_reviews_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-quality-projection-strings.js
+// src/pm-quality-projection-strings.js
 var qualityProjectionStrings;
 var init_pm_quality_projection_strings = __esmMin((() => {
 	qualityProjectionStrings = {
@@ -4369,8 +4339,7 @@ var init_pm_quality_projection_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-work-deliveries-strings.js
+// src/pm-work-deliveries-strings.js
 var workDeliveryStrings;
 var init_pm_work_deliveries_strings = __esmMin((() => {
 	workDeliveryStrings = {
@@ -4494,8 +4463,7 @@ var init_pm_work_deliveries_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-work-batches-strings.js
+// src/pm-work-batches-strings.js
 var pmWorkBatchesStrings;
 var init_pm_work_batches_strings = __esmMin((() => {
 	pmWorkBatchesStrings = {
@@ -4691,8 +4659,7 @@ var init_pm_work_batches_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-maintenance-findings-strings.js
+// src/pm-maintenance-findings-strings.js
 var maintenanceFindingStrings;
 var init_pm_maintenance_findings_strings = __esmMin((() => {
 	maintenanceFindingStrings = {
@@ -4782,8 +4749,7 @@ var init_pm_maintenance_findings_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/ui/finding-name.js
+// src/ui/finding-name.js
 function plain(value) {
 	return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
@@ -4934,8 +4900,7 @@ var init_finding_name = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-maintenance-review-strings.js
+// src/pm-maintenance-review-strings.js
 var rows$1, maintenanceReviewStrings;
 var init_pm_maintenance_review_strings = __esmMin((() => {
 	rows$1 = {
@@ -5150,8 +5115,7 @@ var init_pm_maintenance_review_strings = __esmMin((() => {
 	};
 	maintenanceReviewStrings = Object.fromEntries(["en", "zh-TW"].map((locale, index) => [locale, Object.fromEntries(Object.entries(rows$1).map(([key, value]) => ["pmrv_" + key, value[index]]))]));
 }));
-//#endregion
-//#region src/pm-spec-materialization-strings.js
+// src/pm-spec-materialization-strings.js
 var rows, pmSpecMaterializationStrings;
 var init_pm_spec_materialization_strings = __esmMin((() => {
 	rows = {
@@ -5189,8 +5153,7 @@ var init_pm_spec_materialization_strings = __esmMin((() => {
 	};
 	pmSpecMaterializationStrings = Object.fromEntries(["en", "zh-TW"].map((locale, index) => [locale, Object.fromEntries(Object.entries(rows).map(([key, value]) => ["psm_" + key, value[index]]))]));
 }));
-//#endregion
-//#region src/pm-maintenance-checks-strings.js
+// src/pm-maintenance-checks-strings.js
 var maintenanceCheckStrings;
 var init_pm_maintenance_checks_strings = __esmMin((() => {
 	maintenanceCheckStrings = {
@@ -5318,8 +5281,7 @@ var init_pm_maintenance_checks_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-maintenance-observation-strings.js
+// src/pm-maintenance-observation-strings.js
 var maintenanceObservationStrings;
 var init_pm_maintenance_observation_strings = __esmMin((() => {
 	maintenanceObservationStrings = {
@@ -5477,8 +5439,7 @@ var init_pm_maintenance_observation_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-maintenance-policy-strings.js
+// src/pm-maintenance-policy-strings.js
 var pmMaintenancePolicyStrings;
 var init_pm_maintenance_policy_strings = __esmMin((() => {
 	pmMaintenancePolicyStrings = {
@@ -5698,8 +5659,7 @@ var init_pm_maintenance_policy_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-release-baseline-strings.js
+// src/pm-release-baseline-strings.js
 var pmReleaseBaselineStrings;
 var init_pm_release_baseline_strings = __esmMin((() => {
 	pmReleaseBaselineStrings = {
@@ -5839,8 +5799,7 @@ var init_pm_release_baseline_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-dependencies-strings.js
+// src/pm-dependencies-strings.js
 var dependencyStrings;
 var init_pm_dependencies_strings = __esmMin((() => {
 	dependencyStrings = {
@@ -6102,8 +6061,7 @@ var init_pm_dependencies_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-package-handoff-strings.js
+// src/pm-package-handoff-strings.js
 var pmPackageHandoffStrings;
 var init_pm_package_handoff_strings = __esmMin((() => {
 	pmPackageHandoffStrings = {
@@ -6197,8 +6155,7 @@ var init_pm_package_handoff_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-discussions-strings.js
+// src/pm-discussions-strings.js
 var discussionStrings;
 var init_pm_discussions_strings = __esmMin((() => {
 	discussionStrings = {
@@ -6516,8 +6473,7 @@ var init_pm_discussions_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-effective-route-strings.js
+// src/pm-effective-route-strings.js
 var pmEffectiveRouteStrings;
 var init_pm_effective_route_strings = __esmMin((() => {
 	pmEffectiveRouteStrings = {
@@ -6545,8 +6501,7 @@ var init_pm_effective_route_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-resources-strings.js
+// src/pm-resources-strings.js
 var resourceStrings;
 var init_pm_resources_strings = __esmMin((() => {
 	resourceStrings = {
@@ -6754,8 +6709,7 @@ var init_pm_resources_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-workbench-strings.js
+// src/pm-workbench-strings.js
 var workbenchStrings;
 var init_pm_workbench_strings = __esmMin((() => {
 	workbenchStrings = {
@@ -6939,8 +6893,7 @@ var init_pm_workbench_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-plan-proposal-strings.js
+// src/pm-plan-proposal-strings.js
 var pmPlanProposalStrings;
 var init_pm_plan_proposal_strings = __esmMin((() => {
 	pmPlanProposalStrings = {
@@ -7088,8 +7041,7 @@ var init_pm_plan_proposal_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-context-bundle-strings.js
+// src/pm-context-bundle-strings.js
 var pmContextBundleStrings;
 var init_pm_context_bundle_strings = __esmMin((() => {
 	pmContextBundleStrings = {
@@ -7141,8 +7093,7 @@ var init_pm_context_bundle_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-governance-strings.js
+// src/pm-governance-strings.js
 function panelActorLabel(t, actor) {
 	return [
 		"owner",
@@ -7396,8 +7347,7 @@ var init_pm_governance_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-lifecycle-strings.js
+// src/pm-lifecycle-strings.js
 var pmLifecycleStrings;
 var init_pm_lifecycle_strings = __esmMin((() => {
 	init_ui_strings();
@@ -7498,8 +7448,7 @@ var init_pm_lifecycle_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-issue-strings.js
+// src/pm-issue-strings.js
 var pmIssueStrings;
 var init_pm_issue_strings = __esmMin((() => {
 	pmIssueStrings = {
@@ -7571,8 +7520,7 @@ var init_pm_issue_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-register-strings.js
+// src/pm-register-strings.js
 var pmRegisterStrings;
 var init_pm_register_strings = __esmMin((() => {
 	pmRegisterStrings = {
@@ -7832,8 +7780,7 @@ var init_pm_register_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-spec-sources-strings.js
+// src/pm-spec-sources-strings.js
 function specSourceText(t, key, values = {}) {
 	const supplied = t(key, values);
 	if (supplied !== key) return supplied;
@@ -7957,8 +7904,7 @@ var init_pm_spec_sources_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-follow-up-strings.js
+// src/pm-follow-up-strings.js
 var pmFollowUpStrings;
 var init_pm_follow_up_strings = __esmMin((() => {
 	init_pm_governance_strings();
@@ -8227,8 +8173,7 @@ var init_pm_follow_up_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-follow-up-analysis-strings.js
+// src/pm-follow-up-analysis-strings.js
 var followUpAnalysisStrings;
 var init_pm_follow_up_analysis_strings = __esmMin((() => {
 	init_pm_governance_strings();
@@ -8347,8 +8292,7 @@ var init_pm_follow_up_analysis_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-brief-export-strings.js
+// src/pm-brief-export-strings.js
 var briefExportStrings;
 var init_pm_brief_export_strings = __esmMin((() => {
 	briefExportStrings = {
@@ -8402,8 +8346,7 @@ var init_pm_brief_export_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-work-packages-strings.js
+// src/pm-work-packages-strings.js
 var workPackageStrings;
 var init_pm_work_packages_strings = __esmMin((() => {
 	workPackageStrings = {
@@ -8613,8 +8556,7 @@ var init_pm_work_packages_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-sprint-strings.js
+// src/pm-sprint-strings.js
 var pmSprintStrings;
 var init_pm_sprint_strings = __esmMin((() => {
 	pmSprintStrings = {
@@ -8824,8 +8766,7 @@ var init_pm_sprint_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-kanban-strings.js
+// src/pm-kanban-strings.js
 var pmKanbanStrings;
 var init_pm_kanban_strings = __esmMin((() => {
 	pmKanbanStrings = {
@@ -9109,8 +9050,7 @@ var init_pm_kanban_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-meetings-strings.js
+// src/pm-meetings-strings.js
 var pmMeetingStrings;
 var init_pm_meetings_strings = __esmMin((() => {
 	init_pm_governance_strings();
@@ -9457,8 +9397,7 @@ var init_pm_meetings_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-strings.js
+// src/pm-strings.js
 var pmStrings;
 var init_pm_strings = __esmMin((() => {
 	init_pm_discussions_strings();
@@ -10266,8 +10205,7 @@ var init_pm_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/instruction-receipts-strings.js
+// src/instruction-receipts-strings.js
 var instructionReceiptStrings;
 var init_instruction_receipts_strings = __esmMin((() => {
 	instructionReceiptStrings = {
@@ -10309,8 +10247,7 @@ var init_instruction_receipts_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/create-record-strings.js
+// src/create-record-strings.js
 var createRecordStrings;
 var init_create_record_strings = __esmMin((() => {
 	createRecordStrings = {
@@ -10318,8 +10255,7 @@ var init_create_record_strings = __esmMin((() => {
 		"zh-TW": { create_project: "新增專案" }
 	};
 }));
-//#endregion
-//#region src/pm-work-start-strings.js
+// src/pm-work-start-strings.js
 var workStartStrings;
 var init_pm_work_start_strings = __esmMin((() => {
 	workStartStrings = {
@@ -10485,8 +10421,7 @@ var init_pm_work_start_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-work-result-strings.js
+// src/pm-work-result-strings.js
 var workResultStrings;
 var init_pm_work_result_strings = __esmMin((() => {
 	workResultStrings = {
@@ -10842,8 +10777,7 @@ var init_pm_work_result_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-work-follow-up-strings.js
+// src/pm-work-follow-up-strings.js
 var workFollowUpStrings;
 var init_pm_work_follow_up_strings = __esmMin((() => {
 	workFollowUpStrings = {
@@ -10981,8 +10915,7 @@ var init_pm_work_follow_up_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-work-publish-strings.js
+// src/pm-work-publish-strings.js
 var workPublishStrings;
 var init_pm_work_publish_strings = __esmMin((() => {
 	workPublishStrings = {
@@ -11104,8 +11037,7 @@ var init_pm_work_publish_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/fleet-strings.js
+// src/fleet-strings.js
 var FLEET_STRINGS;
 var init_fleet_strings = __esmMin((() => {
 	FLEET_STRINGS = {
@@ -11229,8 +11161,7 @@ var init_fleet_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/i18n.js
+// src/i18n.js
 function detectLocale(language = globalThis.navigator?.language || "en") {
 	return /^zh-(?:tw|hk|mo|hant)(?:-|$)/i.test(language) ? "zh-TW" : "en";
 }
@@ -14946,8 +14877,7 @@ var init_i18n = __esmMin((() => {
 	locale = initialLocale();
 	if (globalThis.document) document.documentElement.lang = locale;
 }));
-//#endregion
-//#region src/board-github.js
+// src/board-github.js
 init_i18n();
 init_board_github_strings();
 var boardGitHubText = (key, fallback = key) => (boardGitHubStrings[locale] || boardGitHubStrings.en)[key] || fallback;
@@ -15191,16 +15121,14 @@ function boardGitHubPanel({ t, api, alive, caps, form, permitted, workspaceId = 
 		}
 	};
 }
-//#endregion
-//#region src/managed-recovery.js
+// src/managed-recovery.js
 function managedRecoveryKey(code) {
 	if (!code) return null;
 	if (code === "MANAGED_RECOVERING") return "managed_service_recovering";
 	if (code === "MANAGED_RECOVERY_IDENTITY_CHANGED") return "managed_service_identity";
 	return "managed_service_retry";
 }
-//#endregion
-//#region src/central-service-status.js
+// src/central-service-status.js
 function pollFailure(error, at) {
 	const status = Number.isFinite(error.status) ? error.status : 200;
 	const code = error.code || "INVALID_EVENT_PAGE";
@@ -15261,8 +15189,7 @@ var clientReasons = [
 var clientActionCode = (reason) => `CLIENT_ACTION_${reason.toUpperCase()}`;
 var clientActionMessageKey = (reason) => `error_code_${clientActionCode(reason)}`;
 var clientActionReason = (code) => clientReasons.find((reason) => clientActionCode(reason) === code) || null;
-//#endregion
-//#region src/state/sessions.js
+// src/state/sessions.js
 var text$7 = (value) => typeof value === "string" ? value : "";
 function workspaceGroup(session) {
 	const host = text$7(session.host), id = text$7(session.workspace_id), name = text$7(session.workspace);
@@ -15408,8 +15335,7 @@ function sessionPill(session) {
 	};
 	return null;
 }
-//#endregion
-//#region src/fleet-status.js
+// src/fleet-status.js
 function fleetDiagnosis(row, { snapshot, readable, kind = "host" } = {}) {
 	const layers = row?.layers || {};
 	const reason = row?.code || row?.blocking;
@@ -15687,8 +15613,7 @@ var init_fleet_status = __esmMin((() => {
 		CONFIGURED_ROUTES_EXHAUSTED: "exhausted"
 	};
 }));
-//#endregion
-//#region src/health-display.js
+// src/health-display.js
 init_health_fact();
 init_fleet_status();
 var time$1 = (value) => typeof value === "number" && Number.isFinite(value) ? value : typeof value === "string" && value ? Date.parse(value) : NaN;
@@ -16024,8 +15949,7 @@ function takeHealthRenewal(health, now = Date.now()) {
 	health.bootstrapRenewal = false;
 	return null;
 }
-//#endregion
-//#region src/credential-storage-key.js
+// src/credential-storage-key.js
 function credentialStorageDigest(token) {
 	const input = new TextEncoder().encode("batc.dashboard.credential-refusal.v1\0" + token);
 	const bytes = new Uint8Array(Math.ceil((input.length + 9) / 64) * 64);
@@ -16149,8 +16073,7 @@ var init_credential_storage_key = __esmMin((() => {
 	];
 	rotate = (word, bits) => word >>> bits | word << 32 - bits;
 }));
-//#endregion
-//#region src/credential-refusals.js
+// src/credential-refusals.js
 function isCredentialRefusal(status, method, path) {
 	return status === 401 || status === 403 && method === "GET" && [
 		"/capabilities",
@@ -16254,8 +16177,7 @@ var init_credential_refusals = __esmMin((() => {
 	BROWSER_TOKEN_KEY = "batc.dashboard.token";
 	browserCredentialRefusals = credentialRefusals();
 }));
-//#endregion
-//#region src/workbench-mode.js
+// src/workbench-mode.js
 init_credential_refusals();
 function decideLayout({ search = "", policy } = {}) {
 	const requested = new URLSearchParams(search).get("workbench");
@@ -16268,8 +16190,7 @@ function decideLayout({ search = "", policy } = {}) {
 	});
 }
 var layoutDecision = decideLayout({ search: globalThis.location?.search || "" });
-//#endregion
-//#region src/pm-assessment-selection.js
+// src/pm-assessment-selection.js
 var digest$14 = /^[0-9a-f]{64}$/;
 var fields$3 = {
 	partition: /^[^\u0000-\u001f\u007f]{1,2048}$/,
@@ -16382,8 +16303,7 @@ function contextualAssessment(value, envelope, serverId) {
 		return ref?.review_id === value.review_id && ref.operation_id === value.operation_id && ref.version === value.version && ref.document_digest === value.document_digest;
 	}) || null;
 }
-//#endregion
-//#region src/session-navigation.js
+// src/session-navigation.js
 var projectViews$2 = new Set([
 	"overview",
 	"discussions",
@@ -16562,8 +16482,7 @@ function parseDiscussRefs(query) {
 		...normalizeDetails(params.get("title"), params.get("from"), params.get("report"))
 	};
 }
-//#endregion
-//#region src/ui/icons.js
+// src/ui/icons.js
 /*!
 ISC License
 
@@ -16892,8 +16811,7 @@ function icon(name, { label, size = 16 } = {}) {
 	}
 	return svg;
 }
-//#endregion
-//#region src/error-presentation.js
+// src/error-presentation.js
 var ApiError = class extends Error {
 	constructor(status, code, message, { localized = false } = {}) {
 		super(message || code);
@@ -16936,8 +16854,7 @@ function errorPresentation(error, t, { summary, fallback } = {}) {
 		message: message === text ? "" : message
 	};
 }
-//#endregion
-//#region src/ui/sheet-history.js
+// src/ui/sheet-history.js
 function sheetHistory({ show, hide, canRestore = () => true }) {
 	const id = crypto.randomUUID(), url = location.href;
 	const key = "batcSheet";
@@ -16986,8 +16903,7 @@ function sheetHistory({ show, hide, canRestore = () => true }) {
 		}
 	};
 }
-//#endregion
-//#region src/ui/components.js
+// src/ui/components.js
 init_i18n();
 init_ui_strings();
 var sequence = 0;
@@ -17661,8 +17577,7 @@ function dataTable({ columns, rows, rowKey, selected, onSelect = () => {}, expan
 	});
 	return root;
 }
-//#endregion
-//#region src/ui/time.js
+// src/ui/time.js
 init_relative_age();
 var MONTHS = [
 	"Jan",
@@ -17735,8 +17650,7 @@ function fullTime(value, { locale = "en" } = {}) {
 		timeZoneName: "long"
 	}).format(date);
 }
-//#endregion
-//#region src/ui/stamps.js
+// src/ui/stamps.js
 init_i18n();
 var instant = (value, milliseconds) => typeof value === "number" ? new Date(value * (milliseconds ? 1 : 1e3)) : value;
 var timeText = (value, options = {}) => (options.dateOnly || calendarDate(value) ? compactDate : compactTime)(instant(value, options.milliseconds), {
@@ -17807,8 +17721,7 @@ function startTimeTicker() {
 	});
 	tick();
 }
-//#endregion
-//#region src/ui/view-state.js
+// src/ui/view-state.js
 var states$2 = new Map();
 function viewState(namespace, workspaceId, view) {
 	const key = JSON.stringify([
@@ -17822,8 +17735,7 @@ function viewState(namespace, workspaceId, view) {
 	if (states$2.size > 40) states$2.delete(states$2.keys().next().value);
 	return value;
 }
-//#endregion
-//#region src/workbench-projection.js
+// src/workbench-projection.js
 function workbenchProjection(data, record = null) {
 	const session = data.session;
 	if (!session?.host || !session?.session_id) return null;
@@ -17896,8 +17808,7 @@ function workbenchProjection(data, record = null) {
 		edges: [...new Map(edges.map((edge) => [edge.key, edge])).values()]
 	};
 }
-//#endregion
-//#region src/workbench-views.js
+// src/workbench-views.js
 function workbenchViews({ main, head, work, results, namespace, workspace, host, sessionId, workId, t }) {
 	const memory = viewState(namespace, workspace, "workbench:" + (workId || JSON.stringify([host, sessionId])));
 	let projection = null, panel = null, signature = "", inspected = null, updateInspector = null;
@@ -18105,8 +18016,7 @@ function workbenchViews({ main, head, work, results, namespace, workspace, host,
 		}
 	};
 }
-//#endregion
-//#region src/global-screens.js
+// src/global-screens.js
 init_i18n();
 function setupGuide() {
 	return locale === "zh-TW" ? "https://github.com/TED-H-com/bat-agent-connector/blob/main/docs/getting-started.zh-TW.md" : "https://github.com/TED-H-com/bat-agent-connector/blob/main/docs/getting-started.md";
@@ -18270,8 +18180,7 @@ function settingsFrame({ h, t, sections, exclusive = false, selected = "", onSel
 		reapply
 	};
 }
-//#endregion
-//#region src/work-paths.js
+// src/work-paths.js
 var actionAllowed = (caps, name) => caps?.actions?.some((a) => a.action === name && a.allowed === true) === true;
 var mayStartSession = (caps) => caps?.scopes?.includes("start") && actionAllowed(caps, "session.start");
 function checkpointReason(caps, host) {
@@ -18315,8 +18224,7 @@ function connectionReturn(value) {
 		label: path.endsWith("/board") ? "wpf_return_work" : path === "#/published" ? "wpf_return_published" : path.startsWith("#/dispatch/") ? "wpf_return_dispatch" : /^#\/sessions?(?:\/|$)/.test(path) ? "wpf_return_session" : "agents_back"
 	};
 }
-//#endregion
-//#region src/pm-availability.js
+// src/pm-availability.js
 var eligibilityReasons = {
 	PM_NATIVE_PLATFORM_UNSUPPORTED: "agents_platform",
 	PM_NATIVE_EXECUTABLE_UNAVAILABLE: "agents_executable",
@@ -18407,8 +18315,7 @@ function renderPmAvailability(node, { h, t, state, includeReady = false, include
 	node.replaceChildren(...children);
 	return node;
 }
-//#endregion
-//#region src/settings-agents.js
+// src/settings-agents.js
 function settingsAgents({ h, t, api, caps, guard, from }) {
 	const heading = h("h2", {
 		id: "settings-agents-heading",
@@ -18560,12 +18467,10 @@ function settingsAgents({ h, t, api, caps, guard, from }) {
 		load
 	};
 }
-//#endregion
-//#region src/frontend-identity.js
+// src/frontend-identity.js
 var frontendDigest = (value) => typeof value === "string" && value.length === 64 && /^[a-f0-9]{64}$/.test(value) ? value : null;
 var frontendBuild = Object.freeze({ frontend_digest: frontendDigest("__BATC_FRONTEND_DIGEST_PLACEHOLDER______________________________") });
-//#endregion
-//#region src/version-projection.js
+// src/version-projection.js
 var version$3 = (value) => typeof value === "string" && value === value.trim() && /^\d+(?:\.\d+){1,3}(?:-(?:alpha|beta|rc|dev)\.?\d{0,4})?$/i.test(value) ? value : null;
 var commit = (value) => typeof value === "string" && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value) && [40, 64].includes(value.length) ? value : null;
 var digest$13 = frontendDigest;
@@ -18690,8 +18595,7 @@ function projectionBuild(projection) {
 		connector_source: connector.build_source
 	};
 }
-//#endregion
-//#region src/diagnostics.js
+// src/diagnostics.js
 var code = (value) => typeof value === "string" && /^[A-Z][A-Z0-9_]{0,79}$/.test(value) ? value : null;
 function nativeFailureCode(error) {
 	const value = typeof error === "string" ? error : error?.code || error?.message;
@@ -19049,8 +18953,7 @@ function buildDiagnostics(input) {
 	};
 	return JSON.parse(scrubDiagnostics(JSON.stringify(bundle)));
 }
-//#endregion
-//#region src/version-facts.js
+// src/version-facts.js
 function versionFactText(row, t) {
 	const unknown = t("diag_unknown");
 	if ([
@@ -19081,8 +18984,7 @@ function versionFacts({ h, t, projection }) {
 		at: row.last.at || t("diag_version_time_unknown")
 	}), row.last.code ? " · " + row.last.code : "") : null, h("p", { "data-connector-installation-difference": "" }, t("diag_version_installation_" + projection.connector_installation_difference))) : null, row.published_at ? h("p", { class: "muted" }, t("diag_version_published", { time: row.published_at })) : null, row.recorded_at ? h("p", { class: "muted" }, t("diag_version_run_updated", { time: row.recorded_at })) : null)))), h("p", { "data-runtime-difference": "" }, t("diag_runtime_" + projection.runtime_difference)), h("p", { class: "muted" }, t("diag_adapter_observed_unknown")));
 }
-//#endregion
-//#region src/diagnostics-dialog.js
+// src/diagnostics-dialog.js
 function diagnosticsDialog({ h, t, load, save, onClose }) {
 	const origin = document.activeElement;
 	const summary = h("div", { "data-diagnostics-summary": "" });
@@ -19218,8 +19120,7 @@ function diagnosticsDialog({ h, t, load, save, onClose }) {
 		withdraw
 	};
 }
-//#endregion
-//#region src/pm-workbench.js
+// src/pm-workbench.js
 var selections = new Map();
 var workspaces = new Map();
 var aliases = {
@@ -19332,8 +19233,7 @@ function projectViews({ h, t, namespace, workspaceId, groups, view, onSelect = (
 		views: views.map((group) => group.id)
 	};
 }
-//#endregion
-//#region src/project-navigation.js
+// src/project-navigation.js
 var dailyViews = [
 	"overview",
 	"discussions",
@@ -19710,8 +19610,7 @@ function setupMobileSessionLayout({ head, composer, textarea, t, guard, infoRow 
 		}
 	};
 }
-//#endregion
-//#region src/shell.js
+// src/shell.js
 init_i18n();
 function dashboardShell({ navigation, namespace, caps, api, guard, onEvents, errorBox }) {
 	const candidate = layoutDecision.layout === "workbench";
@@ -20278,8 +20177,7 @@ function dashboardShell({ navigation, namespace, caps, api, guard, onEvents, err
 		}
 	};
 }
-//#endregion
-//#region src/pm-agents-trend.js
+// src/pm-agents-trend.js
 var CLI_ORDER = [
 	"codex",
 	"claude",
@@ -20462,8 +20360,7 @@ function stackDailyBuckets(buckets, now = new Date(), bounds) {
 		})
 	};
 }
-//#endregion
-//#region src/label-text.js
+// src/label-text.js
 var SENTINEL = /^(?:undefined|null|nan|\[object object\])$/i;
 function labelSegment(value) {
 	if (typeof value === "string") {
@@ -20484,8 +20381,7 @@ function firstLabel(...values) {
 function joinLabel(parts, separator = " · ") {
 	return parts.map(labelSegment).filter(Boolean).join(separator);
 }
-//#endregion
-//#region src/global-labels.js
+// src/global-labels.js
 init_i18n();
 init_ui_strings();
 var ACTIONS = {
@@ -20787,8 +20683,7 @@ function reasonText$1(code) {
 	if (!token) return "";
 	return reasonLabel(t, token);
 }
-//#endregion
-//#region src/work-session-context.js
+// src/work-session-context.js
 async function readWorkSessionContext({ api, guard, workspaceId, workItemId, attemptId, host, sessionId, missingMessage }) {
 	const [record, data] = await Promise.all([api("GET", `/work-items/${encodeURIComponent(workItemId)}`), api("GET", `/pm/workspaces/${encodeURIComponent(workspaceId)}/work-attempts/${encodeURIComponent(attemptId)}`)]);
 	guard();
@@ -20803,8 +20698,7 @@ async function readWorkSessionContext({ api, guard, workspaceId, workItemId, att
 		attempt
 	};
 }
-//#endregion
-//#region src/pm-history-records.js
+// src/pm-history-records.js
 var fields$2 = [
 	"workspace_id",
 	"link_id",
@@ -20857,8 +20751,7 @@ function historyRecords(storage, namespace, workspaceId) {
 		}
 	};
 }
-//#endregion
-//#region src/pm-work-history.js
+// src/pm-work-history.js
 var digest$12 = (value) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 var keys$3 = (value, names) => value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).sort().join(",") === [...names].sort().join(",");
 var refFields = [
@@ -21184,8 +21077,7 @@ function workHistoryPanel({ h, t, api, alive, workspaceId, workspace, caps, name
 		}
 	};
 }
-//#endregion
-//#region src/pm-work-item-history.js
+// src/pm-work-item-history.js
 function workItemHistory({ h, t, api, alive, caps, workId, namespace = null, workspaceHint = null, visibilityRoot = null }) {
 	let disposed = false, ready = false, serial = 0, record = null, selected = workspaceHint || "";
 	let reader = null, card = null;
@@ -21360,8 +21252,7 @@ function workItemHistory({ h, t, api, alive, caps, workId, namespace = null, wor
 		}
 	};
 }
-//#endregion
-//#region src/pm-assessment-source-fence.js
+// src/pm-assessment-source-fence.js
 var sources = new Map();
 function assessmentSourceFence(selection, onWithdraw) {
 	const key = JSON.stringify([
@@ -21421,8 +21312,7 @@ function assessmentPresentations(scope, onWithdraw) {
 		}
 	};
 }
-//#endregion
-//#region src/pm-work-result-requirements.js
+// src/pm-work-result-requirements.js
 function exclusiveOriginalAssessments(root) {
 	const selector = "details[data-original-assessment-body], details[data-overview-delivery-assessment]";
 	root.addEventListener("toggle", (event) => {
@@ -21584,8 +21474,7 @@ function resultRequirements({ h, t, section, open = new Set(), assessmentShortcu
 	if (section.related?.length) element.append(record("related", section.related));
 	return element;
 }
-//#endregion
-//#region src/operation-page.js
+// src/operation-page.js
 var operationId$5 = (value) => typeof value === "string" && /^op_[0-9a-f]{32}$/.test(value);
 function operationPage(result, previous = null) {
 	if (!Array.isArray(result?.operations) || result.operations.some((op) => !operationId$5(op?.operation_id))) return null;
@@ -21605,8 +21494,7 @@ function operationPage(result, previous = null) {
 		}
 	};
 }
-//#endregion
-//#region src/pm-execution-verification.js
+// src/pm-execution-verification.js
 var ACTION$6 = "pm.execution.verify";
 var sha$6 = /^[0-9a-f]{40}$/;
 var digest$11 = /^[0-9a-f]{64}$/;
@@ -21806,8 +21694,7 @@ function workspaceExecutionVerification({ h, t, api, alive, workspaceId, workspa
 		withdraw
 	};
 }
-//#endregion
-//#region src/pm-discussion-result-sources.js
+// src/pm-discussion-result-sources.js
 function discussionResultSources({ h, t, api, alive, workspaceId, labelled, available }) {
 	const work = h("select", { "aria-label": t("pmq_compare_work") }), assessment = h("select", { "aria-label": t("pmq_compare_assessment") });
 	const status = h("p", {
@@ -22010,8 +21897,7 @@ function discussionResultSources({ h, t, api, alive, workspaceId, labelled, avai
 		refresh
 	};
 }
-//#endregion
-//#region src/pm-quality-reviews.js
+// src/pm-quality-reviews.js
 var CREATE = "pm.quality.review.create";
 var RECORD$2 = "pm.quality.review.record";
 var REVOKE = "pm.quality.review.revoke";
@@ -22848,8 +22734,7 @@ function workspaceQualityReviews({ h, t, api, alive, workspaceId, workspace, cap
 		selection: () => ready && chosen ? clone$1(chosen) : null
 	};
 }
-//#endregion
-//#region src/pm-work-quality.js
+// src/pm-work-quality.js
 function workQualityContext(envelope, workspaceId, attempt) {
 	const id = envelope?.identity, commit = envelope?.changes?.fixed_result_commit?.commit_sha;
 	if (envelope?.contract !== "pm-work-attempt-result/v1" || envelope.workspace_id !== workspaceId || envelope.attempt_id !== attempt?.attempt_id || id?.workspace_id !== workspaceId || id.attempt_id !== attempt.attempt_id || id.work_item_id !== attempt.work_item_id || !/^wi_[0-9a-f]{20}$/.test(id.work_item_id) || !/^pmwp_[0-9a-f]{32}$/.test(id.package_id) || !/^op_[0-9a-f]{32}$/.test(id.execution_operation_id) || !/^[0-9a-f]{40}$/.test(commit)) return null;
@@ -22992,8 +22877,7 @@ function createWorkQuality({ h, t, api, alive, workspaceId, serverId, caps, form
 		}
 	};
 }
-//#endregion
-//#region src/pm-original-assessment.js
+// src/pm-original-assessment.js
 function originalAssessmentReader({ h, t, api, alive, workspaceId, serverId, caps, namespace, form, errorBox, refreshOrigin = async () => {}, onSelectionChange = () => {}, returnFocus = () => null }) {
 	let reading = null, fence = null, sourceToken = null;
 	let pin = null, epoch = 0, quality = null, currentResult = null, currentAttempt = null, recorded = null;
@@ -23290,8 +23174,7 @@ function originalAssessmentReader({ h, t, api, alive, workspaceId, serverId, cap
 		fail
 	};
 }
-//#endregion
-//#region src/pm-work-publish.js
+// src/pm-work-publish.js
 var ACTION$5 = "github.pr.publish";
 var SHA40 = /^[0-9a-f]{40}$/;
 var OP_ID = /^op_[0-9a-f]{32}$/;
@@ -23918,8 +23801,7 @@ function createWorkPublish({ h, t, form, namespace, caps, errorBox }) {
 		element: () => root
 	};
 }
-//#endregion
-//#region src/pm-work-result.js
+// src/pm-work-result.js
 var KNOWN_STATES = new Set([
 	"accepted",
 	"starting",
@@ -25060,8 +24942,7 @@ function workResultPanel({ h, t, api, alive, workspaceId, serverId, caps, errorB
 		dispose
 	};
 }
-//#endregion
-//#region src/pm-quality-projections.js
+// src/pm-quality-projections.js
 function qualityFact({ h, t, fact, current = false }) {
 	if (!fact) return "";
 	const label = (value) => t("pq_" + ([
@@ -25148,8 +25029,7 @@ function fixedQualityPicker({ h, t, api, alive, workspaceId, workItemId, readSel
 		}
 	};
 }
-//#endregion
-//#region src/pm-runtime-completion.js
+// src/pm-runtime-completion.js
 function runtimeCompletion(t, attempt) {
 	const value = attempt.runtime_completion;
 	if (value == null) return null;
@@ -25161,8 +25041,7 @@ function runtimeReceipt(t, attempt) {
 	const value = runtimeCompletion(t, attempt);
 	return value ? h$1("div", { "data-runtime-completion": value.execution_operation_id }, h$1("p", {}, t("pm_kanban_runtime_completed")), h$1("p", { class: "ui-meta" }, t("pm_kanban_runtime_limits")), h$1("p", {}, t("pm_kanban_runtime_recorded_at"), " · ", timeStamp(value.recorded_at)), h$1("a", { href: `#/op/${encodeURIComponent(value.observation_operation_id)}` }, t("pm_kanban_runtime_receipt")), h$1("p", { class: "mono" }, value.observation_operation_id), h$1("p", { class: "mono" }, value.document_digest)) : null;
 }
-//#endregion
-//#region src/pm-work-inspector.js
+// src/pm-work-inspector.js
 init_ui_strings();
 var workStatus = (card) => ({
 	backlog: "todo",
@@ -25589,8 +25468,7 @@ function workInspector({ t, workspaceId, from, mount, onClose = () => {}, tools 
 		}
 	};
 }
-//#endregion
-//#region src/pr-selector.js
+// src/pr-selector.js
 function prSelector({ api, h, t, guard, repoInput, numInput, onSelect }) {
 	let page = 1, serial = 0, cached = [], scope = "", nextPage = null, busy = false, listStale = false, error = "";
 	let pressedKey = null;
@@ -25821,8 +25699,7 @@ function prSelector({ api, h, t, guard, repoInput, numInput, onSelect }) {
 		loadList
 	};
 }
-//#endregion
-//#region src/pm-sprint-review-state.js
+// src/pm-sprint-review-state.js
 var hasSprintReview = (caps) => caps?.features?.pm_workspaces?.guided_sprint_review?.version === 1;
 function reviewStep(detail, governance = []) {
 	if (!detail?.context) return 1;
@@ -25878,8 +25755,7 @@ function reviewRequirementLabel(snapshot, requirement, fallback) {
 	if (!requirement.plan_revision_id || requirement.plan_revision_id !== baseline?.document_revision) return fallback;
 	return baseline.document?.requirements?.find((row) => row.id === requirement.requirement_id)?.text || fallback;
 }
-//#endregion
-//#region src/pm-sprint-review.js
+// src/pm-sprint-review.js
 function reviewProjection({ h, t, detail, governance = [], onEdit, onComplete = null, onNote = null, canPlan = false }) {
 	const draft = detail.draft?.document, fixed = draft?.guided_review, context = detail.context.document, next = reviewStep(detail, governance);
 	const text = (value) => h("p", { class: "pm-note-text" }, value);
@@ -26260,8 +26136,7 @@ function reviewDecisionProof({ h, t, source, expected }) {
 		}))
 	});
 }
-//#endregion
-//#region src/pm-effective-route.js
+// src/pm-effective-route.js
 var hasEffectivePmRoute = (document) => document != null && Object.hasOwn(document, "effective_pm_route");
 var effectivePmRoute = (document) => document?.effective_pm_route?.version === 1 && document.effective_pm_route.scope === "workspace_selected_route" ? document.effective_pm_route : null;
 function workspacePmReady(document) {
@@ -26302,8 +26177,7 @@ function renderEffectivePmRoute(node, { h, t, document, readyKey = "pm_effective
 	node.replaceChildren(...parts);
 	return node;
 }
-//#endregion
-//#region src/pm-history-selection.js
+// src/pm-history-selection.js
 function historyTextSelection(text, partIndex, start, end) {
 	if (typeof text !== "string" || /[\uD800-\uDFFF]/u.test(text) || ![
 		partIndex,
@@ -26417,8 +26291,7 @@ function matchesHistoryContent(content, entry, selection) {
 		return keys$2(other, Object.keys(part)) && Object.keys(part).every((key) => part[key] === other[key]);
 	});
 }
-//#endregion
-//#region src/pm-history-attempt-picker.js
+// src/pm-history-attempt-picker.js
 var attemptId = (value) => /^att_[0-9a-f]{32}$/.test(value || "");
 function historyAttemptPicker({ h, t, api, alive, workspaceId, workId, supported, blocked, onChange, errorBox }) {
 	const endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}`;
@@ -26612,8 +26485,7 @@ function historyAttemptPicker({ h, t, api, alive, workspaceId, workId, supported
 		}
 	};
 }
-//#endregion
-//#region src/pm-history-replacement.js
+// src/pm-history-replacement.js
 function historyReplacement({ h, t, api, alive, workspaceId, matches, matchesWorkspace, allowed, choices, blocked, onChange, errorBox }) {
 	const endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}`;
 	const field = h("input", {
@@ -26793,8 +26665,7 @@ function historyReplacement({ h, t, api, alive, workspaceId, matches, matchesWor
 		}
 	};
 }
-//#endregion
-//#region src/pm-history-recovery.js
+// src/pm-history-recovery.js
 var action = "pm.history.unlink";
 var separator = `.${action}.`;
 var limit = 500;
@@ -27080,8 +26951,7 @@ function historyWithdrawalForm({ h, t, form, recovery, row, permitted, recoverPe
 		}
 	};
 }
-//#endregion
-//#region src/pm-external-history-links.js
+// src/pm-external-history-links.js
 var workId$2 = (value) => /^wi_[0-9a-f]{20}$/.test(value || "");
 var digest$9 = (value) => /^[0-9a-f]{64}$/.test(value || "");
 function externalHistoryLinks({ h, t, api, alive, workspaceId, workspace, caps, namespace, permitted, form, errorBox, cleanup, sourceId, entry, onUnavailable }) {
@@ -27631,8 +27501,7 @@ function externalHistoryLinks({ h, t, api, alive, workspaceId, workspace, caps, 
 		}
 	};
 }
-//#endregion
-//#region src/pm-history-discovery.js
+// src/pm-history-discovery.js
 var linkId = (value) => typeof value === "string" && /^hxl_[0-9a-f]{32}$/.test(value);
 var workId$1 = (value) => typeof value === "string" && /^wi_[0-9a-f]{20}$/.test(value);
 var exact$1 = (value, keys) => value && !Array.isArray(value) && typeof value === "object" && Object.keys(value).sort().join(",") === [...keys].sort().join(",");
@@ -27894,8 +27763,7 @@ function historyDiscovery({ h, t, api, alive, workspaceId, enabled, errorBox, on
 		}
 	};
 }
-//#endregion
-//#region src/pm-history-cleanup.js
+// src/pm-history-cleanup.js
 function historyCleanup({ h, t, api, alive, workspaceId, workspace, caps, namespace, form, errorBox }) {
 	const records = historyRecords(localStorage, namespace, workspaceId), forms = new Set(), rendered = new Map();
 	const recovery = historyRecovery(localStorage, namespace, workspaceId);
@@ -28139,8 +28007,7 @@ function historyCleanup({ h, t, api, alive, workspaceId, workspace, caps, namesp
 		}
 	};
 }
-//#endregion
-//#region src/pm-external-history.js
+// src/pm-external-history.js
 function workspaceExternalHistory({ h, t, api, alive, workspaceId, errorBox, workspace, caps, namespace, permitted, form }) {
 	const root = `/pm/workspaces/${encodeURIComponent(workspaceId)}/history`;
 	let active = false, disposed = false, serial = 0, detailSerial = 0, timer = null, loading = null;
@@ -28456,8 +28323,7 @@ function workspaceExternalHistory({ h, t, api, alive, workspaceId, errorBox, wor
 		}
 	};
 }
-//#endregion
-//#region src/pm-workspace-adapter.js
+// src/pm-workspace-adapter.js
 var ACTION$4 = "pm.workspace.adapter.select";
 var workspaceAdapter = (capability) => capability?.workspace_adapter?.version === 1 ? capability.workspace_adapter : null;
 var workspaceAdapterAllows = (capability, adapter) => {
@@ -28517,8 +28383,7 @@ function workspaceAdapterChoice({ h, t, form, input, labelled, caps, capability,
 		locked: request.locked
 	};
 }
-//#endregion
-//#region src/pm-structured-analysis.js
+// src/pm-structured-analysis.js
 var NATIVE = "codex-native-linux";
 var BAT = "bat-pm-linux-v1";
 function structuredAnalysis({ h, t, labelled, action, capability, legacyEligible, authorized, readable = () => true }) {
@@ -28581,8 +28446,7 @@ function structuredAnalysis({ h, t, labelled, action, capability, legacyEligible
 		params: (values) => supported() ? { adapter: values.adapter } : {}
 	};
 }
-//#endregion
-//#region src/pm-retained-session.js
+// src/pm-retained-session.js
 var keys$1 = [
 	"version",
 	"server_id",
@@ -28838,8 +28702,7 @@ function retainedSessionSelection({ h, t, api, guard, caps, thread, authorized }
 		}
 	};
 }
-//#endregion
-//#region src/pm-continuation.js
+// src/pm-continuation.js
 var ACTION$3 = "pm.continuation.prepare";
 function continuationBrief({ h, t, api, guard, form, input, labelled, caps, capability, thread, permitted, target, refresh, onOpen }) {
 	let head = null, ready = false, signature = "", request, status;
@@ -29000,8 +28863,7 @@ function continuationBrief({ h, t, api, guard, form, input, labelled, caps, capa
 		}
 	};
 }
-//#endregion
-//#region src/pm-discussions.js
+// src/pm-discussions.js
 init_i18n();
 init_finding_name();
 function discussionLabel(t, prefix, value) {
@@ -29456,8 +29318,7 @@ function discussionOperation(t, operation) {
 	const seconds = Number.isFinite(start) ? Math.max(0, Math.floor(Date.now() / 1e3 - start)) : null;
 	return t("pd_working") + (seconds === null ? "" : ` · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`);
 }
-//#endregion
-//#region src/state/events.ts
+// src/state/events.ts
 function consumePage(page, cursor, emit) {
 	if (page.reset_required || page.reset || page.head_cursor < cursor) {
 		emit({
@@ -29507,8 +29368,7 @@ function storageScope(endpoint, actor, server = "legacy", principal = actor) {
 		actor
 	].map(encodeURIComponent).join(":");
 }
-//#endregion
-//#region src/pm-agents-chart.js
+// src/pm-agents-chart.js
 init_i18n();
 var SVG$1 = "http://www.w3.org/2000/svg";
 var liveCharts = new Set();
@@ -29853,8 +29713,7 @@ function usageChart({ h, t, buckets, now = new Date(), exactKey, window: bounds,
 	host.append(h("div", { class: "pm-agents-plot" }, yscale, plot), legend, tip, exact);
 	return Object.assign(host, { dispose });
 }
-//#endregion
-//#region src/pm-resources.js
+// src/pm-resources.js
 init_i18n();
 init_ui_strings();
 var PERIODS = [
@@ -30867,8 +30726,7 @@ function savedFilter(value) {
 		value: ""
 	};
 }
-//#endregion
-//#region src/pm-retired.js
+// src/pm-retired.js
 var retiredView = (error) => [
 	"VIEW_CHANGED",
 	"CONNECTION_CHANGED",
@@ -30892,8 +30750,7 @@ function isTauri() {
 var init_core = __esmMin((() => {
 	init_tslib_es6();
 }));
-//#endregion
-//#region src/transport/index.ts
+// src/transport/index.ts
 async function restoreBrowserSession() {
 	if (nativeDesktop) return false;
 	const response = await fetch("/api/v1/browser-session", {
@@ -31031,8 +30888,7 @@ var init_transport = __esmMin((() => {
 	fleetRequest = (input) => invoke("fleet_request", { input });
 	updateRequest = (input) => invoke("desktop_update", { input });
 }));
-//#endregion
-//#region src/pm-brief-export.js
+// src/pm-brief-export.js
 init_transport();
 function briefExport({ h, t, api, alive, workspaceId, caps, snapshot, readable, onUnavailable, errorBox }) {
 	const actor = caps()?.actor, formats = {
@@ -31176,8 +31032,7 @@ function briefExport({ h, t, api, alive, workspaceId, caps, snapshot, readable, 
 		update
 	};
 }
-//#endregion
-//#region src/pm-brief.js
+// src/pm-brief.js
 function proof({ h, t, value, name, kind }) {
 	const records = Array.isArray(value) ? value : [value];
 	const label = (sourceKind) => {
@@ -31466,8 +31321,7 @@ function projectBrief({ h, t, api, alive, workspaceId, workspace, permitted, for
 		withdraw
 	};
 }
-//#endregion
-//#region src/pm-overview-assessment-request.js
+// src/pm-overview-assessment-request.js
 var ACTION$2 = "pm.overview.assess";
 var validThread = (id) => typeof id === "string" && /^pmt_[0-9a-f]{32}$/.test(id);
 function overviewAssessmentRequest(options) {
@@ -31701,8 +31555,7 @@ function overviewAssessmentRequest(options) {
 		recheck: () => request?.recheck()
 	};
 }
-//#endregion
-//#region src/pm-overview-assessment.js
+// src/pm-overview-assessment.js
 init_ui_strings();
 var validId = (id) => typeof id === "string" && /^pmoa_[0-9a-f]{32}$/.test(id);
 var templates = new Set([
@@ -32164,8 +32017,7 @@ function overviewAssessment(options) {
 		dispose: withdraw
 	};
 }
-//#endregion
-//#region src/pm-plan-diff-strings.js
+// src/pm-plan-diff-strings.js
 var planDiffStrings = {
 	en: {
 		pm_diff_title: "Compare plan versions",
@@ -32327,8 +32179,7 @@ function planDiffText(t, key, values = {}) {
 	if (supplied !== key) return supplied;
 	return (planDiffStrings[(navigator.language || "zh-TW").toLowerCase().startsWith("zh") ? "zh-TW" : "en"][key] || key).replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? ""));
 }
-//#endregion
-//#region src/pm-plan-diff.js
+// src/pm-plan-diff.js
 function planComparison({ h, t, api, alive, workspaceId, errorBox }) {
 	const text = (key, values) => planDiffText(t, key, values), endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}`;
 	const plans = new Map(), bindings = new Map(), selected = new Set();
@@ -32567,8 +32418,7 @@ function planComparison({ h, t, api, alive, workspaceId, errorBox }) {
 		}
 	};
 }
-//#endregion
-//#region src/message-format.js
+// src/message-format.js
 var lineText = (line) => line.replace(/\r?\n$/, "");
 var quotePrefix = /^ {0,3}>[ \t]?/;
 function tableCells(line) {
@@ -32706,8 +32556,7 @@ function renderMessage(h, t, source, copy, { canCopyQuote = () => false } = {}) 
 		return h("div", { class: "message-text" }, ...inline(h, block.text));
 	});
 }
-//#endregion
-//#region src/pm-plans.js
+// src/pm-plans.js
 function planDocument(h, markdown) {
 	const body = h("div", { class: "pm-plan-document pm-plan-reading" });
 	for (const block of messageBlocks(markdown || "")) {
@@ -33032,8 +32881,7 @@ function planRevisions({ h, t, api, alive, workspaceId, threadId, thread, form, 
 		}
 	};
 }
-//#endregion
-//#region src/pm-charter.js
+// src/pm-charter.js
 var sections = [
 	"definition",
 	"scope",
@@ -33523,8 +33371,7 @@ function workspaceCharter({ h, t, api, alive, namespace, workspaceId, permitted,
 		history: () => history
 	};
 }
-//#endregion
-//#region src/pm-overview.js
+// src/pm-overview.js
 init_relative_age();
 init_ui_strings();
 init_i18n();
@@ -34575,8 +34422,7 @@ function workspaceOverview(options) {
 		}
 	};
 }
-//#endregion
-//#region src/pm-dependencies-layout.js
+// src/pm-dependencies-layout.js
 function limitColumns(rows, columns, edges, limit) {
 	const picked = new Set();
 	for (const row of rows) {
@@ -34681,8 +34527,7 @@ function layoutGraph(nodes, links) {
 		layers: count
 	};
 }
-//#endregion
-//#region src/pm-dependencies-labels.js
+// src/pm-dependencies-labels.js
 function dependencyNodeNames(nodes) {
 	const groups = new Map(), names = new Map(), seen = new Set();
 	for (const { id, name } of nodes) {
@@ -34717,8 +34562,7 @@ function wrapDependencyName(name, width, measure) {
 	lines.push(line);
 	return lines;
 }
-//#endregion
-//#region src/pm-dependencies.js
+// src/pm-dependencies.js
 init_ui_strings();
 var RELATIONS = [
 	"runtime",
@@ -36260,8 +36104,7 @@ function workspaceDependencies({ h, t, api, alive, namespace, workspaceId, permi
 		}
 	};
 }
-//#endregion
-//#region src/pm-traceability.js
+// src/pm-traceability.js
 function requirementReviews(plan, requirement, reviews) {
 	const ids = (requirement.acceptance || []).map((row) => row.source_input_id);
 	if (!ids.length || ids.some((id) => !id) || !plan.document_digest || !plan.adoption?.scope_revision) return [];
@@ -37124,8 +36967,7 @@ function workspaceTraceability({ t, api, alive, namespace, workspaceId, caps, er
 		}
 	};
 }
-//#endregion
-//#region src/pm-ahp-observer.js
+// src/pm-ahp-observer.js
 function workspaceAhpObserver({ h, t, api, alive, caps, namespace, workspaceId, workspace, form, errorBox }) {
 	const base = `/pm/workspaces/${encodeURIComponent(workspaceId)}`, action = "pm.ahp.observe";
 	const choices = new Map(), editors = new Map(), selectionStorage = `batc.pm.${namespace}.ahp-adapter.${workspaceId}`;
@@ -37613,8 +37455,7 @@ function workspaceAhpObserver({ h, t, api, alive, caps, namespace, workspaceId, 
 		}
 	};
 }
-//#endregion
-//#region src/pm-issue-resolution.js
+// src/pm-issue-resolution.js
 var ACTION$1 = "pm.governance.revise";
 var findingFields = [
 	"title",
@@ -37885,8 +37726,7 @@ function issueResolution({ h, t, api, alive, caps, workspaceId, thread, permitte
 		}
 	};
 }
-//#endregion
-//#region src/pm-adopt-start.js
+// src/pm-adopt-start.js
 var ADOPT_START = "work.adopt_and_start";
 var wi = (value) => typeof value === "string" && /^wi_[0-9a-f]{20}$/.test(value);
 var opId$6 = (value) => typeof value === "string" && /^op_[0-9a-f]{32}$/.test(value);
@@ -38348,8 +38188,7 @@ function adoptStartReview({ t, api, alive, form, caps, namespace, workspaceId, t
 		}
 	};
 }
-//#endregion
-//#region src/pm-plan-proposals.js
+// src/pm-plan-proposals.js
 init_ui_strings();
 var proposalReasonLabel = (t, reason) => Object.hasOwn(reasonLabels, reason) ? reasonLabel(t, reason) : t("pd_stale");
 var PROPOSE = "pm.conversation.propose";
@@ -39392,8 +39231,7 @@ function planProposals({ h, t, api, alive, form, input, labelled, caps, namespac
 		}
 	};
 }
-//#endregion
-//#region src/pm-work-deliveries.js
+// src/pm-work-deliveries.js
 function workspaceWorkDeliveries({ h, t, api, alive, workspaceId, errorBox }) {
 	let workId = null, sequence = 0, busy = false, cursor = null, rows = [], packages = [];
 	const status = h("div", { role: "status" }), facts = h("div");
@@ -39578,8 +39416,7 @@ function workspaceWorkDeliveries({ h, t, api, alive, workspaceId, errorBox }) {
 		withdraw: () => setWork(null)
 	};
 }
-//#endregion
-//#region src/pm-spec-materialization.js
+// src/pm-spec-materialization.js
 var id = /^pmsp_[0-9a-f]{32}$/;
 var digest$8 = /^[0-9a-f]{64}$/;
 var sha$3 = /^[0-9a-f]{40}$/;
@@ -39820,8 +39657,7 @@ function workspaceSpecMaterialization({ h, t, api, alive, workspaceId, workspace
 		withdraw
 	};
 }
-//#endregion
-//#region src/pm-requirement-quality.js
+// src/pm-requirement-quality.js
 var acceptanceProfile = "accepted_requirements_v1";
 var same$7 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 var fail = () => {
@@ -39924,8 +39760,7 @@ async function readRequirementReviews(api, workspaceId, valid) {
 	}
 	fail();
 }
-//#endregion
-//#region src/pm-work-batches.js
+// src/pm-work-batches.js
 var START$1 = "pm.work_batch.start";
 var RECORD$1 = "pm.work_batch.evidence.record";
 var profile = {
@@ -40704,8 +40539,7 @@ function workspaceWorkBatches({ h, t, api, alive, workspaceId, workspace, caps, 
 		update
 	};
 }
-//#endregion
-//#region src/pm-governance.js
+// src/pm-governance.js
 init_pm_governance_strings();
 function workspaceGovernance({ h, t, api, alive, namespace, workspaceId, workspace, permitted, form, input, labelled, errorBox, caps, withRegister = false, nameFor = () => "", onReviewRecorded = null, onSourceFailure = null }) {
 	const endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}`, kinds = [
@@ -41728,8 +41562,7 @@ function workspaceGovernance({ h, t, api, alive, namespace, workspaceId, workspa
 		namePlan: () => loaded && model?.plan?.workspace_id === workspaceId && model.plan.revision_id === model.head.accepted_revision_id && Array.isArray(model.plan.document?.requirements) ? model.plan : void 0
 	};
 }
-//#endregion
-//#region src/pm-register.js
+// src/pm-register.js
 init_ui_strings();
 init_i18n();
 init_finding_name();
@@ -43077,8 +42910,7 @@ function workspaceRegister({ h, t, api, alive, namespace, workspaceId, errorBox,
 		requirementIds: () => rows.flatMap((row) => [...row.related?.requirement_ids || [], ...row.source?.kind === "requirement" ? [row.source.id] : []])
 	};
 }
-//#endregion
-//#region src/pm-package-handoff.js
+// src/pm-package-handoff.js
 var contract = "pm-engineering-handoff/v1";
 var equal$10 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function workspacePackageHandoff({ h, t, api, alive, workspaceId, workspace, caps, permitted, form, input, labelled, errorBox, namespace, onSourceFailure = () => {}, onReviewChange = () => {} }) {
@@ -43542,8 +43374,7 @@ function workspacePackageHandoff({ h, t, api, alive, workspaceId, workspace, cap
 		}
 	};
 }
-//#endregion
-//#region src/pm-context-bundle.js
+// src/pm-context-bundle.js
 function pmContextBundle({ h, t, api, guard, caps, target, thread, errorBox }) {
 	const value = h("input", { type: "hidden" }), summary = h("div", { "data-pm-context-selection": "" });
 	const status = h("div", { role: "status" }), details = h("div", { "data-pm-context-preview": "" });
@@ -43678,8 +43509,7 @@ function pmContextBundle({ h, t, api, guard, caps, target, thread, errorBox }) {
 		}
 	};
 }
-//#endregion
-//#region src/pm-native-analysis.js
+// src/pm-native-analysis.js
 function pmNativeAnalysis({ h, t, api, form, input, labelled, caps, capability, capabilityError = () => null, thread, permitted, target, refresh, namespace, guard, errorBox }) {
 	const specs = [{
 		key: "native_analysis",
@@ -43982,8 +43812,7 @@ function pmDiscussionMessage({ h, t, message, time, timestamp }) {
 	if (assistant) article.append(h("p", { class: "muted" }, t(complete ? "pm_native_reply_recorded" : "pm_native_reply_unproven")), h("details", { class: "pm-source" }, h("summary", {}, t("pm_native_evidence")), h("p", {}, t("pm_native_origin"), " ", String(source.adapter || t("pm_native_unknown_source"))), h("p", {}, t("pm_native_run"), " ", String(provenance?.run_id || "—")), h("p", {}, t("pm_native_thread"), " ", String(source.native_thread_id || provenance?.sdk_session_id || "—")), h("p", {}, t("pm_native_turn"), " ", String(provenance?.native_turn_id || "—")), h("p", {}, t("pm_native_message"), " ", String(provenance?.native_message_id || "—")), h("p", {}, t("pm_native_context"), " ", String(provenance?.context_digest || "—"))));
 	return article;
 }
-//#endregion
-//#region src/pm-lifecycle.js
+// src/pm-lifecycle.js
 init_ui_strings();
 function workspaceLifecycle({ h, t, api, alive, workspaceId, caps, permitted, form, input, labelled, errorBox, onChange }) {
 	const endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}/lifecycle`, actor = caps()?.actor;
@@ -44396,8 +44225,7 @@ function workspaceLifecycle({ h, t, api, alive, workspaceId, caps, permitted, fo
 		phase: () => current?.lifecycle?.stage
 	};
 }
-//#endregion
-//#region src/pm-issue-mappings.js
+// src/pm-issue-mappings.js
 function workspaceIssueMappings({ h, t, api, alive, workspaceId, permitted, form, input, labelled, errorBox }) {
 	const endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}/issue-mappings`;
 	const id = /^pmim_[0-9a-f]{32}$/, revision = /^pmir_[0-9a-f]{32}$/, digest = /^[0-9a-f]{64}$/;
@@ -44770,8 +44598,7 @@ function workspaceIssueMappings({ h, t, api, alive, workspaceId, permitted, form
 		setPackage
 	};
 }
-//#endregion
-//#region src/pm-spec-sources.js
+// src/pm-spec-sources.js
 init_pm_spec_sources_strings();
 function specSources({ h, t, api, alive, workspaceId, errorBox }) {
 	const text = (key, values) => specSourceText(t, key, values), endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}/spec-sources`;
@@ -44919,8 +44746,7 @@ function specSources({ h, t, api, alive, workspaceId, errorBox }) {
 		refresh
 	};
 }
-//#endregion
-//#region src/pm-follow-up-analysis.js
+// src/pm-follow-up-analysis.js
 init_pm_governance_strings();
 function followUpAssessments({ h, t, api, alive, workspaceId, caps, errorBox, onAccessFailure = () => {}, pageSize = 20 }) {
 	const actor = caps()?.actor, endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}/follow-up-assessments`;
@@ -45155,8 +44981,7 @@ function followUpAssessments({ h, t, api, alive, workspaceId, caps, errorBox, on
 		showResult
 	};
 }
-//#endregion
-//#region src/pm-follow-up-request.js
+// src/pm-follow-up-request.js
 function followUpAnalysisRequest({ h, t, api, alive, workspaceId, caps, namespace, form, input, labelled, permitted, errorBox, onSaved, onAccessFailure = () => {} }) {
 	const actor = caps()?.actor, endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}`;
 	let serial = 0, intake = null, capability = null, thread = null, request = null, retired = false, next = null, rows = [], targetLocked = false;
@@ -45446,8 +45271,7 @@ function followUpAnalysisRequest({ h, t, api, alive, workspaceId, caps, namespac
 		load
 	};
 }
-//#endregion
-//#region src/pm-follow-up.js
+// src/pm-follow-up.js
 init_pm_governance_strings();
 function workspaceFollowUp({ h, t, api, alive, workspaceId, permitted, form, input, labelled, errorBox, caps, namespace, pageSize = 20 }) {
 	const endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}`, actor = caps()?.actor;
@@ -46118,8 +45942,7 @@ function workspaceFollowUp({ h, t, api, alive, workspaceId, permitted, form, inp
 		}
 	};
 }
-//#endregion
-//#region src/pm-work-packages.js
+// src/pm-work-packages.js
 function workspaceWorkPackages({ h, t, api, alive, workspaceId, errorBox, pageSize = 20, onSelection = () => {} }) {
 	const endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}/work-packages`;
 	const idPattern = /^pmwp_[0-9a-f]{32}$/, digestPattern = /^[0-9a-f]{64}$/;
@@ -46348,8 +46171,7 @@ function workspaceWorkPackages({ h, t, api, alive, workspaceId, errorBox, pageSi
 		withdraw
 	};
 }
-//#endregion
-//#region src/pm-sprints.js
+// src/pm-sprints.js
 function workspaceSprints({ h, t, api, alive, workspaceId, workspace, permitted, form, input, labelled, errorBox, caps, qualitySelection = null, onGuideReview = null }) {
 	const endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}`;
 	let model = null, signature = "", selectedId = "", serial = 0, loaded = false, dirty = false, stale = false, reviewing = false;
@@ -47236,8 +47058,7 @@ function workspaceSprints({ h, t, api, alive, workspaceId, workspace, permitted,
 		update
 	};
 }
-//#endregion
-//#region src/pm-discussion-assessments.js
+// src/pm-discussion-assessments.js
 var criterionKey = (value) => value?.kind === "acceptance" && [value.requirement_id, value.input_id].every((id) => typeof id === "string" && id.length) ? JSON.stringify([
 	value.kind,
 	value.requirement_id,
@@ -47375,8 +47196,7 @@ function discussionAssessments({ h, t, api, alive, workspaceId, threadId, namesp
 		}
 	};
 }
-//#endregion
-//#region src/pm-kanban-observation.js
+// src/pm-kanban-observation.js
 function kanbanObservation({ h, t, api, alive, workspaceId, workId, caps, permitted, form, errorBox, onSourceFailure }) {
 	const action = "pm.session.quiescence.observe", sources = new Map();
 	let ready = false, generation = 0, editor = null;
@@ -47541,8 +47361,7 @@ function kanbanObservation({ h, t, api, alive, workspaceId, workId, caps, permit
 		withdraw
 	};
 }
-//#endregion
-//#region src/pm-work-profile-state.js
+// src/pm-work-profile-state.js
 init_health_fact();
 var values$1 = new Set([
 	"ready",
@@ -47601,8 +47420,7 @@ function profileStateFacts(state, { now = Date.now(), error = null } = {}) {
 		} : null
 	};
 }
-//#endregion
-//#region src/observation-renewal.js
+// src/observation-renewal.js
 function claimObservationRenewal(renewed, key, deadline, now = Date.now()) {
 	if (!Number.isFinite(deadline) || now < deadline || renewed.has(key)) return null;
 	const attempt = { error: {
@@ -47612,8 +47430,7 @@ function claimObservationRenewal(renewed, key, deadline, now = Date.now()) {
 	renewed.set(key, attempt);
 	return attempt;
 }
-//#endregion
-//#region src/ui/patch.js
+// src/ui/patch.js
 function patch(current, next) {
 	if (current.isEqualNode(next)) return;
 	if (current.nodeType !== next.nodeType || current.nodeName !== next.nodeName) {
@@ -47631,8 +47448,7 @@ function patch(current, next) {
 	else if (!fresh[i]) old[i].remove();
 	else patch(old[i], fresh[i]);
 }
-//#endregion
-//#region src/pm-work-profile-picker.js
+// src/pm-work-profile-picker.js
 init_health_fact();
 var identity = (value) => typeof value === "string" && /^wpf_[0-9a-f]{32}$/.test(value);
 var states$1 = [
@@ -48001,8 +47817,7 @@ function workProfilePicker({ t, api, alive, namespace, workspaceId, workId, caps
 		}
 	};
 }
-//#endregion
-//#region src/pm-work-start.js
+// src/pm-work-start.js
 var equal$9 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 var PRECONDITION_KEYS = [
 	"expected_work_item_fingerprint",
@@ -48985,8 +48800,7 @@ function workStartPanel({ h, t, api, alive, namespace, workspaceId, caps, permit
 		focus
 	};
 }
-//#endregion
-//#region src/pm-adopt-start-landing.js
+// src/pm-adopt-start-landing.js
 var terminal$8 = (status) => [
 	"succeeded",
 	"failed",
@@ -49221,8 +49035,7 @@ function adoptStartLanding({ t, api, alive, namespace, workspaceId, caps, errorB
 		}
 	};
 }
-//#endregion
-//#region src/pm-kanban.js
+// src/pm-kanban.js
 function workspaceKanban({ t, api, alive, serverId, namespace = "", workspaceId, errorBox, permitted, form, projectId = null, pageSize = 20, caps = () => null, workspace = () => null, embedded = false, workspaceSettled = () => Promise.resolve() }) {
 	const endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}`, preference = viewState(namespace, workspaceId, "board");
 	const integer = (value) => Number.isSafeInteger(value) && value >= 0;
@@ -50202,8 +50015,7 @@ function workspaceKanban({ t, api, alive, serverId, namespace = "", workspaceId,
 		}
 	};
 }
-//#endregion
-//#region src/pm-meetings.js
+// src/pm-meetings.js
 init_pm_governance_strings();
 function workspaceMeetings({ h, t, api, alive, namespace, workspaceId, workspace, permitted, form, input, labelled, errorBox, caps, onGovernance = null, onSourceFailure = null }) {
 	const endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}`;
@@ -51336,8 +51148,7 @@ function workspaceMeetings({ h, t, api, alive, namespace, workspaceId, workspace
 		}
 	};
 }
-//#endregion
-//#region src/pm-schedule-model.js
+// src/pm-schedule-model.js
 var DAY = 864e5;
 var ZOOM = {
 	day: 48,
@@ -51530,15 +51341,13 @@ function scheduleTree(rows, collapsed) {
 	for (const row of rows.filter((row) => included.has(row.id))) if (!visited.has(row.id) && !byId.has(row.parent_id)) add(row, 1, null);
 	return visible;
 }
-//#endregion
-//#region src/pm-schedule-labels.js
+// src/pm-schedule-labels.js
 function scheduleTitle(row) {
 	if (row.kind === "attempt" && row.refs?.operation_id) return actionLabel$1(row.title === row.refs.operation_id ? "" : row.title);
 	return String(row.title || "");
 }
 var scheduleFirstLine = (row) => scheduleTitle(row).split(/\r?\n/)[0];
-//#endregion
-//#region src/pm-schedule-inspector.js
+// src/pm-schedule-inspector.js
 init_i18n();
 init_ui_strings();
 function rowStatus(row, data) {
@@ -51620,8 +51429,7 @@ function render(row, { workspaceId, data }) {
 		"deployed"
 	].includes(row.status) ? statusPill(row.status) : unknown()), details);
 }
-//#endregion
-//#region src/pm-schedule.js
+// src/pm-schedule.js
 init_i18n();
 init_ui_strings();
 function workspaceSchedule({ api, alive, namespace, workspaceId, canRead }) {
@@ -52348,8 +52156,7 @@ function workspaceSchedule({ api, alive, namespace, workspaceId, canRead }) {
 		}
 	};
 }
-//#endregion
-//#region src/pm-roadmap.js
+// src/pm-roadmap.js
 function workspaceRoadmap({ h, t, api, alive, workspaceId, permitted, form, input, labelled, errorBox }) {
 	const endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}`;
 	let current = null, accepted = null, planHead = null, workBindings = [], workTitles = {}, serial = 0, signature = "", baselineForm = null;
@@ -52876,8 +52683,7 @@ function workspaceRoadmap({ h, t, api, alive, workspaceId, permitted, form, inpu
 		refresh
 	};
 }
-//#endregion
-//#region src/pm-maintenance-findings.js
+// src/pm-maintenance-findings.js
 var kinds = [
 	"issues",
 	"dependabot_pull_requests",
@@ -53031,8 +52837,7 @@ function maintenanceFindingsView({ h, t, workspaceId, data }) {
 	}
 	return h("section", { "data-maintenance-findings": "" }, h("h4", {}, t("pmf_title")), h("p", { class: "muted" }, t("pmf_boundary")), ...data.visibility_filtered ? [h("p", { class: "muted" }, t("pmf_hidden"))] : [], ...rows, ref ? h("details", {}, h("summary", {}, t("pmf_original")), h("p", { class: "pm-source" }, ref.observation_id), h("p", { class: "pm-source" }, ref.document_digest)) : null);
 }
-//#endregion
-//#region src/pm-maintenance-review-view.js
+// src/pm-maintenance-review-view.js
 function maintenanceReviewView({ h, t, api, alive, workspaceId, caps, readable, errorBox, onUnavailable, detail, candidateInput }) {
 	const { review, snapshot, completion, events } = detail, extension = snapshot?.maintenance, report = extension?.report;
 	if (review?.workspace_id !== workspaceId || snapshot?.workspace_id !== workspaceId || extension?.review_id !== review.review_id || review.snapshot_id !== snapshot.snapshot_id || !/^pmrevw_[0-9a-f]{32}$/.test(review.review_id) || extension.schema_version !== 1 || report?.schema_version !== 1 || report.meeting_completed !== false || report.scope_adopted !== false || report.automatic_maintenance_authorized !== false || !Array.isArray(events)) throw Error(t("pmrv_invalid"));
@@ -53279,8 +53084,7 @@ function maintenanceReviewView({ h, t, api, alive, workspaceId, caps, readable, 
 		update: output.update
 	};
 }
-//#endregion
-//#region src/pm-review-candidate.js
+// src/pm-review-candidate.js
 function reviewCandidateToIdea({ h, t, api, alive, workspaceId, caps, can, form, labelled, event, errorBox, namespace }) {
 	let dead = false, ticket = 0, loaded = false, reading = false, thread = null, request = null, rows = [], next = null;
 	const ref = event.planning_source, actor = caps()?.actor;
@@ -53488,8 +53292,7 @@ function reviewCandidateProof({ h, t, source }) {
 		rationale: "reason"
 	}[key] || key))), ": ", d[key])), h("p", { class: "pm-source" }, `${source.kind} · ${d.disposition} · ${source.event_id}`), h("details", {}, h("summary", {}, t("pmrv_proof")), h("pre", { class: "pm-brief-proof" }, JSON.stringify(source, null, 2))));
 }
-//#endregion
-//#region src/pm-maintenance-review.js
+// src/pm-maintenance-review.js
 function workspaceMaintenanceReview({ h, t, api, alive, workspaceId, workspace, caps, permitted, form, input, labelled, errorBox, namespace }) {
 	const base = `/pm/workspaces/${encodeURIComponent(workspaceId)}`, prefix = "pm.maintenance_review.";
 	const navigationKey = `batc.pm.review-navigation.${namespace}.${workspaceId}.${caps()?.actor}`;
@@ -54483,8 +54286,7 @@ function workspaceMaintenanceReview({ h, t, api, alive, workspaceId, workspace, 
 		withdraw
 	};
 }
-//#endregion
-//#region src/pm-maintenance-repairs.js
+// src/pm-maintenance-repairs.js
 var START = "pm.maintenance.repair";
 var RECORD = "pm.maintenance.repair.evidence.record";
 var same$4 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -55099,8 +54901,7 @@ function workspaceMaintenanceRepairs({ h, t, api, alive, workspaceId, workspace,
 		focusRepair
 	};
 }
-//#endregion
-//#region src/pm-maintenance-repair-policy.js
+// src/pm-maintenance-repair-policy.js
 function maintenanceRepairPolicyControls({ h, t, input, labelled, available, ciAvailable, reviewedHandoff, baseline, editable, changed }) {
 	const hidden = () => h("input", { type: "hidden" }), fields = {
 		repair_rules: hidden(),
@@ -55288,8 +55089,7 @@ function maintenanceRepairPolicyView({ h, t, policy }) {
 	if (!policy.repair_rules?.length && !policy.observation?.required_ci_profile) return null;
 	return h("section", {}, h("h4", {}, t("pmr_rules")), ...(policy.repair_rules || []).map((rule) => h("p", { class: "pm-source" }, rule.key, " · ", t("pmp_" + rule.work_kind), " · ", rule.labels_all.join(" · "))), policy.observation?.required_ci_profile ? h("p", {}, t("pmr_ci_explicit")) : null, h("p", { class: "muted" }, t("pmr_rules_help")));
 }
-//#endregion
-//#region src/pm-maintenance-checks.js
+// src/pm-maintenance-checks.js
 function maintenanceChecks({ h, t, api, alive, workspaceId, workspace, caps, permitted, form, errorBox }) {
 	const base = `/pm/workspaces/${encodeURIComponent(workspaceId)}`, profile = "github_open_prs_and_actions_v1";
 	let epoch = 0, ready = false, policy = null, baseline = null, lifecycle = null, schedule = null, historyLoaded = false, cursor = null, filtered = false;
@@ -55520,8 +55320,7 @@ function maintenanceChecks({ h, t, api, alive, workspaceId, workspace, caps, per
 		withdraw
 	};
 }
-//#endregion
-//#region src/pm-maintenance-observations.js
+// src/pm-maintenance-observations.js
 function maintenanceObservations({ h, t, api, alive, workspaceId, workspace, caps, permitted, form, errorBox }) {
 	const base = `/pm/workspaces/${encodeURIComponent(workspaceId)}`, profile = "github_open_prs_and_actions_v1";
 	let epoch = 0, ready = false, policy = null, baseline = null, lifecycle = null;
@@ -55805,8 +55604,7 @@ function maintenanceObservations({ h, t, api, alive, workspaceId, workspace, cap
 		withdraw
 	};
 }
-//#endregion
-//#region src/pm-maintenance-policy.js
+// src/pm-maintenance-policy.js
 function workspaceMaintenancePolicy({ h, t, api, alive, workspaceId, workspace, caps, permitted, form, input, labelled, errorBox, reviewedHandoff = () => null }) {
 	const endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}`, action = "pm.maintenance_policy.adopt";
 	const sourceKinds = [
@@ -56449,8 +56247,7 @@ function workspaceMaintenancePolicy({ h, t, api, alive, workspaceId, workspace, 
 		update: () => editor.update()
 	};
 }
-//#endregion
-//#region src/pm-release-baselines.js
+// src/pm-release-baselines.js
 function workspaceReleaseBaselines({ h, t, api, alive, workspaceId, workspace, caps, permitted, form, input, labelled, errorBox, namespace }) {
 	const endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}`;
 	const action = "pm.release_baseline.register", storage = `batc.pm.${namespace}.release-selection.${workspaceId}`;
@@ -56960,8 +56757,7 @@ function workspaceReleaseBaselines({ h, t, api, alive, workspaceId, workspace, c
 		withdraw
 	};
 }
-//#endregion
-//#region src/pm-evidence.js
+// src/pm-evidence.js
 var flatten = (rows) => (rows || []).flatMap((row) => [row, ...flatten(row.children)]);
 var projectSelections = new Map();
 function workspaceEvidence({ h, t, api, alive, namespace, workspaceId, workspace, permitted, form, input, labelled, errorBox, qualitySelection = null }) {
@@ -57406,8 +57202,7 @@ function workspaceEvidence({ h, t, api, alive, namespace, workspaceId, workspace
 		refresh
 	};
 }
-//#endregion
-//#region src/pm-worktree-choice.js
+// src/pm-worktree-choice.js
 function pmWorktreeChoice({ h, t, api, alive, input, labelled, capability, scopes, editable, errorBox }) {
 	let form = null, reading = false, sequence = 0;
 	const mode = h("select", { "aria-label": t("pm_context_location") });
@@ -57536,8 +57331,7 @@ function pmWorktreeChoice({ h, t, api, alive, input, labelled, capability, scope
 		}
 	};
 }
-//#endregion
-//#region src/pm-workspace.js
+// src/pm-workspace.js
 init_i18n();
 init_finding_name();
 var isWorkbench$2 = layoutDecision.layout === "workbench";
@@ -61494,8 +61288,7 @@ async function mountPmWorkspace({ main, h, t, api, serverId, caps, guard, namesp
 	};
 	return dispose;
 }
-//#endregion
-//#region src/pm-work-input-idea.js
+// src/pm-work-input-idea.js
 var ACTION = "pm.work_input.defer";
 var OP = /^op_[0-9a-f]{32}$/;
 var THREAD = /^pmt_[0-9a-f]{32}$/;
@@ -61585,8 +61378,7 @@ function mountWorkInputIdea({ h, t, api, caps, guard, namespace, workspaceId, wo
 		}
 	};
 }
-//#endregion
-//#region src/pm-work-follow-up-decision.js
+// src/pm-work-follow-up-decision.js
 var serverReasons = {
 	codex_uncorrelated_turn_boundary: [
 		"loop_next_codex",
@@ -61658,8 +61450,7 @@ function workFollowUpDecision({ stopped = false, disposed = false, suspended = f
 		canReadReceipt
 	};
 }
-//#endregion
-//#region src/pm-work-follow-up.js
+// src/pm-work-follow-up.js
 init_i18n();
 var WORKSPACE_ID = /^ws_[0-9a-f]{32}$/;
 var WORK_ITEM_ID = /^wi_[0-9a-f]{20}$/;
@@ -62285,8 +62076,7 @@ function mountWorkFollowUp({ h, t, api, caps, guard, namespace, workspaceId, wor
 		dispose
 	};
 }
-//#endregion
-//#region src/observed-resource-strings.js
+// src/observed-resource-strings.js
 init_i18n();
 var observedStrings = {
 	en: {
@@ -62431,8 +62221,7 @@ function observedText(t, key, values = {}) {
 	if (supplied !== key) return supplied;
 	return (observedStrings[locale][key] ?? observedStrings.en[key] ?? key).replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? ""));
 }
-//#endregion
-//#region src/workspace-nav.js
+// src/workspace-nav.js
 var isWorkbench$1 = layoutDecision.layout === "workbench";
 function workspaceNavigation({ h, t, api, guard, onEvents, namespace, errorBox, caps = () => null }) {
 	const key = `batc.tree.${namespace}`;
@@ -62890,8 +62679,7 @@ function workspaceNavigation({ h, t, api, guard, onEvents, namespace, errorBox, 
 		}
 	};
 }
-//#endregion
-//#region src/setup-draft-storage.js
+// src/setup-draft-storage.js
 var explicitPort$1 = (value) => value.replace(/^wss?:\/\//i, "").split(/[/?#]/, 1)[0].match(/:(\d+)$/)?.[1];
 function validSetupEndpoint(value) {
 	try {
@@ -63022,8 +62810,7 @@ function setupDraftForStorage(draft) {
 	}
 	return saved;
 }
-//#endregion
-//#region src/managed-setup.js
+// src/managed-setup.js
 init_health_fact();
 function normalizeSetupFingerprint(value) {
 	const normalized = value.trim().toUpperCase().replace(/^SHA256:/, "").replace(/[: ]/g, "");
@@ -64653,8 +64440,7 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 		}
 	};
 }
-//#endregion
-//#region src/ui/viewport.js
+// src/ui/viewport.js
 function observeViewport() {
 	const viewport = window.visualViewport;
 	const root = document.documentElement;
@@ -64683,8 +64469,7 @@ function observeViewport() {
 		clear();
 	};
 }
-//#endregion
-//#region src/attention.js
+// src/attention.js
 async function attentionView({ main, h, t, api, guard, caps, storageKey, route, onEvents, debounceRefresh, errorBox, sessionRow, workItemRow, opRow, onPending = () => {} }) {
 	const unread = caps?.features?.work_item_reads?.version === 1;
 	const saved = sessionStorage.getItem(storageKey) || sessionStorage.getItem("batc.tab");
@@ -65052,8 +64837,7 @@ async function attentionView({ main, h, t, api, guard, caps, storageKey, route, 
 	}
 	return onEvents(debounceRefresh(() => refresh(), 500));
 }
-//#endregion
-//#region src/delivery-input.js
+// src/delivery-input.js
 function parsePullRequest(value) {
 	try {
 		const url = new URL(value.trim());
@@ -65067,8 +64851,7 @@ function parsePullRequest(value) {
 		return null;
 	}
 }
-//#endregion
-//#region src/session-labels.js
+// src/session-labels.js
 var object$6 = (v) => v && typeof v === "object" && !Array.isArray(v);
 var version$1 = (v) => Number.isSafeInteger(v) && v >= 0;
 var opId$4 = (v) => typeof v === "string" && /^op_[0-9a-f]{32}$/.test(v);
@@ -65428,8 +65211,7 @@ function sessionLabelsPanel({ h, t, api, caps, guard, target, storageKey, errorB
 		update
 	};
 }
-//#endregion
-//#region src/transport/artifact-content.ts
+// src/transport/artifact-content.ts
 init_transport();
 init_credential_refusals();
 async function readArtifactContent(reference, size, token, signal) {
@@ -65478,8 +65260,7 @@ async function readArtifactContent(reference, size, token, signal) {
 	if (hash !== reference.digest) throw new Error("Artifact content digest does not match the exact revision");
 	return bytes;
 }
-//#endregion
-//#region src/conversation.js
+// src/conversation.js
 function messageDuration(t, ms) {
 	if (!(typeof ms === "number" && Number.isFinite(ms) && ms >= 0)) return "";
 	if (ms < 6e4) return t("message_seconds", { s: String(Number((ms / 1e3).toFixed(1))) });
@@ -65975,8 +65756,7 @@ function conversationPanel({ h, t, when, guard, readingActions = null, memory = 
 		}
 	};
 }
-//#endregion
-//#region src/session-archive.js
+// src/session-archive.js
 function sessionArchivePanel({ h, t, api, guard, host, sessionId, when }) {
 	let serial = 0, disposed = false, selected = null, next = null, offset = 0, timer = null;
 	let pages = [0], pageIndex = 0, painted = null;
@@ -66135,8 +65915,7 @@ function sessionArchivePanel({ h, t, api, guard, host, sessionId, when }) {
 		}
 	};
 }
-//#endregion
-//#region src/composer-shortcut.js
+// src/composer-shortcut.js
 function composerShortcut({ h, t, input, button, storageKey, guard }) {
 	const modes = [
 		"modified",
@@ -66212,8 +65991,7 @@ function composerShortcut({ h, t, input, button, storageKey, guard }) {
 		}
 	};
 }
-//#endregion
-//#region src/tree-interactions.js
+// src/tree-interactions.js
 var drag = null;
 var ids = (rows, key) => rows.map((row) => row[key]);
 var same$2 = (a, b) => a.length === b.length && a.every((value, i) => value === b[i]);
@@ -66304,8 +66082,7 @@ function treeInteractions({ h, t, row, scope, siblings, index, key, run, open, g
 	});
 	return handle;
 }
-//#endregion
-//#region src/model-preferences.js
+// src/model-preferences.js
 var fields$1 = [
 	"initial_agent",
 	"initial_model",
@@ -66806,8 +66583,7 @@ function modelPreferencesPanel({ h, t, api, caps, guard, submit, storageKey, onE
 		}
 	};
 }
-//#endregion
-//#region src/project-skills.js
+// src/project-skills.js
 var digest$4 = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 var refs = (value) => Array.isArray(value) && value.length <= 20 && value.every((ref) => ref && typeof ref.skill_id === "string" && digest$4(ref.digest)) && new Set(value.map((ref) => ref.skill_id)).size === value.length;
 var record$4 = (value) => value && refs(value.selected) && Number.isInteger(value.revision) && value.revision >= 0 && digest$4(value.digest);
@@ -67158,8 +66934,7 @@ function projectSkillsPanel({ h, t, api, caps, guard, submit, projectId, storage
 		}
 	};
 }
-//#endregion
-//#region src/result-sources.js
+// src/result-sources.js
 var itemHref = (item) => `#/item/${encodeURIComponent(item.work_item_id)}`;
 var artifactHref = (artifact) => `#/artifact-review/artifact/${encodeURIComponent(artifact.artifact_id)}/${artifact.revision}`;
 var date = (value) => timeStamp(value);
@@ -67386,8 +67161,7 @@ function resultSourcesPanel({ h, t, api, guard, workItemId, linkTarget, onEvents
 		}
 	};
 }
-//#endregion
-//#region src/repair-intent.js
+// src/repair-intent.js
 var object$5 = (v) => v && typeof v === "object" && !Array.isArray(v);
 var pid = (v) => typeof v === "string" && /^prj_[0-9a-f]{20}$/.test(v);
 var wid = (v) => typeof v === "string" && /^wi_[0-9a-f]{20}$/.test(v);
@@ -67504,8 +67278,7 @@ function repairIntent({ api, guard, actor, allowed, storage, storageKey, newKey 
 		}
 	};
 }
-//#endregion
-//#region src/repair-panel.js
+// src/repair-panel.js
 function repairPanel({ h, t, api, caps, guard, namespace, source, errorBox, opStatus }) {
 	let controller, document, busy = false, reading = false, disposed = false, serial = 0, initialized = false;
 	const alive = () => {
@@ -67796,8 +67569,7 @@ function repairWorkItemPanel({ h, t, api, guard, projectId, workItemId, originOp
 		}
 	};
 }
-//#endregion
-//#region src/instruction-receipts.js
+// src/instruction-receipts.js
 var oid$2 = (v) => typeof v === "string" && /^op_[0-9a-f]{32}$/.test(v);
 var phases = new Set([
 	"accepted",
@@ -67955,8 +67727,7 @@ function instructionReceiptPanel({ h, t, when, api, guard, host, sessionId, erro
 		}
 	};
 }
-//#endregion
-//#region src/create-record.js
+// src/create-record.js
 var equal$6 = (a, b) => a === b || a && b && typeof a === "object" && typeof b === "object" && Array.isArray(a) === Array.isArray(b) && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((key) => Object.hasOwn(b, key) && equal$6(a[key], b[key]));
 var opId$3 = (value) => typeof value === "string" && /^op_[0-9a-f]{32}$/.test(value);
 var terminal$7 = (value) => [
@@ -68311,8 +68082,7 @@ function createRecordDisclosure({ label, hook, ...options }) {
 		}
 	};
 }
-//#endregion
-//#region src/native-files.js
+// src/native-files.js
 init_transport();
 var pending$1 = new Set([
 	"checking",
@@ -68580,8 +68350,7 @@ function nativeAttachments({ h, t, guard, canWrite, draftId, onReceipt, onDiscar
 		has: (id) => known.has(id)
 	};
 }
-//#endregion
-//#region \0vite/preload-helper.js
+// \0vite/preload-helper.js
 var scriptRel = (function detectScriptRel() {
 	const relList = typeof document !== "undefined" && document.createElement("link").relList;
 	return relList && relList.supports && relList.supports("modulepreload") ? "modulepreload" : "preload";
@@ -68654,8 +68423,14 @@ var __vitePreload = function preload(baseModule, deps, importerUrl) {
 				if (cspNonce) link.setAttribute("nonce", cspNonce);
 				document.head.appendChild(link);
 				if (isCss) return new Promise((res, rej) => {
-					link.addEventListener("load", res);
-					link.addEventListener("error", () => rej(new Error(`Unable to preload CSS for ${dep}`)));
+					const handleSettle = (e) => {
+						link.removeEventListener("load", handleSettle);
+						link.removeEventListener("error", handleSettle);
+						if (e.type === "error") rej(new Error(`Unable to preload CSS for ${dep}`));
+						else res(e);
+					};
+					link.addEventListener("load", handleSettle);
+					link.addEventListener("error", handleSettle);
 				});
 			});
 		}).filter((p) => p !== void 0));
@@ -68674,8 +68449,7 @@ var __vitePreload = function preload(baseModule, deps, importerUrl) {
 		return baseModule().catch(handlePreloadError);
 	});
 };
-//#endregion
-//#region src/fleet-desktop.js
+// src/fleet-desktop.js
 var fleet_desktop_exports = __exportAll({ mountFleetDesktop: () => mountFleetDesktop });
 async function mountFleetDesktop(main, { h, t, onStatus = () => {} }) {
 	const panel = h("section", {
@@ -69243,8 +69017,7 @@ var init_fleet_desktop = __esmMin((() => {
 	init_fleet_status();
 	init_transport();
 }));
-//#endregion
-//#region src/fleet-bootstrap.js
+// src/fleet-bootstrap.js
 var fleet_bootstrap_exports = __exportAll({ mountFleetBootstrap: () => mountFleetBootstrap });
 async function mountFleetBootstrap(main, { h, t }) {
 	const panel = h("section", {
@@ -69400,8 +69173,7 @@ async function mountFleetBootstrap(main, { h, t }) {
 var init_fleet_bootstrap = __esmMin((() => {
 	init_transport();
 }));
-//#endregion
-//#region src/fleet.js
+// src/fleet.js
 init_fleet_status();
 init_transport();
 async function mountFleet(main, { h, t, onStatus = () => {} }) {
@@ -69708,8 +69480,7 @@ async function mountFleet(main, { h, t, onStatus = () => {} }) {
 		panel.remove();
 	};
 }
-//#endregion
-//#region src/tailscale.js
+// src/tailscale.js
 init_transport();
 function mountTailscale(main, { h, t, presentation } = {}) {
 	if (!nativeDesktop && presentation === "note") {
@@ -69938,8 +69709,7 @@ function mountTailscale(main, { h, t, presentation } = {}) {
 		panel.remove();
 	};
 }
-//#endregion
-//#region src/updates.js
+// src/updates.js
 init_transport();
 async function mountUpdates(main, { h, t, versionInput = () => ({ desktop: true }), onVersions = () => () => {}, onRead = () => {} }) {
 	const panel = h("section", {
@@ -70097,8 +69867,7 @@ async function mountUpdates(main, { h, t, versionInput = () => ({ desktop: true 
 		panel.remove();
 	};
 }
-//#endregion
-//#region src/capture.js
+// src/capture.js
 var record$3 = (value) => value && typeof value === "object" && !Array.isArray(value);
 var digest$2 = (value) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 var operationId$3 = (value) => typeof value === "string" && /^op_[0-9a-f]{32}$/.test(value);
@@ -70522,8 +70291,7 @@ function capturePanel({ h, t, api, caps, guard, onEvents, errorBox, storageKey, 
 	render();
 	return box;
 }
-//#endregion
-//#region src/task-controls.js
+// src/task-controls.js
 var object$4 = (value) => value && typeof value === "object" && !Array.isArray(value);
 var opId$2 = (value) => typeof value === "string" && /^op_[0-9a-f]{32}$/.test(value);
 var version = (value) => Number.isSafeInteger(value) && value >= 0;
@@ -70835,8 +70603,7 @@ function taskControlsPanel({ h, t, api, caps, guard, ready, task, taskId, storag
 		refresh
 	};
 }
-//#endregion
-//#region src/operation-list.js
+// src/operation-list.js
 function operationList({ h, t, api, guard, statuses, namespace }) {
 	const memory = viewState(namespace || "", "", "operations:" + (statuses || "all"));
 	let rows = [], before = null, pages = 1, queue = Promise.resolve(), pending = 0, failed = false, sourceWithdrawn = false, query = memory.query || "";
@@ -71120,8 +70887,7 @@ function operationList({ h, t, api, guard, statuses, namespace }) {
 		}
 	};
 }
-//#endregion
-//#region src/operation-audit.js
+// src/operation-audit.js
 function operationAuditWarnings(op) {
 	return Object.entries(op.external_refs?.audit_results || {}).filter(([id, warning]) => /^[0-9a-f]{64}$/.test(id) && warning?.state === "failed" && warning.code === "AUDIT_RESULT_WRITE_FAILED" && [
 		"accepted",
@@ -71140,8 +70906,7 @@ function operationAuditNotice(op, { h, t }) {
 		"data-operation-audit": ""
 	}, h("h2", {}, t("audit_result_title")), ...warnings.map((warning) => h("p", { "data-audit-outcome": warning.outcome }, t("audit_result_" + warning.outcome))), h("p", {}, t("audit_result_repair")));
 }
-//#endregion
-//#region src/connection-operation.js
+// src/connection-operation.js
 function connectionOperationRecovery(op) {
 	if (!["setup.connection.apply", "connection.reference.detach"].includes(op.action)) return null;
 	const steps = op.steps || [], refs = op.external_refs || {};
@@ -71190,8 +70955,7 @@ function connectionOperationNotice(recovery, { h, t, refresh, busy, readback }) 
 		onclick: refresh
 	}, t("cop_refresh")));
 }
-//#endregion
-//#region src/permissions.js
+// src/permissions.js
 var record$2 = (value) => value && typeof value === "object" && !Array.isArray(value);
 var modeValue = (value) => ["default", "allow_all"].includes(value);
 var operationId$2 = (value) => typeof value === "string" && /^op_[0-9a-f]{32}$/.test(value);
@@ -71404,8 +71168,7 @@ function permissionsPanel({ h, t, api, caps, guard, errorBox, opStatus, storageK
 		refresh
 	};
 }
-//#endregion
-//#region src/approvals.js
+// src/approvals.js
 var object$3 = (value) => value && typeof value === "object" && !Array.isArray(value);
 var opId$1 = (value) => typeof value === "string" && /^op_[0-9a-f]{32}$/.test(value);
 var mode = (value) => value === null || value === "default" || value === "allow_all";
@@ -71755,8 +71518,7 @@ function approvalsPanel({ h, t, api, caps, guard, ready, errorBox, opStatus, sto
 		refresh
 	};
 }
-//#endregion
-//#region src/session-start.js
+// src/session-start.js
 var object$2 = (v) => v && typeof v === "object" && !Array.isArray(v);
 var operationId$1 = (v) => typeof v === "string" && /^op_[0-9a-f]{32}$/.test(v);
 var terminal$3 = (op) => [
@@ -72209,8 +71971,7 @@ function sessionStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatus, 
 		}
 	};
 }
-//#endregion
-//#region src/session-bat.js
+// src/session-bat.js
 init_transport();
 function sessionBatPanel({ h, t, guard, storageKey, session }) {
 	const box = h("section", {
@@ -72504,8 +72265,7 @@ function sessionBatPanel({ h, t, guard, storageKey, session }) {
 		}
 	};
 }
-//#endregion
-//#region src/orchestration.js
+// src/orchestration.js
 var object$1 = (v) => v && typeof v === "object" && !Array.isArray(v);
 var text$2 = (v, max = 256) => typeof v === "string" && v.trim().length > 0 && v.length <= max;
 var opId = (v) => typeof v === "string" && /^op_[0-9a-f]{32}$/.test(v);
@@ -73055,8 +72815,7 @@ function orchestrationPanel({ h, t, api, caps, guard, ready, errorBox, opStatus,
 		init: refresh
 	};
 }
-//#endregion
-//#region src/repository-start.js
+// src/repository-start.js
 var object = (v) => v && typeof v === "object" && !Array.isArray(v);
 var equal$1 = (a, b) => a === b || Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => equal$1(v, b[i])) || object(a) && object(b) && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => equal$1(a[k], b[k]));
 var text$1 = (v, max) => typeof v === "string" && v.trim().length > 0 && v.length <= max && !/[\x00-\x1f\x7f]/.test(v);
@@ -73652,8 +73411,7 @@ function repositoryStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatu
 		init: project ? refreshAll : refresh
 	};
 }
-//#endregion
-//#region src/artifact-content.js
+// src/artifact-content.js
 init_transport();
 var reference = (row) => ({
 	artifact_id: row.artifact_id,
@@ -73977,8 +73735,7 @@ function artifactContent({ h, t, api, guard, getArtifact, canRead, validArtifact
 		}
 	};
 }
-//#endregion
-//#region src/artifact-review.js
+// src/artifact-review.js
 var record$1 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 var ordered = (value) => record$1(value) ? Object.fromEntries(Object.keys(value).sort().map((k) => [k, ordered(value[k])])) : Array.isArray(value) ? value.map(ordered) : value;
 var stable = (value) => JSON.stringify(ordered(value));
@@ -74799,8 +74556,7 @@ async function mountArtifactReview({ main, h, t, api, caps, guard, onEvents, err
 		off();
 	};
 }
-//#endregion
-//#region src/state/retired-read.ts
+// src/state/retired-read.ts
 var retiredReadError = () => Object.assign(new Error("Read retired during foreground recovery"), {
 	name: "AbortError",
 	code: "FOREGROUND_READ_RETIRED"
@@ -74835,8 +74591,7 @@ async function readThroughResume(request, currentSignal, guard) {
 		}
 	}
 }
-//#endregion
-//#region src/state/storage-identity.ts
+// src/state/storage-identity.ts
 function managedStorageScope(identity) {
 	return [
 		"managed",
@@ -74958,8 +74713,7 @@ function migrateManagedStorage(identity, local, session) {
 		throw error;
 	}
 }
-//#endregion
-//#region src/state/earlier-drafts.ts
+// src/state/earlier-drafts.ts
 var diagnostic = (code) => console.debug(code);
 var problem$1 = "draft_recovery_unreadable";
 var record = (value) => !!value && typeof value === "object" && !Array.isArray(value);
@@ -75284,8 +75038,7 @@ function markEarlierDraftNotice(identity, local, report = diagnostic) {
 		report(problem$1);
 	}
 }
-//#endregion
-//#region src/earlier-drafts.js
+// src/earlier-drafts.js
 function earlierFieldLabel(t, field) {
 	if (/^reason_\d+$/.test(field)) return `${t("earlier_field_reason")} ${Number(field.slice(7)) + 1}`;
 	return field.split(".").map((part) => /^\d+$/.test(part) ? String(Number(part) + 1) : t("earlier_field_" + part)).join(" · ");
@@ -75391,8 +75144,7 @@ function earlierDraftPanel({ h, t, entries, current, hide, opened, emptyFocus, e
 	root.resume = schedule;
 	return root;
 }
-//#endregion
-//#region src/observed-resource.js
+// src/observed-resource.js
 init_i18n();
 var say = (key, values) => observedText(t, key, values);
 var text = (value) => typeof value === "string" ? value.trim() : "";
@@ -75695,8 +75447,7 @@ function renderDeliveryWork(item, repositories = [], compact = false, { h, caps,
 		"data-project-work": item.id
 	}, h("div", { class: "or-work-main" }, h("span", { class: "or-work-title" }, workName(item)), deliveryPill(item), prAnchor(h, receipts(item)[0])), review || overflow ? h("div", { class: "or-work-actions" }, review ? actionLink(h, review[2], review[1], "secondary") : null, overflow) : null, details);
 }
-//#endregion
-//#region src/app.js
+// src/app.js
 init_credential_refusals();
 init_transport();
 init_i18n();
@@ -84393,4 +84144,3 @@ async function start() {
 	streamEvents();
 }
 start();
-//#endregion
