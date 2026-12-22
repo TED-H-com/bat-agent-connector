@@ -1220,6 +1220,59 @@ async fn home_lan_precedes_direct_and_relay_with_cf_fallback() {
         }
     }
 }
+#[tokio::test(start_paused = true)]
+async fn demoted_home_lan_yields_to_the_tailscale_route_before_cf() {
+    for (peer, cf) in [
+        (TailscalePeer::Relay, true),
+        (TailscalePeer::Relay, false),
+        (TailscalePeer::Direct, true),
+    ] {
+        let mut doc: Value =
+            serde_json::from_slice(include_bytes!("fixtures/inventory.json")).unwrap();
+        doc["hosts"][0]["prefer_lan"] = json!(true);
+        doc["hosts"][0]["routes"] = json!([
+            {"kind":"lan","alias":"fixture-lan","probe":"192.0.2.1:22","direct_probe_ms":1500},
+            {"kind":"direct","alias":"fixture-direct","probe":"100.64.0.1:22",
+             "allow_tailscale_relay":true,"direct_probe_ms":600},
+            {"kind":"cf","alias":"fixture-cf","access_host":"node-1.example.invalid"}
+        ]);
+        if !cf {
+            doc["hosts"][0]["routes"].as_array_mut().unwrap().pop();
+            doc["hosts"][0]["provision_route"] = json!("direct");
+        }
+        let routes = Routes::from_inventory(
+            &Inventory::parse(&serde_json::to_vec(&doc).unwrap()).unwrap(),
+            "node-1",
+        )
+        .unwrap();
+        let mut policy = HostPolicy::new(&routes, generation());
+        let probe = HomeProbe {
+            peer,
+            lan_ok: true,
+            tcp_ok: true,
+        };
+        // Three short runs demote the LAN alias, although its probe still succeeds.
+        for start in [0, 10, 20, 30] {
+            let selected = select(
+                &routes,
+                &policy,
+                &probe,
+                generation(),
+                start,
+                Duration::from_secs(2),
+            )
+            .await
+            .unwrap();
+            if start == 30 {
+                assert_eq!(selected.kind(), RouteKind::Direct);
+                break;
+            }
+            assert_eq!(selected.kind(), RouteKind::Lan);
+            let run = policy.started(&selected, &generation(), start).unwrap();
+            policy.exited(&run, start + 1, false).unwrap();
+        }
+    }
+}
 
 #[test]
 fn home_example_inventory_is_valid() {
