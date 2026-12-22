@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- A wait on a session (`session_wait`) now rides out a lost connection. It retries with a
+  random, growing pause until the host's `reconnect_grace_s` (120 seconds by default) or the
+  wait's own timeout has passed, and then reads the session state again. Before, one failed
+  attempt ended the wait. A connection that ends before the host has answered the
+  authentication is now reported as a lost connection, not as a refused token.
+- `hosts.toml` accepts `connect_timeout_s`, `invoke_timeout_s` and `reconnect_grace_s`, under
+  `[client]` for every host and under one host to override them. Without them the limit for
+  connecting stays at 10 seconds and every channel keeps its own deadline.
+- The Fleet inventory of the desktop app accepts `prefer_lan` for a host, and
+  `direct_probe_ms` and `allow_tailscale_relay` for a host or one of its routes. A home host
+  can be reached over its LAN first, or over a relayed Tailscale path that it explicitly
+  allows, each with its own probe budget. Hosts without these keys are selected as before.
 - The Dashboard refuses a BAT connection link whose token is the `[REDACTED]` placeholder that
   headless BAT 3.2.16 and later prints, and says where the complete link is. The setup hint and
   the getting-started guides now describe `--print-connect-link` and the `full-connect:` line

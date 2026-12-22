@@ -565,6 +565,7 @@ class MockBat:
         self.frames: list[dict] = []
         self.invokes: list[dict] = []
         self.auth_frames: list[dict] = []
+        self.silent_auth_closes = 0  # this many sockets end after their auth frame without an auth-result
         self.flood_before_reply = 0
         self.conns: set = set()
         self.handlers: dict[str, Callable[[dict], Any]] = {}
@@ -721,6 +722,10 @@ class MockBat:
             await ws.close()
             return
         self.auth_frames.append(first)
+        if self.silent_auth_closes:
+            self.silent_auth_closes -= 1
+            await ws.close()
+            return
         if first.get("token") != self.token:
             await ws.send(
                 json.dumps({"type": "auth-result", "id": first.get("id"), "error": "Invalid token"})

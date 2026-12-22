@@ -13,7 +13,7 @@ from bat_agent_connector import _private_files, client
 from bat_agent_connector._bounded import capture
 from bat_agent_connector.checkpoints import _run
 from bat_agent_connector.client import GZIP_MAGIC, BatClient, EventSubscription
-from bat_agent_connector.config import SafetyConfig, _resolve_token_ref
+from bat_agent_connector.config import CLIENT_TIMEOUTS, SafetyConfig, _resolve_token_ref
 from bat_agent_connector.errors import ConnectionLost, TokenUnavailable, WriteRefused
 from bat_agent_connector.operations import AmbiguousOutcome
 from bat_agent_connector.safety import Audit
@@ -107,7 +107,7 @@ def test_new_audit_file_permissions(tmp_path):
 
 
 def test_bounded_gzip_frames():
-    c = BatClient(SimpleNamespace(writes=False, orchestrate=False), device_id="fixture", max_frame=32)
+    c = BatClient(SimpleNamespace(writes=False, orchestrate=False, **CLIENT_TIMEOUTS), device_id="fixture", max_frame=32)
     assert c._decode(GZIP_MAGIC + gzip.compress(b'{"ok": true}')) == {"ok": True}
     assert c._decode(GZIP_MAGIC + gzip.compress(b"x" * 100000)) is None
     assert c._decode(GZIP_MAGIC + gzip.compress(b'{"ok":') + gzip.compress(b'true}')) == {"ok": True}
@@ -136,7 +136,8 @@ async def test_reader_reports_closed():
         async def __anext__(self):
             raise StopAsyncIteration
 
-    c = BatClient(SimpleNamespace(name="fixture", writes=False, orchestrate=False), device_id="fixture")
+    c = BatClient(SimpleNamespace(name="fixture", writes=False, orchestrate=False, **CLIENT_TIMEOUTS),
+                  device_id="fixture")
     sub = c.subscribe()
     await c._read_loop(ClosedSocket())
     with pytest.raises(ConnectionLost):
@@ -182,7 +183,8 @@ async def test_verifier_capture_bounded(tmp_path):
 async def test_read_retry_jitter(monkeypatch):
     bounds = []
     delays = []
-    c = BatClient(SimpleNamespace(name="fixture", writes=False, orchestrate=False), device_id="fixture")
+    c = BatClient(SimpleNamespace(name="fixture", writes=False, orchestrate=False, **CLIENT_TIMEOUTS),
+                  device_id="fixture")
 
     async def disconnected():
         raise ConnectionLost("closed")
@@ -269,8 +271,8 @@ async def test_session_wait_reconnects_and_rechecks(monkeypatch):
     c = SimpleNamespace(connected=False, subscribe=lambda *args, **kwargs: sub,
                         unsubscribe=lambda value: calls.append("unsubscribe"))
 
-    async def connect():
-        calls.append("connect")
+    async def reconnect(within_s):
+        calls.append(("reconnect", 0 < within_s <= 120))  # 120 s is this wait's default timeout
         c.connected = True
         sub._closed = None
 
@@ -281,13 +283,14 @@ async def test_session_wait_reconnects_and_rechecks(monkeypatch):
         calls.append("meta")
         return {"isStreaming": not c.connected}
 
-    c.connect = connect
+    c.reconnect = reconnect
     monkeypatch.setattr(service, "_resolve_session", resolve)
     monkeypatch.setattr(service, "_meta", meta)
     result = await service.session_wait(SimpleNamespace(client=lambda host: c), "fixture", "fixture-session",
                                         require_new=True)
     assert result["status"] == "idle"
-    assert calls == ["meta", "connect", "meta", "unsubscribe"]
+    # The waiter restores the connection within its own remaining time, then re-reads the live state.
+    assert calls == ["meta", ("reconnect", True), "meta", "unsubscribe"]
 
 
 def test_gzip_decompression_uses_output_cap(monkeypatch):
@@ -312,7 +315,7 @@ def test_gzip_decompression_uses_output_cap(monkeypatch):
 
     monkeypatch.setattr(client, "zlib", SimpleNamespace(decompressobj=Decoder,
                         MAX_WBITS=zlib_module.MAX_WBITS, error=zlib_module.error))
-    c = BatClient(SimpleNamespace(writes=False, orchestrate=False), device_id="fixture", max_frame=32)
+    c = BatClient(SimpleNamespace(writes=False, orchestrate=False, **CLIENT_TIMEOUTS), device_id="fixture", max_frame=32)
     assert c._decode(GZIP_MAGIC + gzip.compress(b"x" * 100000)) is None
     assert limits == [33]
 

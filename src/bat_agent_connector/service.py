@@ -903,7 +903,7 @@ async def session_wait(
             if not c.connected:
                 # reconnect; events during the gap are lost, so re-check the live state
                 try:
-                    await c.connect()
+                    await c.reconnect(timeout_s - (time.monotonic() - t0))
                 except (BatError, OSError, asyncio.TimeoutError) as exc:
                     log_error("bat-session", "session.reconnect.failed", exc)
                     raise
@@ -982,7 +982,7 @@ async def _wait_after(
                 return out("event", prog, ch)
             continue  # turn-end of an older turn, or the reply is not visible yet
         if not c.connected:
-            await c.connect()
+            await c.reconnect(timeout_s - (time.monotonic() - t0))
         prog = await check()
         if until in ("attention", "turn-end") and prog["done"]:
             return out("done", prog, note="reply after the marker found while polling")

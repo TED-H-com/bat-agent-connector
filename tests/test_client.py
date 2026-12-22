@@ -346,3 +346,259 @@ async def test_git_location_is_rechecked_after_connect_before_bat_write(mock, cl
         release.set()
         await client.close()
         await ops.drain()
+
+
+def test_reconnect_backoff_growth_cap_jitter_and_stable_reset():
+    from bat_agent_connector.client import ReconnectBackoff
+
+    now = [0.0]
+    bounds = []
+
+    def rng(low, high):
+        bounds.append((low, high))
+        return high / 2
+
+    backoff = ReconnectBackoff(rng=rng, clock=lambda: now[0])
+    assert [backoff.next_delay() for _ in range(9)] == [0.5, 1, 2, 4, 8, 16, 30, 30, 30]
+    assert all(low == 0 and 0 <= high <= 60 for low, high in bounds)
+    backoff.connected()
+    now[0] += 59
+    assert backoff.next_delay() == 30  # a flapping connection retains its exponent
+    backoff.connected()
+    now[0] += 60
+    assert backoff.next_delay() == 0.5
+    backoff.connected()
+    now[0] += 1
+    backoff.disconnected()
+    now[0] += 120  # time spent offline is not stable connection time
+    assert backoff.next_delay() == 1
+    for sample in [0.0, 1.0]:
+        backoff = ReconnectBackoff(rng=lambda low, high: low + sample * (high - low))
+        for _ in range(20):
+            assert 0 <= backoff.next_delay() <= 60
+
+
+@pytest.mark.parametrize('key', ['connect_timeout_s', 'invoke_timeout_s', 'reconnect_grace_s'])
+@pytest.mark.parametrize('value', [0, -1, 601, True, '60', None, float('nan'), float('inf')])
+def test_client_timeout_validation(mock, key, value):
+    from bat_agent_connector.errors import ConfigError
+
+    with pytest.raises(ConfigError, match=key):
+        make_config(mock, **{key: value})
+
+
+def test_client_timeouts_default_to_the_earlier_behaviour(mock):
+    host = make_config(mock).host('h1')
+    assert (host.connect_timeout_s, host.invoke_timeout_s, host.reconnect_grace_s) == (10.0, None, 120.0)
+    client = BatClient(host, device_id='dev-test')
+    assert client._connect_timeout == 10.0
+    assert all(client._default_timeout(channel) == channels.timeout_for(channel)
+               for channel in ('app:get-version', 'claude:start-session', 'claude:send-message'))
+
+
+def test_client_timeout_global_defaults_and_host_precedence(mock):
+    from bat_agent_connector.config import parse_config
+
+    host = {'url': mock.url, 'fingerprint': mock.fingerprint, 'token_ref': 'env:BATC_TEST_TOKEN'}
+    config = parse_config({'client': {'connect_timeout_s': 45, 'invoke_timeout_s': 90,
+                                     'reconnect_grace_s': 180},
+                           'hosts': {'h1': host, 'h2': {**host, 'invoke_timeout_s': 120}}})
+    assert config.hosts['h1'].connect_timeout_s == 45
+    assert config.hosts['h1'].invoke_timeout_s == 90
+    assert config.hosts['h2'].invoke_timeout_s == 120
+    assert config.hosts['h2'].reconnect_grace_s == 180
+    from bat_agent_connector.errors import ConfigError
+
+    with pytest.raises(ConfigError, match='connect_timeout_s'):
+        parse_config({'client': {'connect_timeout_s': True}})
+
+
+async def test_reconnect_retries_a_failed_transport_within_the_grace(mock, monkeypatch):
+    from bat_agent_connector.errors import ConnectionLost
+
+    client = client_for(mock)
+    await client.connect()
+    sub = client.subscribe()
+    original = client._connect_locked
+    attempts, pauses = [], []
+
+    async def flaky_connect():
+        attempts.append(True)
+        if len(attempts) < 3:
+            raise ConnectionLost('transient transport failure')
+        await original()
+
+    async def pause(delay):
+        pauses.append(delay)
+
+    monkeypatch.setattr(client, '_connect_locked', flaky_connect)
+    monkeypatch.setattr('bat_agent_connector.client._retry_pause', pause)
+    try:
+        await mock.drop_all()
+        with pytest.raises(ConnectionLost):
+            await sub.get(timeout=2)  # the waiter learns of the loss
+        sub.reopen()
+        await client.reconnect()
+        assert client.connected and len(attempts) == 3
+        assert len(pauses) == 2 and 0 <= pauses[0] <= 1 and 0 <= pauses[1] <= 2
+        assert client._disconnected_at is None
+        await mock.broadcast('fixture', {})
+        assert (await sub.get(timeout=2))['channel'] == 'fixture'  # the same subscription receives again
+        assert await client.invoke('app:get-version') == '9.9.9'
+    finally:
+        await client.close()
+
+
+@pytest.mark.parametrize('within_s, attempted_at, paused_for', [
+    (None, [1000, 1001, 1003, 1007, 1015, 1030], [1, 2, 4, 8, 15]),  # the host's grace ends the retries
+    (12, [1000, 1001, 1003, 1007, 1012], [1, 2, 4, 5]),  # the caller's own remaining time is sooner
+])
+async def test_reconnect_stops_at_the_grace_or_the_callers_limit(mock, monkeypatch, within_s, attempted_at,
+                                                               paused_for):
+    from bat_agent_connector.errors import ConnectionLost
+
+    now = [1000.0]
+    client = BatClient(make_config(mock, reconnect_grace_s=30).host('h1'), device_id='dev-test',
+                       clock=lambda: now[0])
+    client._backoff.rng = lambda low, high: high  # the longest pause the backoff allows
+    await client.connect()
+    await mock.drop_all()
+    for _ in range(200):
+        if client._disconnected_at is not None:
+            break
+        await asyncio.sleep(.01)
+    assert client._disconnected_at == 1000.0
+    attempts, pauses = [], []
+
+    async def down():
+        attempts.append(now[0])
+        raise ConnectionLost('host is down')
+
+    async def pause(delay):
+        pauses.append(delay)
+        now[0] += delay
+
+    monkeypatch.setattr(client, '_connect_locked', down)
+    monkeypatch.setattr('bat_agent_connector.client._retry_pause', pause)
+    try:
+        with pytest.raises(ConnectionLost, match='host is down'):
+            await client.reconnect(within_s)
+        assert attempts == attempted_at and pauses == paused_for
+        if within_s is None:
+            # It is still the same loss: a later waiter gets one attempt, not a new window.
+            with pytest.raises(ConnectionLost):
+                await client.reconnect()
+            assert len(attempts) == len(attempted_at) + 1 and pauses == paused_for
+    finally:
+        await client.close()
+
+
+@pytest.mark.parametrize('failure', ['refused', 'pin'])
+async def test_reconnect_does_not_retry_a_refused_credential_or_pin(mock, monkeypatch, failure):
+    client = client_for(mock)
+    attempts, pauses = [], []
+
+    async def refused():
+        attempts.append(True)
+        raise AuthError('auth failed') if failure == 'refused' else FingerprintMismatch('pin changed')
+
+    async def pause(delay):
+        pauses.append(delay)
+
+    monkeypatch.setattr(client, '_connect_locked', refused)
+    monkeypatch.setattr('bat_agent_connector.client._retry_pause', pause)
+    with pytest.raises((AuthError, FingerprintMismatch)):
+        await client.reconnect()
+    assert len(attempts) == 1 and not pauses
+
+
+async def test_plain_connect_is_not_held_up_by_a_reconnecting_waiter(mock, monkeypatch):
+    from bat_agent_connector.errors import ConnectionLost
+
+    client = client_for(mock)
+    pausing, release = asyncio.Event(), asyncio.Event()
+
+    async def down():
+        raise ConnectionLost('host is down')
+
+    async def pause(delay):
+        pausing.set()
+        await release.wait()
+
+    monkeypatch.setattr(client, '_connect_locked', down)
+    monkeypatch.setattr('bat_agent_connector.client._retry_pause', pause)
+    waiter = asyncio.create_task(client.reconnect())
+    try:
+        await asyncio.wait_for(pausing.wait(), 2)
+        with pytest.raises(ConnectionLost):
+            await asyncio.wait_for(client.connect(), 2)  # one attempt, answered while the waiter pauses
+    finally:
+        waiter.cancel()
+        await asyncio.gather(waiter, return_exceptions=True)
+
+
+async def test_socket_that_ends_before_an_auth_result_is_a_transport_failure(mock, monkeypatch):
+    from bat_agent_connector.errors import ConnectionLost
+
+    async def pause(delay):
+        pass
+
+    monkeypatch.setattr('bat_agent_connector.client._retry_pause', pause)
+    client = client_for(mock)
+    try:
+        mock.silent_auth_closes = 1
+        with pytest.raises(ConnectionLost, match='no auth-result'):
+            await client.connect()
+        # A read is retried over it; before, the first silent socket ended the call as a refused credential.
+        mock.silent_auth_closes = 1
+        assert await client.invoke('app:get-version') == '9.9.9'
+        assert len(mock.auth_frames) == 3
+    finally:
+        await client.close()
+
+
+async def test_host_minimum_raises_short_default_deadlines_only(mock, monkeypatch):
+    client = BatClient(make_config(mock, invoke_timeout_s=100).host('h1'), device_id='dev-test')
+    seen = {}
+    original = client._roundtrip
+
+    async def roundtrip(frame, timeout, **kwargs):
+        seen[frame.get('channel')] = timeout
+        return await original(frame, timeout, **kwargs)
+
+    monkeypatch.setattr(client, '_roundtrip', roundtrip)
+    try:
+        await client.invoke('app:get-version')
+        await client.guard_read('workspace:load', {'profileId': 'default'})
+        await client.invoke('claude:get-session-meta', {'sessionId': 'sess-claude-0001'}, timeout=5)
+        assert seen['app:get-version'] == 100 and seen['workspace:load'] == 100
+        assert seen['claude:get-session-meta'] == 5  # a caller's own deadline is kept
+        assert client._default_timeout('claude:start-session') == channels.timeout_for('claude:start-session') == 300
+        assert client_for(mock)._default_timeout('app:get-version') == channels.timeout_for('app:get-version')
+    finally:
+        await client.close()
+
+
+async def test_final_gate_and_send_share_one_loop_turn(mock, client_send_grant):
+    """A pause or revocation that commits in another task must not fit between the last check and the frame."""
+    client = client_for(mock, writes=True)
+    await client.connect()
+    order = []
+    send = client._ws.send
+
+    def sending(data):
+        order.append('send')
+        return send(data)
+
+    client._ws.send = sending
+
+    def gate():
+        # Whatever is already runnable gets its turn at this task's next suspension.
+        asyncio.get_running_loop().call_soon(order.append, 'another task')
+
+    try:
+        await client.invoke('claude:send-message', {'sessionId': 'sess-claude-0001', 'prompt': 'test'},
+                            before_send=gate, on_transport=lambda: order.append('fence'), grant=client_send_grant)
+        assert order[:3] == ['fence', 'send', 'another task']
+    finally:
+        await client.close()

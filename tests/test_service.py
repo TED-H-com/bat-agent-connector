@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 
 import pytest
 
 from bat_agent_connector import service
 from bat_agent_connector.config import SafetyConfig
-from bat_agent_connector.errors import WriteRefused
+from bat_agent_connector.errors import ConnectionLost, WriteRefused
 from bat_agent_connector.safety import Audit, audit_path
 from tests.conftest import adopt, controller_scope
 from tests.mockbat import TOKEN
@@ -107,6 +108,49 @@ async def test_session_wait_event_and_idle(fleet_factory, mock):
     assert r["status"] == "event" and r["event"] == "agent:turn-end"
     r = await service.session_wait(f, "h1", "sess-codex-0002", timeout_s=1)
     assert r["status"] == "timeout"
+    await f.close()
+
+
+async def test_session_wait_rides_out_failed_reconnects(fleet_factory, mock, monkeypatch):
+    async def no_pause(delay):
+        await asyncio.sleep(0)
+
+    monkeypatch.setattr("bat_agent_connector.client._retry_pause", no_pause)
+    f = fleet_factory()
+
+    async def interrupt():
+        await asyncio.sleep(0.3)
+        mock.silent_auth_closes = 2  # the next two connections end before the host answers
+        await mock.drop_all()
+        await asyncio.sleep(0.5)
+        await mock.broadcast("agent:turn-end", {"sessionId": "sess-codex-0002"})
+
+    t = asyncio.create_task(interrupt())
+    r = await service.session_wait(f, "h1", "sess-codex-0002", timeout_s=10)
+    await t
+    assert r["status"] == "event" and r["event"] == "agent:turn-end"
+    assert mock.silent_auth_closes == 0  # both failed attempts came before the one that connected
+    await f.close()
+
+
+async def test_session_wait_stops_reconnecting_at_its_own_timeout(fleet_factory, mock, monkeypatch):
+    async def short_pause(delay):
+        await asyncio.sleep(min(delay, 0.05))
+
+    monkeypatch.setattr("bat_agent_connector.client._retry_pause", short_pause)
+    f = fleet_factory()  # the reconnect grace keeps its default of 120 s
+
+    async def take_down():
+        await asyncio.sleep(0.2)
+        mock.silent_auth_closes = 10**6
+        await mock.drop_all()
+
+    t = asyncio.create_task(take_down())
+    started = time.monotonic()
+    with pytest.raises(ConnectionLost):
+        await service.session_wait(f, "h1", "sess-codex-0002", timeout_s=1)
+    await t
+    assert time.monotonic() - started < 10  # the wait's own second ends it, long before the grace
     await f.close()
 
 
