@@ -555,7 +555,7 @@ A08 特別要求 standalone failover 取得 **正面的舊 writer 停筆證據**
 | `TASK_BINDING_MISMATCH` | 409 | 由 owner 核對既有 ownership，不認領或改連結來放行。 |
 | `WRITER_UNCERTAIN`、`WRITER_ACTIVE` | 409；若已有外部 step 不明則 uncertain | 留原 ID 回查；不建第二 writer。 |
 | `OWNER_CONFLICT` | `serve` 非零退出；client 顯示結構化 owner 資訊 | 使用既有 endpoint；不以 heartbeat 過期自動 takeover。 |
-| `UNCERTAIN`／既有 `UNCERTAIN_UNRESOLVED` | operation status＋step evidence | 查原 operation；needs_attention 才用 resume 重新回查。 |
+| `UNCERTAIN`／既有 `UNCERTAIN_UNRESOLVED` | operation status＋step evidence | 查原 operation；needs_attention 才用 resume 重新回查。外部 step 的回執寫不進 journal 時也用這兩個 code，不回報 `INTERNAL`（見文末「Local storage failures around an external step」）。 |
 
 MCP 的 `_wrap` 與 CLI 錯誤 renderer 保留原可讀錯誤／非零行為，新增穩定 code 與 operation_id。`/rpc` 今天將一般 task 例外壓成 class 名、API RPC 一律 400；Phase 2 保留其 envelope 相容性，補 code/message／ID，HTTP `/api/v1` 使用上表狀態。不得把 token／原聊天／provider 錯誤全文回傳。
 
@@ -704,8 +704,9 @@ open, write, flush or close cannot replace the effect's reply or exception. The
 sink buffers bounded warnings; step settlement writes `external_refs.audit_results`
 and one allowlisted `operation.audit_result_failed` event per stable effect ID in
 the same SQLite transaction as the step result. A Wait/cancellation exit without
-that result transaction persists the warning separately. Journal failures still
-follow the existing journal-failure path; this is not a second ledger or scheduler.
+that result transaction persists the warning separately. A journal failure follows
+the rules in "Local storage failures around an external step"; this is not a second
+ledger or scheduler.
 
 Bindings cover task commands and legacy helpers awaited inside an operation step,
 including the coordinator's existing `task_dispatch` step. Autonomous task/legacy execution without that context retains
@@ -719,7 +720,49 @@ Known limit: there is no pending audit obligation before dispatch. A crash betwe
 the effect and its result append (or between append failure and journal settlement)
 can leave no result line or warning, as it could before. Outcomes come from the
 operation journal, sent fences and readback, not completeness of the JSONL audit
-file. Simultaneous journal failure is the existing settlement gap, not an audit
-warning recovery mechanism. No schema/data step or historical refusal rewrite is
-introduced. Composite later pre-send refusals, generic journal settlement repair,
-and health/Attention/diagnostics aggregation remain separate follow-ups.
+file. When the journal fails at the same time and the next section keeps the
+reply, the warning stays with that reply and commits with its receipt. A restart in
+between, or a handler that settles the failure itself, loses the warning, as before. No schema/data step or historical refusal
+rewrite is introduced. Composite later pre-send refusals and
+health/Attention/diagnostics aggregation remain separate follow-ups.
+
+## Local storage failures around an external step
+
+An external step can lose a journal write after its call has reached the outside
+world (#542). Its row is then `started` or `uncertain`. The operation must not end
+as `failed` in that state: `failed` reads as "nothing happened", and a person who
+reads it may start the operation again.
+
+| # | Where the write fails | Step row | Operation | Next run |
+|---|---|---|---|---|
+| 1 | The receipt, after the callback returned | stays `started` | `uncertain` | Same process: only the receipt is written. The callback and the read-back do not run. After a restart: read back, as before. |
+| 2 | Inside the callback, as `sqlite3.Error` or `OSError` | `uncertain` | `uncertain` | Read back. The call is repeated only if the read-back proves that nothing was sent. |
+| 3 | Inside the callback, as another unexpected exception that rolled back a `Journal.tx()` of that callback | `uncertain` | `uncertain` | Read back, as in row 2. |
+| 4 | Inside the callback, as an unexpected exception without a journal rollback | `failed` | `failed`, `INTERNAL` | None. This case is unchanged. |
+| 5 | The step's own `uncertain` or `failed` mark | stays `started` | `uncertain` | Read back. |
+| 6 | Every write, including the operation's status | stays `started` | stays `running` | The operation loop runs the operation again. The call is not repeated. The receipt is written from the kept reply, or from a read-back, when storage accepts it. |
+
+Rows 2 to 4 are decided inside the step. The action's handler receives `Uncertain` or
+`StepFailed` from `ctx.step`, as it does for a lost reply.
+
+Rows 1, 5 and 6 concern a failed write of the step itself. Its exception reaches the
+action's handler unchanged. A handler that settles it keeps its own status, code and
+recovery: `MERGE_RECEIPT_UNAVAILABLE`, managed setup, native PM analysis and
+connection completion read the step back on the next run, as before. The service
+applies these three rows only when no handler settled the exception.
+
+In that case the service keeps the reply of the call in memory, under its operation
+and step, together with the audit warnings that belong to the same transaction. The
+next run of that step writes the receipt from the kept reply. The reply is dropped
+when the receipt is written and when the operation reaches a terminal status. It does
+not survive a restart: the step is then read back through its `reconcile` callback,
+which is the rule that already applied.
+
+An operation that these rules hold as `uncertain` uses the existing read-back budget:
+`UNCERTAIN` with the delays of `UNCERTAIN_RETRY_S`, then `needs_attention` with
+`UNCERTAIN_UNRESOLVED`, and `resume` runs it again. No state, error code, table or
+scheduler is added. A step without a `reconcile` callback cannot be read back after a
+restart, so it ends in `needs_attention`.
+
+`OpContext.effect` is not part of this section. A local effect and its receipt share
+one transaction, so a failed write rolls both back and the effect can run again.

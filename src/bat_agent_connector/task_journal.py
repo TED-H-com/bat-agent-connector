@@ -19,12 +19,15 @@ import sqlite3
 import time
 import uuid
 from contextlib import closing, contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 from . import platform_files, pm_source_history
 
 # Latest allocated data step; individual backfills retain their own version gates.
 LATEST_DATA_STEP = 3
+# A caller that sets a list here is told which errors rolled back a write transaction in its context.
+rolled_back: ContextVar[list[str] | None] = ContextVar("journal_rolled_back", default=None)
 
 
 class JournalNewerDataStep(ValueError):
@@ -500,10 +503,13 @@ class Journal:
             source_token = pm_source_history.begin_transaction(self.db, source_version, nested=nested)
             yield
             self.db.execute("RELEASE task_effect" if nested else "COMMIT")
-        except BaseException:
+        except BaseException as exc:
             self.db.execute("ROLLBACK TO task_effect" if nested else "ROLLBACK")
             if nested:
                 self.db.execute("RELEASE task_effect")
+            observed = rolled_back.get()
+            if observed is not None:
+                observed.append(type(exc).__name__)
             raise
         finally:
             pm_source_history.end_transaction(source_token)

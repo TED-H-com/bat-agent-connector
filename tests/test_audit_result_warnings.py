@@ -173,35 +173,49 @@ def test_observation_rejects_unbounded_warning_fields():
 
 
 async def test_warning_and_step_receipt_rollback_together(daemon, monkeypatch, tmp_path):
-    """A settlement failure must roll back the result, warning and event together."""
+    """A settlement failure rolls back the result, warning and event together; they are written together later."""
     import sqlite3
     ops = daemon.ops
     audit = safety.Audit(daemon.fleet.config.safety, tmp_path / 'audit.jsonl')
     inject_append_fault(monkeypatch, 'open', True)
     original = ops._observation_event
+    outage, effects = [True], []
 
     def fail_event(op_id, kind, data):
         original(op_id, kind, data)
-        if kind == 'operation.audit_result_failed':
+        if outage and kind == 'operation.audit_result_failed':
             raise sqlite3.OperationalError('synthetic journal outage')
 
     monkeypatch.setattr(ops, '_observation_event', fail_event)
 
     async def run(ctx):
         async def effect():
+            effects.append(True)
             audit.record_after_effect(effect_sent=True, effect_outcome='accepted', phase='result')
             return {'accepted': True}
         return await ctx.step('effect', effect)
 
+    def warning_events():
+        return [e for e in daemon.journal.api_events(0, 500)['events'] if e['kind'] == 'operation.audit_result_failed']
+
     ops.register(ActionDef('test.audit', 'operate', 'test', run))
     op, _ = ops.create(api.dashboard_principal(), action='test.audit', idempotency_key='atomic')
     await settle_operations(ops)
+    unrecorded = ops.get(op['operation_id'])
+    # The effect ran, so the operation must not read as failed (#542). Nothing of the receipt is stored yet.
+    assert (unrecorded['status'], unrecorded['error_code']) == ('uncertain', 'UNCERTAIN')
+    assert not unrecorded['external_refs'].get('audit_results')
+    assert unrecorded['steps'][0]['status'] == 'started'
+    assert not warning_events()
+
+    outage.clear()
+    api.due_now(daemon, op['operation_id'])
+    await settle_operations(ops)
     done = ops.get(op['operation_id'])
-    assert done['error_code'] == 'INTERNAL'
-    assert not done['external_refs'].get('audit_results')
-    assert done['steps'][0]['status'] == 'started'
-    assert not [e for e in daemon.journal.api_events(0, 500)['events']
-                if e['kind'] == 'operation.audit_result_failed']
+    # Only the receipt is written again: the effect is not repeated, and its warning commits with the receipt.
+    assert done['status'] == 'succeeded' and len(effects) == 1
+    assert done['steps'][0]['status'] == 'succeeded'
+    assert len(done['external_refs']['audit_results']) == 1 and len(warning_events()) == 1
 
 
 def test_unsent_result_record_keeps_original_refusal(daemon, monkeypatch, tmp_path):

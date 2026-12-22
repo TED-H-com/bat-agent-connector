@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- An operation no longer ends as `failed` with `INTERNAL` when the Connector could not write
+  its own record of an external step after the call had been made. The operation stays
+  `uncertain` and settles when the record is written or the outcome has been read back; the
+  call is not made again. If that does not succeed within the usual read-back attempts, the
+  operation asks for attention with `UNCERTAIN_UNRESOLVED`, and `resume` tries again. An
+  unexpected error that did not involve the journal is still reported as `INTERNAL`.
 - A wait on a session (`session_wait`) now rides out a lost connection. It retries with a
   random, growing pause until the host's `reconnect_grace_s` (120 seconds by default) or the
   wait's own timeout has passed, and then reads the session state again. Before, one failed
