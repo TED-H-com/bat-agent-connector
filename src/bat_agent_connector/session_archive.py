@@ -12,13 +12,14 @@ import logging
 import time
 from collections import Counter
 
-from . import service
+from . import live_history, service
 from .fleet import Fleet
 from .operations import OperationError
 from .summarize import summarize_message
 
 INTERVAL = 60
 READ_TIMEOUT = 30
+LIVE_LIMIT = 1000
 PAGE_SIZE = 200
 MAX_BYTES = 2 * 1024 * 1024
 MAX_SESSION_BYTES = 256 * 1024 * 1024
@@ -309,15 +310,16 @@ class SessionArchive:
                 if native and native != identity["native_session_id"]:
                     self.failure(key, "source_changed")
                     return
-                live = []
+                history = live_history.History()
                 if service._state_safe(identity["agent_kind"], meta):
                     try:
-                        state = await asyncio.wait_for(
-                            client.invoke("claude:get-session-state", {"sessionId": sid}), READ_TIMEOUT / 6)
-                        if isinstance(state, dict) and isinstance(state.get("messages"), list):
-                            live = state["messages"]
+                        history = await asyncio.wait_for(
+                            live_history.read(client, sid, limit=LIVE_LIMIT, details=lambda h: (
+                                m for m in reversed(h.rows) if m.get("role") in ("user", "assistant")
+                            )), READ_TIMEOUT / 6)
                     except Exception:
-                        live = []  # A gone live terminal does not prevent archive reads.
+                        # A gone live terminal does not prevent archive reads.
+                        history.issue = "archive_unconfirmed"
                 confirmed = True
                 evidence = {"batches": [], "omitted": 0, "clipped": 0}
                 try:
@@ -332,7 +334,12 @@ class SessionArchive:
                 final_meta = await asyncio.wait_for(service._meta(client, sid), READ_TIMEOUT / 12)
                 if (final_meta or {}).get("sdkSessionId") != native:
                     raise ValueError("Native session changed during collection")
-                live_rows, live_omitted = normalize(live[-1000:])
+                live = history.rows[-LIVE_LIMIT:]
+                missing = [m for m in live if live_history.preview(m) and m.get("role") in ("user", "assistant")]
+                live_rows, live_omitted = normalize([m for m in live if not live_history.preview(m)])
+                live_omitted += history.before + max(0, len(history.rows) - LIVE_LIMIT) + len(missing)
+                if history.incomplete or missing:
+                    confirmed = False
                 if not confirmed and not live_rows and not any(rows for rows, _ in batches):
                     self.failure(key)
                     return
@@ -340,7 +347,7 @@ class SessionArchive:
                 coverage = {"scope": "observed_user_assistant_text", "history_complete": False,
                             "atomic_source_snapshot": False, "source_end_observed": confirmed and not pending,
                             "reason": "archive_unconfirmed" if not confirmed else ("backfill_pending" if pending else None),
-                            "omitted_messages": omitted + live_omitted + max(0, len(live)-1000),
+                            "omitted_messages": omitted + live_omitted,
                             "clipped_messages": clipped + sum(m["clipped"] for m in live_rows),
                             "counts_basis": "latest_capture_pass_source_occurrences",
                             "generation_known": bool(native or identity["native_session_id"])}

@@ -338,3 +338,16 @@ async def test_capture_pages_live_rows_and_discloses_a_gap(ready, mock, missing)
         assert page["coverage"]["omitted_messages"] == 130
     else:
         assert [m["id"] for m in page["messages"]] == ["msg-129", "msg-130"]
+
+
+async def test_capture_discloses_live_cap_and_unavailable_detail(ready, mock):
+    mock.paged_sessions.add(SID)
+    mock.archives[SID] = []
+    mock.states[SID]["messages"] = [msg(i) for i in range(1040)] + [msg("preview", "a" * 600000)]
+    # A large detail can exceed the limit while the surrounding rows remain readable.
+    mock.states[SID]["messages"][-1]["attachment"] = "a" * 600000
+    await ready.session_archive.capture("h1", SID)
+    page = read(ready)
+    assert not page["coverage"]["source_end_observed"]
+    assert page["coverage"]["omitted_messages"] == 42
+    assert page["messages"][-1]["id"] == "msg-1039"
