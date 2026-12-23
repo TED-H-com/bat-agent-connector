@@ -318,3 +318,46 @@ def test_case_15_cli_win32_missing_appdata_error(
     err_lines = captured.err.splitlines()
     assert len(err_lines) == 1
     assert err_lines[0].startswith("error: DATA_DIRECTORY_UNAVAILABLE: ")
+
+
+GOLDEN_DIR = Path(__file__).parent / "fixtures"
+
+
+def _write_routed_index(pdir: Path) -> None:
+    _write_two_remote_one_local_index(pdir)
+    index = json.loads((pdir / "index.json").read_text())
+    index["profiles"].append({"id": "box-c", "name": "Box C", "type": "remote", "remoteHost": "127.0.0.1",
+                              "remotePort": 9876, "remoteFingerprint": "EF:" * 31 + "EF",
+                              "remoteProfileId": "default", "sshTarget": "user@jump-host"})
+    index["profiles"][1]["sshTarget"] = ""  # empty: no route
+    (pdir / "index.json").write_text(json.dumps(index), encoding="utf-8")
+    _write_token_store(pdir, {"enc": False, "data": json.dumps({"tokens": {
+        "box-a": "SYNTHETIC_A", "box-b": "SYNTHETIC_B", "box-c": "SYNTHETIC_C"}})})
+
+
+def _cli_import(tmp_path, monkeypatch, capsys, *extra):
+    pdir = tmp_path / "custom-profiles"
+    _write_routed_index(pdir)
+    _bind_cli_import_source(monkeypatch, platform="linux", environment={}, home=tmp_path)
+    rc = cli.main(["import-bat", "--profiles-dir", str(pdir), "--output", "-", *extra])
+    captured = capsys.readouterr()
+    assert rc == 0
+    return captured.out.replace(str(pdir), "<profiles>"), captured.err.replace(str(pdir), "<profiles>")
+
+
+def test_default_output_is_byte_identical_including_routed_profiles(tmp_path, monkeypatch, capsys):
+    out, err = _cli_import(tmp_path, monkeypatch, capsys)
+    # Standard output ends with print's own newline after the generated text.
+    assert out == (GOLDEN_DIR / "import-bat-default.toml").read_text(encoding="utf-8") + "\n"
+    assert err == "" and "follow_profile" not in out and "jump-host" not in out
+
+
+def test_follow_writes_the_key_and_skips_routed_profiles_with_a_note(tmp_path, monkeypatch, capsys):
+    out, err = _cli_import(tmp_path, monkeypatch, capsys, "--follow")
+    assert out == (GOLDEN_DIR / "import-bat-follow.toml").read_text(encoding="utf-8") + "\n"
+    assert err == ("note: BAT profiles with an SSH route cannot be followed yet and were not imported: box-c; "
+                   "import them without --follow to copy their address\n")
+    assert "jump-host" not in out + err
+    config = parse_config(tomllib.loads(out))
+    assert sorted(config.hosts) == ["box-a", "box-b"]
+    assert all(host.follow_profile and host.token_ref == "bat-profile:" + name for name, host in config.hosts.items())

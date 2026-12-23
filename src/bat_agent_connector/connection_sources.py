@@ -291,7 +291,8 @@ class ProfileCatalog:
     ssh_routes: frozenset[str] = frozenset()
 
 
-def _ssh_route(profile) -> bool:
+def ssh_route(profile) -> bool:
+    """Whether a raw BAT profile entry sets ``sshTarget``; never returns the value."""
     target = profile.get("sshTarget")
     return target is not None and not (isinstance(target, str) and not target.strip())
 
@@ -332,7 +333,7 @@ def parse_profile_catalog(contents: str) -> ProfileCatalog:
         else:
             try:
                 result.append(_remote_profile(profile))
-                if _ssh_route(profile):
+                if ssh_route(profile):
                     routes.add(result[-1]["id"])
             except (ValueError, TypeError, ConfigError):
                 reason = "PROFILE_INCOMPLETE"

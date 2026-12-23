@@ -431,9 +431,11 @@ def cmd_import(args) -> int:
     profs = read_bat_profiles(directory)
     rename = dict(r.split("=", 1) for r in args.rename or [])
     chosen = [p for p in profs if not args.only or p["id"] in args.only]
-    unresolved = unresolved_tokens(directory, chosen)
-    text = render_hosts_toml(profs, profiles_dir=recorded, rename=rename, only=args.only, unresolved=unresolved)
-    notes = import_notes(directory, profs, chosen, unresolved)
+    emitted = [p for p in chosen if not (args.follow and p["ssh_route"])]
+    unresolved = unresolved_tokens(directory, emitted)
+    text = render_hosts_toml(profs, profiles_dir=recorded, rename=rename, only=args.only, unresolved=unresolved,
+                             follow=args.follow)
+    notes = import_notes(directory, profs, chosen, unresolved, follow=args.follow)
     if args.output == "-":
         print(text)
     else:
@@ -445,7 +447,7 @@ def cmd_import(args) -> int:
         fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as fh:
             fh.write(text)
-        print(f"wrote {out} ({len(chosen)} hosts, writes disabled)")
+        print(f"wrote {out} ({len(emitted)} hosts, writes disabled)")
     for note in notes:
         print(note, file=sys.stderr)
     return 0
@@ -675,6 +677,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--rename", action="append", metavar="PROFILE_ID=NAME")
     p.add_argument("--only", action="append", metavar="PROFILE_ID")
     p.add_argument("--force", action="store_true")
+    p.add_argument("--follow", action="store_true",
+                   help="hosts connect only while their BAT profile keeps the imported address and pin")
     sp.add_parser("mcp", help="run the MCP server on stdio (see bat-agent-connector-mcp --help)")
     p = sp.add_parser("serve", help="run the loopback task daemon and worker (no deployment is made)")
     p.add_argument("--host", default="127.0.0.1")
