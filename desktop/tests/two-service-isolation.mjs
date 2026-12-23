@@ -1,3 +1,4 @@
+import {useDesktopBundle} from './desktop-bundle.mjs';
 import {eventDelivery, httpEventDelivery} from './event-delivery.mjs';
 // M04: one client, two independent real TaskDaemon HTTP services/journals.
 // See docs/design/two-service-isolation.md for the native boundary and evidence.
@@ -187,6 +188,7 @@ async function nativeBridge(page, services, run, initial) {
   });
   await page.addInitScript(() => Object.assign(window, {isTauri:true, __TAURI_INTERNALS__:{invoke:(command, args) => window.twoServiceInvoke(command, args)}}));
   await page.route('**/api/v1/**', () => {throw Error('Native Connector request bypassed IPC');});
+  await useDesktopBundle(page);
   return Object.assign(value => {next = value;}, {
     statuses, responses, attempts,
     crash() {recovering = true;},
@@ -445,6 +447,7 @@ async function managedPass(service, locale, reason) {
       const url = new URL(route.request().url());
       await route.fulfill({response:await route.fetch({url:origin(service) + url.pathname + url.search})});
     });
+    await useDesktopBundle(page); // the later route wins: keep the desktop's unstamped app.js
     await page.reload();
     await expect(composer(page)).toHaveValue(draft);
     await checkpoint(page, namespace, service);
