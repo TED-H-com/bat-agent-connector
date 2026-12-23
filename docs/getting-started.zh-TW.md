@@ -275,6 +275,8 @@ Fragment 必須是私人一般檔案而非符號連結，在支援的平台由�
 
 Profile 位於別處可用 `batc import-bat --profiles-dir /path/to/profiles`；加 `--output -` 預覽。不要只為跳過既有設定而加 `--force`。
 
+`batc import-bat --follow` 會為每台主機另寫 `follow_profile = true`：之後 Connector 只在應用程式的 profile 仍是同一位址與固定指紋時連線，否則不連線並把主機標示為不一致（例如 `PROFILE_DRIFT`）。Profile 回到已接受的值，或重新匯入該 profile 後，即會再次連線（與舊位址綁定的證據目前還不會移到新位址）。經 SSH 路由連到 BAT 的 profile 目前還不能跟隨；`--follow` 會略過並說明，不加 `--follow` 的匯入仍照舊複製其位址。
+
 中央沒有本機 BAT profiles 時，依 [hosts.example.toml](../examples/hosts.example.toml) 配置實際 endpoint、可信指紋與 `token_ref`：
 
 `file:` token 檔與 `bat-profile:` token 儲存檔必須是目前使用者擁有的一般檔案，不可為符號連結，且群組與其他使用者不得存取（例如 `chmod 600`）。支援的平台會檢查擁有者；Windows 不檢查權限位元。Token 檔上限為 64 KiB，BAT token 儲存檔上限為 1 MiB。稽核檔採相同規則：既有檔案不符合時拒絕存取，不自動修改權限；新檔案使用 0600，新建父目錄使用 0700。

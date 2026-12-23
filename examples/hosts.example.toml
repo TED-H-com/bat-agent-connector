@@ -48,6 +48,9 @@ shared_clone_worktrees = true          # legacy: new worktrees may live in a hum
 url = "wss://127.0.0.2:9876/"
 fingerprint = "00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF"
 token_ref = "bat-profile:buildbox"     # read from BAT's own client token store at connect time
+# follow_profile = true                # connect only while the application's profile "buildbox" still has
+                                       # this address and pin; otherwise refuse without dialling
+                                       # (requires a bat-profile token_ref; `batc import-bat --follow` writes it)
 
 # Optional verified host-account boundary. The operator must establish this trusted auditor channel first.
 # [hosts.buildbox.confinement]

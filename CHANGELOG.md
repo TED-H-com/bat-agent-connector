@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A host created from the BAT application's profile can follow that profile: with
+  `follow_profile = true` (written by `batc import-bat --follow` or the `follow_profile` setup
+  parameter) the Connector checks the profile before every connection and does not connect when
+  its address or pinned fingerprint changed, it disappeared, or it now uses an SSH route. The host
+  then reports `PROFILE_DRIFT`, `PROFILE_MISSING` or `PROFILE_ROUTE_UNSUPPORTED`, and its sessions
+  and history stay. Host rows describe their `source`, and setup profile rows say whether a profile
+  has an SSH route and which hosts were made from it. Hosts without the key behave as before.
 - The central service starts faster: the tables of its modules are prepared in one journal
   transaction instead of several hundred. In our measurement the first use of an existing journal
   took 85 ms instead of 442 ms, and of a new one 427 ms instead of 1,166 ms. The stored content

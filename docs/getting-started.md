@@ -339,6 +339,8 @@ Keep shared defaults in a public `hosts.toml` and private host definitions in un
 
 For a different profile location, use `batc import-bat --profiles-dir /path/to/profiles`. Preview generated configuration with `--output -`. Do not add `--force` merely to bypass an existing configuration.
 
+`batc import-bat --follow` also writes `follow_profile = true` for each host: the Connector then connects only while the application's profile still has the same address and pinned fingerprint, and otherwise reports the host as out of step (for example `PROFILE_DRIFT`) without connecting. It connects again once the profile is back to the accepted values or after you import the profile again (moving evidence tied to the old address to the new one is not available yet). Profiles that reach BAT through an SSH route cannot be followed yet; `--follow` skips them and says so, and an import without `--follow` copies their address as before.
+
 Without local BAT profiles, configure [hosts.example.toml](../examples/hosts.example.toml) with the actual BAT endpoint, trusted fingerprint and an appropriate `token_ref`:
 
 Token files (`file:`) and BAT token stores (`bat-profile:`) must be regular files, not symlinks, owned by the current user, with no group or other permissions (for example, `chmod 600`). Ownership is checked where supported; permission checks are skipped on Windows. Token files are limited to 64 KiB and BAT token stores to 1 MiB. Audit files use the same private-file rules: existing files are refused rather than having their permissions changed; new files use mode 0600 and newly created parent directories use mode 0700.

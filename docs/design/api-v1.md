@@ -195,7 +195,7 @@ History／relations 的 opaque cursor 在任何 journal read 前驗證 version�
 | `GET /api/v1/version` | 無 | connector、api_version、contract_version |
 | `GET /api/v1/capabilities` | observe | actor、scopes、主機 tiers、actions 與是否允許 |
 | `GET /api/v1/bootstrap` | observe | journal／principal identity、snapshot 讀取前的 checkpoint、既有 read models 首頁；非跨頁 atomic snapshot |
-| `GET /api/v1/hosts` | observe | 主機可達性、stale、最近 discovery；host/discovery/after/limit 可讀 scope |
+| `GET /api/v1/hosts` | observe | 主機可達性、stale、最近 discovery；host/discovery/after/limit 可讀 scope；每列 `source` 說明連線來源（見[主機連線](host-connections.md)） |
 | `GET /api/v1/hosts/{host}/discovery` | observe | 每 profile 最新 scope、authority、outside_scan 及 discovery.changed 事件分頁 |
 | `GET /api/v1/sessions` | observe | Keyset；host/provenance/access/attention/include_gone/order/cursor/limit，加 profile_id/project_id（可多值）/work_item_id/execution_id/provider/has_tab/loaded/streaming/lifecycle/stale/relation_scope（current/history） |
 | `GET /api/v1/sessions/{host}/{id}` | observe | 一列與連到它的工作項目；`live=true` 另附即時資源政策判定 |
@@ -394,6 +394,18 @@ Preview error 保留原 `{error:{code,message}}` 形狀，不增加此欄位；A
 來源 snapshot 參數型別／格式錯誤為 `INVALID_PARAMS`；格式有效但來源已變動／不可用則為 `SETUP_REVIEW_CHANGED`。
 Endpoint 在 digest 前共用同一個 canonical validator；空 query／fragment 與加尾斜線後超過 512 字元均為 `INVALID_HOST`。
 `GET /managed/setup` 與 preview 仍不執行 BAT／SSH 探測。
+
+跟隨應用程式 profile（[主機連線](host-connections.md)）：`GET /managed/setup` 與 capabilities 宣告
+`profile_follow_contract_version:1`。`setup.host` params 可帶布林 `follow_profile`：非布林、或主機不是以
+`bat-profile:` 參照建立（手動主機、或 manual 欄位的新主機）回 `422 INVALID_PARAMS`；為 true 時 preview、
+admission 與寫檔前都以唯讀方式檢查應用程式 profile，不符回 `409`，code 為 `PROFILE_ROUTE_UNSUPPORTED`、
+`PROFILE_DRIFT`、`PROFILE_MISSING` 或讀取器的 `DATA_DIRECTORY_*`／`PROFILE_INDEX_*`。false 移除此鍵；未帶時
+保留既有值。Preview `changes` 只在帶此參數時出現 `follow_profile` 列，import 來源同理多一個 `follow`；
+review digest 因此不同。Setup `profiles` 每列新增 `ssh_route`（布林，不含路由內容）與 `hosts`（由該 profile
+建立的主機名稱）。Setup `hosts` 與 `GET /api/v1/hosts` 每列新增 `source`：`{kind:"manual"}` 或
+`{kind:"bat_profile", profile_id, profile_name, follow, state}`，`state` 空字串代表一致。跟隨中的主機不一致時
+不開 socket；主機列 `failure_reason` 與 setup `connection_observation.facets.transport.reason` 為同一 code，
+transport 值為 `unavailable`。
 
 既有設定中 endpoint／pin／BAT profile 相同且憑證可用時，UI 可以直接 Review／Apply 管理選項，
 不送 discovery 或重貼 token。要探索或改選既有連線的 profile，必須另貼 BAT token；
