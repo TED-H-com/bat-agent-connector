@@ -160,9 +160,8 @@ def snapshot(agent: str, options: dict, *, account: dict | None = None, task: bo
         level = "prompt_gated"
         mechanisms.append("claude_permissions")
         limits.append("preapproved_rules_and_shell_can_write_outside")
-    if account_ok and (agent in PROGRAM_KINDS or (
-            options.get("permissionMode") != "bypassPermissions"
-            and options.get("codexSandboxMode") != "danger-full-access")):
+    if (account_ok and options.get("permissionMode") != "bypassPermissions"
+            and options.get("codexSandboxMode") != "danger-full-access"):
         level = "host_account"
     gap = ("task_recipe_compatibility" if task and (full or not options) else
            "sandbox_enforcement_unverified" if level == "os_sandbox" else

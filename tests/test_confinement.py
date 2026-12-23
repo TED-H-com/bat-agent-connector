@@ -34,9 +34,10 @@ async def test_a10_general_start_preserves_operator_policy_and_records_evidence(
     assert {k: options[k] for k in confinement.OPTION_KEYS if k in options} == expected
     assert r["write_scope"] == ("confined" if policy == "confined" else None)
     record = r["confinement"]
-    assert record["level"] == ("host_account" if agent in ("agy", "grok") else "none" if policy == "allow_all" else
-                               "prompt_gated" if agent == "claude" else "os_sandbox")
-    status = "verified" if agent in ("agy", "grok") else "options_confirmed"
+    level = ("none" if policy == "allow_all" else "host_account" if agent in ("agy", "grok") else
+             "prompt_gated" if agent == "claude" else "os_sandbox")
+    assert record["level"] == level
+    status = "verified" if level == "host_account" else "options_confirmed"
     assert record["verification"]["status"] == status
     if agent == "codex" and policy != "allow_all":
         assert record["gap"] == "sandbox_enforcement_unverified"

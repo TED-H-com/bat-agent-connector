@@ -12,8 +12,9 @@
 `permissionMode` 只決定 BAT 如何回應詢問。一般啟動沿用主機政策，`allow_all` 使用
 `bypassPermissions`。受限啟動必須有已查核的主機帳號，固定使用 `default`，不升為
 `acceptEdits`。未宣告帳號、查核失敗或僅能使用 `fallback_default` 時均拒絕受限啟動。
-帳號查核也會檢查命令列含 `agy` 或 `grok` 的執行程序。只有查核通過才顯示
-`host_account`，否則顯示 `none`。這兩種程式都不會顯示 `prompt_gated`。
+帳號查核也會檢查命令列含 `agy` 或 `grok` 的執行程序。查核通過且未略過權限詢問時，
+限制等級為 `host_account`，否則為 `none`。即使使用 `bypassPermissions`，查核通過的
+帳號仍列在 `mechanisms`。這兩種程式都不會顯示 `prompt_gated`。
 
 ## 固定來源版本
 

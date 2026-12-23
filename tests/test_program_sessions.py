@@ -127,10 +127,11 @@ async def test_program_start_options(fleet, mock, agent, use_worktree, policy):
 @pytest.mark.parametrize("agent", ["agy", "grok"])
 @pytest.mark.parametrize("verified", [True, False])
 def test_program_mode_cannot_prove_approval(agent, verified):
-    for mode in ("default", "plan", "bypassPermissions"):
-        record = confinement.snapshot(agent, {"permissionMode": mode},
-                                      account={"status": "verified" if verified else "unknown"})
-        assert record["level"] == ("host_account" if verified else "none")
+    for mode in ("default", "plan", None, "bypassPermissions"):
+        options = {"permissionMode": mode} if mode else {}
+        record = confinement.snapshot(agent, options, account={"status": "verified" if verified else "unknown"})
+        assert record["level"] == ("host_account" if verified and mode != "bypassPermissions" else "none")
+        assert ("host_account" in record["mechanisms"]) is verified
         assert "claude_permissions" not in record["mechanisms"]
     assert confinement.policy_options(agent, "default", "plan") == {}
     assert confinement.policy_options(agent, "allow_all", "plan") == {"permissionMode": "bypassPermissions"}
