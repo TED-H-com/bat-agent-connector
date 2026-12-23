@@ -8,7 +8,12 @@ export async function mountUpdates(main, {h, t, versionInput = () => ({desktop:t
   panel.append(h("h2", {}, t("update_title")), content, facts, message); main.append(panel);
   let disposed = false, busy = false, readable = false, value, pressed = null, readAt = null;
   const projection = () => versionProjection({...versionInput(),updater:value,updaterReadAt:readAt,updaterReadFailed:!readable});
-  const paintFacts = () => {if(active())facts.replaceChildren(versionFacts({h,t,projection:projection()}));};
+  // Version painters also run on every display tick: keep an unchanged section in place.
+  const paintFacts = () => {
+    if(!active())return;
+    const next = h('div', {}, versionFacts({h,t,projection:projection()}));
+    if(next.innerHTML !== facts.innerHTML)facts.replaceChildren(...next.childNodes);
+  };
   const active = () => !disposed && panel.isConnected;
   const phases = new Set(["idle", "checking", "available", "up_to_date", "check_failed", "downloading", "download_failed", "verified", "stopping_fleet", "installation_unknown"]);
   const placeFocus = key => {

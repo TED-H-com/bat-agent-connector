@@ -15795,13 +15795,16 @@ function paintDiagnosis(node, { state, steps, fact, title, help }, t) {
 		const target = node.querySelector(selector);
 		if (target.textContent !== value) target.textContent = value;
 	};
-	node.dataset.fleetState = state;
-	node.dataset.freshness = fact.freshness;
+	const data = (target, name, value) => {
+		if (target.dataset[name] !== value) target.dataset[name] = value;
+	};
+	data(node, "fleetState", state);
+	data(node, "freshness", fact.freshness);
 	text(".fleet-diagnosis-title", title);
 	text(".fleet-diagnosis-help", help);
 	for (const step of steps) {
 		const selector = `[data-fleet-check="${step.id}"]`;
-		node.querySelector(selector).dataset.checkState = step.state;
+		data(node.querySelector(selector), "checkState", step.state);
 		text(selector, t("fleet_check_" + step.state));
 	}
 }
@@ -15822,7 +15825,7 @@ function paintFleetHealth(content, { t, snapshot, readable, now = Date.now() }) 
 		const routeNode = node.querySelector("[data-fleet-route]");
 		const route = routeNode && routePresentation(row, options);
 		if (route) {
-			routeNode.dataset.freshness = route.freshness;
+			if (routeNode.dataset.freshness !== route.freshness) routeNode.dataset.freshness = route.freshness;
 			if (routeNode.textContent !== route.label) routeNode.textContent = route.label;
 		}
 	}
@@ -64807,11 +64810,13 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 			readReady
 		});
 		const reviewStatus = !saved.intent && (snapshot && snapshot.preview_contract_version !== 1 ? "setup_review_unsupported" : reviewing ? "setup_reviewing_connection" : reviewChanged ? "setup_review_changed" : null);
-		automaticStatus.replaceChildren(reviewStatus ? t(reviewStatus) : busy && saved.intent?.request.action === "setup.host" ? t("setup_applying_connection") : status.key === "setup_verified_saved" ? timeLabel(t, status.key, {
+		const next = h("p", {}, reviewStatus ? t(reviewStatus) : busy && saved.intent?.request.action === "setup.host" ? t("setup_applying_connection") : status.key === "setup_verified_saved" ? timeLabel(t, status.key, {
 			host: operation.target.host,
 			time: timeStamp(status.verifiedAt)
 		}) : status.key ? t(status.key) : "");
-		automaticStatus.hidden = !automaticStatus.textContent;
+		if (next.innerHTML !== automaticStatus.innerHTML) automaticStatus.replaceChildren(...next.childNodes);
+		const hidden = !automaticStatus.textContent;
+		if (automaticStatus.hidden !== hidden) automaticStatus.hidden = hidden;
 	}
 	function update() {
 		if (!alive()) return;
@@ -65314,8 +65319,9 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 				const shown = setupConnectionFacts(row, { error: attempt?.pending ? null : attempt?.error })[name];
 				const node = [...connectionStatus.querySelectorAll("[data-setup-facet]")].find((node) => node.dataset.host === row.name && node.dataset.setupFacet === name);
 				if (node) {
-					node.dataset.freshness = shown.freshness;
-					node.querySelector("[data-setup-fact-value]").textContent = healthLabel(shown, t);
+					const value = node.querySelector("[data-setup-fact-value]"), label = healthLabel(shown, t);
+					if (node.dataset.freshness !== shown.freshness) node.dataset.freshness = shown.freshness;
+					if (value.textContent !== label) value.textContent = label;
 				}
 			}
 		}
@@ -70442,11 +70448,13 @@ async function mountUpdates(main, { h, t, versionInput = () => ({ desktop: true 
 		updaterReadFailed: !readable
 	});
 	const paintFacts = () => {
-		if (active()) facts.replaceChildren(versionFacts({
+		if (!active()) return;
+		const next = h("div", {}, versionFacts({
 			h,
 			t,
 			projection: projection()
 		}));
+		if (next.innerHTML !== facts.innerHTML) facts.replaceChildren(...next.childNodes);
 	};
 	const active = () => !disposed && panel.isConnected;
 	const phases = new Set([
@@ -76621,9 +76629,7 @@ function retryRememberedTokenButton() {
 		}
 		await route();
 	} }, t("connection_retry_remembered"));
-	const render = () => {
-		retry.hidden = !state.token || state.token === "managed-browser-session" || !state.connectionError?.credentialRefused;
-	};
+	const render = () => setHidden(retry, !state.token || state.token === "managed-browser-session" || !state.connectionError?.credentialRefused);
 	render();
 	const paint = () => {
 		if (!retry.isConnected) connectionPainters.delete(paint);
@@ -76685,6 +76691,19 @@ function h(tag, attrs = {}, ...children) {
 		}
 	});
 	return el;
+}
+function setText(node, text) {
+	if (node.textContent !== text) node.textContent = text;
+}
+function setAttr(node, name, value) {
+	if (node.getAttribute(name) !== String(value)) node.setAttribute(name, value);
+}
+function setHidden(node, hidden) {
+	if (node.hidden !== hidden) node.hidden = hidden;
+}
+function setContent(node, ...children) {
+	const next = h("div", {}, ...children);
+	if (next.innerHTML !== node.innerHTML) node.replaceChildren(...next.childNodes);
 }
 var chip = (text, cls = "") => h("span", { class: `chip ${cls}` }, text);
 var when = (value) => timeStamp(value, {
@@ -77712,9 +77731,9 @@ function paintConnection(waiting = false, paused = false) {
 	const projection = healthDisplay(state);
 	const { key, tone, connection: status, recoveryKey, freshness } = projection.connection;
 	const label = healthLabel(projection.connection, t, { age: false });
-	live.dataset.connection = status;
-	live.dataset.freshness = freshness;
-	live.className = "live tone-" + (["stale", "unknown"].includes(freshness) ? "neutral" : tone);
+	setAttr(live, "data-connection", status);
+	setAttr(live, "data-freshness", freshness);
+	setAttr(live, "class", "live tone-" + (["stale", "unknown"].includes(freshness) ? "neutral" : tone));
 	let labelNode = live.querySelector(".central-service-state");
 	if (!labelNode) {
 		labelNode = h("span", { class: "central-service-state" });
@@ -77722,10 +77741,10 @@ function paintConnection(waiting = false, paused = false) {
 	}
 	if (labelNode.textContent !== label) labelNode.textContent = label;
 	const scoped = t("ui_connector_status", { status: label });
-	live.setAttribute("aria-label", scoped);
+	setAttr(live, "aria-label", scoped);
 	const central = document.getElementById("central-service-status");
-	central.title = scoped;
-	central.querySelector(".central-service-scope").textContent = t("ui_connector_scope");
+	setAttr(central, "title", scoped);
+	setText(central.querySelector(".central-service-scope"), t("ui_connector_scope"));
 	let notice = document.getElementById("managed-recovery-notice");
 	if (state.managedRecovery && !notice) {
 		notice = h("aside", {
@@ -77736,13 +77755,13 @@ function paintConnection(waiting = false, paused = false) {
 		live.closest("header").after(notice);
 	}
 	if (notice) {
-		notice.hidden = !state.managedRecovery;
-		notice.querySelector("p").textContent = recoveryKey ? t(recoveryKey + "_help") : "";
-		notice.querySelector("summary").textContent = t("connection_details");
-		notice.querySelector("code").textContent = state.managedRecovery || "";
+		setHidden(notice, !state.managedRecovery);
+		setText(notice.querySelector("p"), recoveryKey ? t(recoveryKey + "_help") : "");
+		setText(notice.querySelector("summary"), t("connection_details"));
+		setText(notice.querySelector("code"), state.managedRecovery || "");
 	}
 	const helpKey = recoveryKey ? recoveryKey + "_help" : key === "ui_not_connected" ? "ui_not_connected_help" : key === "ui_connecting" ? "ui_connecting_help" : key === "ui_reconnecting" ? "offline_actions_paused" : key === "ui_connection_refused" ? "error_code_CLIENT_ACTION_REFUSED" : key === "ui_service_error" ? "error_code_CLIENT_ACTION_SERVICE_ERROR" : key === "ui_invalid_response" ? "error_code_CLIENT_ACTION_INVALID_RESPONSE" : paused ? "sync_actions_paused" : waiting ? "sync_waiting" : "desktop_polling";
-	live.title = scoped + " — " + t(helpKey);
+	setAttr(live, "title", scoped + " — " + t(helpKey));
 	paintHealthSummary(projection);
 	for (const paint of [...connectionPainters]) paint();
 	paintVersions();
@@ -77788,9 +77807,9 @@ function paintHealthSummary(projection) {
 		healthResize.observe(summary);
 		healthResize.observe(document.querySelector("header.top"));
 	}
-	summary.setAttribute("aria-label", t("health_summary"));
+	setAttr(summary, "aria-label", t("health_summary"));
 	renderHealthContent(summary, projection);
-	summary.hidden = !summary.children.length;
+	setHidden(summary, !summary.children.length);
 }
 var healthRenewal = null;
 async function refreshHealthCapabilities() {
@@ -81864,14 +81883,14 @@ function connectionFacts() {
 	const render = () => {
 		const projection = healthDisplay(state);
 		const { tone, freshness } = projection.connection;
-		statePill.className = `ui-pill tone-${freshness === "current" ? tone : "neutral"}`;
-		statePill.textContent = healthLabel(projection.connection, t);
+		setAttr(statePill, "class", `ui-pill tone-${freshness === "current" ? tone : "neutral"}`);
+		setText(statePill, healthLabel(projection.connection, t));
 		renderHealthContent(summaryCell, projection);
-		eventCell.replaceChildren(state.lastEventAt ? when(state.lastEventAt) : t("global_no_event"));
-		eventCell.dataset.observedAt = state.lastEventAt ? new Date(state.lastEventAt).toISOString() : "";
+		setContent(eventCell, state.lastEventAt ? when(state.lastEventAt) : t("global_no_event"));
+		setAttr(eventCell, "data-observed-at", state.lastEventAt ? new Date(state.lastEventAt).toISOString() : "");
 		const pollAt = state.lastPoll?.namespace === state.namespace ? state.lastPoll.at : 0;
-		pollCell.replaceChildren(pollAt ? when(pollAt) : "—");
-		pollCell.dataset.observedAt = pollAt ? new Date(pollAt).toISOString() : "";
+		setContent(pollCell, pollAt ? when(pollAt) : "—");
+		setAttr(pollCell, "data-observed-at", pollAt ? new Date(pollAt).toISOString() : "");
 	};
 	render();
 	const paint = () => {
@@ -81999,8 +82018,8 @@ function openSettings(main, { exclusive = false, refreshButton } = {}) {
 			return;
 		}
 		const projection = versionProjection(diagnosticsClient());
-		frame.panel("about").querySelector("[data-build-line]").textContent = buildLine(projection, t);
-		frame.panel("about").querySelector("[data-about-versions]").replaceChildren(versionFacts({
+		setText(frame.panel("about").querySelector("[data-build-line]"), buildLine(projection, t));
+		setContent(frame.panel("about").querySelector("[data-about-versions]"), versionFacts({
 			h,
 			t,
 			projection

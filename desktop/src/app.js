@@ -334,7 +334,7 @@ function retryRememberedTokenButton() {
     catch (error) {if (error.code !== 'CONNECTION_CHANGED') {state.caps = null; state.connectionError = error;}}
     await route();
   }}, t('connection_retry_remembered'));
-  const render = () => {retry.hidden = !state.token || state.token === browserSessionToken || !state.connectionError?.credentialRefused;};
+  const render = () => setHidden(retry, !state.token || state.token === browserSessionToken || !state.connectionError?.credentialRefused);
   render();
   const paint = () => {
     if (!retry.isConnected) connectionPainters.delete(paint);
@@ -385,6 +385,15 @@ function h(tag, attrs = {}, ...children) {
     });
   }
   return el;
+}
+// Display ticks repaint every second. Writing the same text or attribute again
+// is still a DOM change for live regions, selections and observers: skip it.
+function setText(node, text) {if (node.textContent !== text) node.textContent = text;}
+function setAttr(node, name, value) {if (node.getAttribute(name) !== String(value)) node.setAttribute(name, value);}
+function setHidden(node, hidden) {if (node.hidden !== hidden) node.hidden = hidden;}
+function setContent(node, ...children) {
+  const next = h('div', {}, ...children);
+  if (next.innerHTML !== node.innerHTML) node.replaceChildren(...next.childNodes);
 }
 const chip = (text, cls = "") => h("span", { class: `chip ${cls}` }, text);
 const when = value => timeStamp(value, {milliseconds: true, empty: ''});
@@ -1069,17 +1078,17 @@ function paintConnection(waiting = false, paused = false) {
   const projection = healthDisplay(state);
   const {key, tone, connection: status, recoveryKey, freshness} = projection.connection;
   const label = healthLabel(projection.connection, t, {age: false});
-  live.dataset.connection = status;
-  live.dataset.freshness = freshness;
-  live.className = 'live tone-' + (['stale', 'unknown'].includes(freshness) ? 'neutral' : tone);
+  setAttr(live, 'data-connection', status);
+  setAttr(live, 'data-freshness', freshness);
+  setAttr(live, 'class', 'live tone-' + (['stale', 'unknown'].includes(freshness) ? 'neutral' : tone));
   let labelNode = live.querySelector('.central-service-state');
   if (!labelNode) {labelNode = h('span', {class: 'central-service-state'}); live.append(labelNode);}
   if (labelNode.textContent !== label) labelNode.textContent = label;
   const scoped = t('ui_connector_status', {status: label});
-  live.setAttribute('aria-label', scoped);
+  setAttr(live, 'aria-label', scoped);
   const central = document.getElementById('central-service-status');
-  central.title = scoped;
-  central.querySelector('.central-service-scope').textContent = t('ui_connector_scope');
+  setAttr(central, 'title', scoped);
+  setText(central.querySelector('.central-service-scope'), t('ui_connector_scope'));
   let notice = document.getElementById('managed-recovery-notice');
   if (state.managedRecovery && !notice) {
     notice = h('aside', {id: 'managed-recovery-notice', class: 'panel', role: 'status'}, h('p'),
@@ -1087,10 +1096,10 @@ function paintConnection(waiting = false, paused = false) {
     live.closest('header').after(notice);
   }
   if (notice) {
-    notice.hidden = !state.managedRecovery;
-    notice.querySelector('p').textContent = recoveryKey ? t(recoveryKey + '_help') : '';
-    notice.querySelector('summary').textContent = t('connection_details');
-    notice.querySelector('code').textContent = state.managedRecovery || '';
+    setHidden(notice, !state.managedRecovery);
+    setText(notice.querySelector('p'), recoveryKey ? t(recoveryKey + '_help') : '');
+    setText(notice.querySelector('summary'), t('connection_details'));
+    setText(notice.querySelector('code'), state.managedRecovery || '');
   }
   const helpKey = recoveryKey ? recoveryKey + '_help'
     : key === 'ui_not_connected' ? 'ui_not_connected_help'
@@ -1100,7 +1109,7 @@ function paintConnection(waiting = false, paused = false) {
     : key === 'ui_service_error' ? 'error_code_CLIENT_ACTION_SERVICE_ERROR'
     : key === 'ui_invalid_response' ? 'error_code_CLIENT_ACTION_INVALID_RESPONSE'
     : paused ? 'sync_actions_paused' : waiting ? 'sync_waiting' : 'desktop_polling';
-  live.title = scoped + ' — ' + t(helpKey);
+  setAttr(live, 'title', scoped + ' — ' + t(helpKey));
   paintHealthSummary(projection);
   for (const paint of [...connectionPainters]) paint();
   paintVersions();
@@ -1137,8 +1146,8 @@ function paintHealthSummary(projection) {
     });
     healthResize.observe(summary); healthResize.observe(document.querySelector('header.top'));
   }
-  summary.setAttribute('aria-label', t('health_summary'));
-  renderHealthContent(summary, projection); summary.hidden = !summary.children.length;
+  setAttr(summary, 'aria-label', t('health_summary'));
+  renderHealthContent(summary, projection); setHidden(summary, !summary.children.length);
 }
 let healthRenewal = null;
 async function refreshHealthCapabilities() {
@@ -3779,14 +3788,14 @@ function connectionFacts() {
   const render = () => {
     const projection = healthDisplay(state);
     const {tone, freshness} = projection.connection;
-    statePill.className = `ui-pill tone-${freshness === 'current' ? tone : 'neutral'}`;
-    statePill.textContent = healthLabel(projection.connection, t);
+    setAttr(statePill, 'class', `ui-pill tone-${freshness === 'current' ? tone : 'neutral'}`);
+    setText(statePill, healthLabel(projection.connection, t));
     renderHealthContent(summaryCell, projection);
-    eventCell.replaceChildren(state.lastEventAt ? when(state.lastEventAt) : t("global_no_event"));
-    eventCell.dataset.observedAt = state.lastEventAt ? new Date(state.lastEventAt).toISOString() : '';
+    setContent(eventCell, state.lastEventAt ? when(state.lastEventAt) : t("global_no_event"));
+    setAttr(eventCell, 'data-observed-at', state.lastEventAt ? new Date(state.lastEventAt).toISOString() : '');
     const pollAt = state.lastPoll?.namespace === state.namespace ? state.lastPoll.at : 0;
-    pollCell.replaceChildren(pollAt ? when(pollAt) : '—');
-    pollCell.dataset.observedAt = pollAt ? new Date(pollAt).toISOString() : '';
+    setContent(pollCell, pollAt ? when(pollAt) : '—');
+    setAttr(pollCell, 'data-observed-at', pollAt ? new Date(pollAt).toISOString() : '');
   };
   render();
   const paint = () => {
@@ -3851,8 +3860,8 @@ function openSettings(main, {exclusive = false, refreshButton} = {}) {
   const paintBuild = () => {
     if(!frame.root.isConnected || identityEpoch !== state.epoch){versionPainters.delete(paintBuild);return;}
     const projection=versionProjection(diagnosticsClient());
-    frame.panel('about').querySelector('[data-build-line]').textContent=buildLine(projection,t);
-    frame.panel('about').querySelector('[data-about-versions]').replaceChildren(versionFacts({h,t,projection}));
+    setText(frame.panel('about').querySelector('[data-build-line]'),buildLine(projection,t));
+    setContent(frame.panel('about').querySelector('[data-about-versions]'),versionFacts({h,t,projection}));
   };
   versionPainters.add(paintBuild);paintBuild();
   if(state.token)api('GET','/capabilities').catch(()=>{});

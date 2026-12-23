@@ -653,10 +653,14 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
     const status = setupStatusLine({busy, operation, hosts: snapshot?.hosts || [], readReady});
     const reviewStatus = !saved.intent && (snapshot && snapshot.preview_contract_version !== 1 ? 'setup_review_unsupported'
       : reviewing ? 'setup_reviewing_connection' : reviewChanged ? 'setup_review_changed' : null);
-    automaticStatus.replaceChildren(reviewStatus ? t(reviewStatus) : busy && saved.intent?.request.action === 'setup.host' ? t('setup_applying_connection') : status.key === 'setup_verified_saved'
+    const next = h('p', {}, reviewStatus ? t(reviewStatus) : busy && saved.intent?.request.action === 'setup.host' ? t('setup_applying_connection') : status.key === 'setup_verified_saved'
       ? timeLabel(t, status.key, {host: operation.target.host, time: timeStamp(status.verifiedAt)})
       : status.key ? t(status.key) : '');
-    automaticStatus.hidden = !automaticStatus.textContent;
+    // A live region, repainted by every display tick: rewriting the same status
+    // would be a DOM change each second. Replace only what is shown differently.
+    if (next.innerHTML !== automaticStatus.innerHTML) automaticStatus.replaceChildren(...next.childNodes);
+    const hidden = !automaticStatus.textContent;
+    if (automaticStatus.hidden !== hidden) automaticStatus.hidden = hidden;
   }
   function update() {
     if (!alive()) return;
@@ -972,8 +976,9 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
         const shown = setupConnectionFacts(row, {error: attempt?.pending ? null : attempt?.error})[name];
         const node = [...connectionStatus.querySelectorAll('[data-setup-facet]')].find(node => node.dataset.host === row.name && node.dataset.setupFacet === name);
         if (node) {
-          node.dataset.freshness = shown.freshness;
-          node.querySelector('[data-setup-fact-value]').textContent = healthLabel(shown, t);
+          const value = node.querySelector('[data-setup-fact-value]'), label = healthLabel(shown, t);
+          if (node.dataset.freshness !== shown.freshness) node.dataset.freshness = shown.freshness;
+          if (value.textContent !== label) value.textContent = label;
         }
       }
     }
