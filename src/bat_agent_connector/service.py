@@ -577,8 +577,10 @@ def _is_user(m: dict) -> bool:
 
 async def _live_state(
     c: BatClient, sid: str, kind: str | None, meta: dict | None, marker: Any = None,
-    *, after_ms: int | None = None,
+    *, after_ms: int | None = None, searched: dict | None = None,
 ) -> dict | None:
+    """``searched`` keeps, across calls, the page key and newest row of a search for the
+    exact echo that did not find it; a later call reads only the rows above that row."""
     if not _state_safe(kind, meta):
         return None
     if marker is None:
@@ -592,12 +594,16 @@ async def _live_state(
         if any(echo(m) for m in history.rows):
             return False
         if after_ms is None:
-            return True
+            # Rows keep their place under one page key, so searched rows need no second look.
+            return not (searched and history.key == searched["key"] and history.before <= searched["total"])
         # An echo can share the last pre-send millisecond.
         oldest = _oldest_timed_ms(history.rows)
         return oldest is None or oldest >= after_ms
 
     history = await live_history.read(c, sid, need=need, details=lambda h: filter(echo, h.rows))
+    if (searched is not None and after_ms is None and history.key and history.issue in (None, "archive_budget")
+            and not any(echo(m) for m in history.rows)):
+        searched.update(key=history.key, total=history.total)
     if history.key or history.issue:
         return {**(history.state or {}), "messages": history.rows}
     return history.state
@@ -1140,11 +1146,13 @@ async def _wait_after(
     """Wait for output correlated with an exact echo or a legacy timestamp cursor."""
     turn = registry.get_turn(host, sid, after) if isinstance(after, str) else None
     marker: dict = {}
+    # While a queued prompt's echo is absent, each check after the first reads only new rows.
+    searched: dict = {}
 
     async def check() -> dict:
         meta = await _meta(c, sid)
         boundary = _cursor(after, [], exact_id=turn is not None)
-        state = await _live_state(c, sid, kind, meta, after, after_ms=boundary["after_ms"])
+        state = await _live_state(c, sid, kind, meta, after, after_ms=boundary["after_ms"], searched=searched)
         cursor = _cursor(after, [m for m in (state or {}).get("messages") or [] if isinstance(m, dict)],
                          exact_id=turn is not None)
         marker.update(cursor or {})

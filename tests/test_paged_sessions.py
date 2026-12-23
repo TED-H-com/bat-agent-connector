@@ -1,5 +1,6 @@
 """Live history coverage across host, archive and detail boundaries."""
 
+import asyncio
 import json
 
 import pytest
@@ -627,6 +628,54 @@ async def test_missing_exact_echo_keeps_the_same_wait_as_visible_rows(mock, flee
         response.pop("elapsed_s")
     assert expected["turn_attribution"] == "echo_not_visible"
     assert result == expected
+
+
+async def test_wait_for_an_absent_echo_searches_older_pages_once(mock, fleet_factory):
+    paged(mock, 5000)
+    pages = []
+
+    async def page(params):
+        if "detail" not in params:
+            pages.append(params["before"])
+            if len(pages) > 24:
+                await asyncio.sleep(.2)  # any page after the first search of 3,000 rows is slow
+        return mock.history(params)
+
+    mock.handlers[PAGE] = page
+    result = await asyncio.wait_for(service.session_wait(
+        fleet_factory(), "h1", SID, after=MARKER, until="turn-end", timeout_s=1), 30)
+    assert result["status"] == "timeout" and result["turn_attribution"] == "echo_not_visible"
+    # The poll and the final check after the timeout read only rows newer than that search.
+    assert len(pages) == 24, f"{result['elapsed_s']} s"
+    assert result["elapsed_s"] < 3
+
+
+async def test_wait_finds_an_echo_that_arrives_after_the_first_search(mock, fleet_factory):
+    live = paged(mock, 5000)
+    pages, searched = [], asyncio.Event()
+
+    def page(params):
+        if "detail" not in params:
+            pages.append(params["before"])
+            if len(pages) == 24:
+                searched.set()
+        return mock.history(params)
+
+    async def answer():
+        await searched.wait()
+        live.extend([{"id": MARKER, "role": "user", "timestamp": BASE + 5000, "content": "prompt"},
+                     *[{"id": f"n{i}", "role": "assistant", "timestamp": BASE + 5001 + i, "content": f"part {i}"}
+                       for i in range(130)]])
+        await mock.broadcast("agent:turn-end", {"sessionId": SID})
+
+    mock.handlers[PAGE] = page
+    task = asyncio.create_task(answer())
+    result = await service.session_wait(fleet_factory(), "h1", SID, after=MARKER, until="turn-end", timeout_s=5)
+    await task
+    assert result["status"] == "event" and result["turn_done"]
+    assert result["turn_attribution"] == "correlated" and result["after"]["echo_found"]
+    # More than one page of new rows: the check reads down to the echo, one page.
+    assert pages[24:] == [5011]
 
 
 @pytest.mark.parametrize("arrives", [False, True])
