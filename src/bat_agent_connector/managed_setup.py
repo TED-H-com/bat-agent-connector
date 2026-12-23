@@ -439,9 +439,8 @@ def _candidate(daemon, action, target, params, *, expired=False):
             raise ValueError
     except (ValueError, TypeError, KeyError, ConfigError) as error:
         raise _error("INVALID_CONFIGURATION", "The reviewed configuration is invalid: " + type(error).__name__) from None
-    if action == "setup.host" and params.get("follow_profile") is True:
-        # The same check every connection of a following host runs, at preview,
-        # admission and apply: start following only an unchanged, direct profile.
+    if action == "setup.host" and config.host(target["host"]).follow_profile:
+        # Preview, admission and apply also check inherited following.
         found = profile_source(config.host(target["host"]))
         if found is None or found.state:
             code = found.state if found else "PROFILE_MISSING"

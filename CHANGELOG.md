@@ -35,6 +35,7 @@
   change it and listed in the review; it is unavailable for a profile with an SSH route. A waiting
   request on a host whose profile changed now ends at once with that reason instead of retrying
   until the reconnect grace ends. The connection review no longer shows a stray "null" line.
+- Setup reports a changed profile before testing a connection, even when only permissions change.
 - Setup shows when a new credential or a different BAT profile will end following.
 - A profile refusal stops retries immediately and preserves any earlier connection loss on the same request.
 - Collect explicitly configured Codex/Claude usage on Fleet hosts through the pinned SSH helper,

@@ -216,3 +216,37 @@ async def test_following_belongs_to_the_selected_profile(installed, mock, replac
         assert entry["token_ref"] == "bat-profile:" + params.get("import_profile_id", "build-box")
     if replacement == "same":
         assert config_bytes(installed) == before
+
+
+@pytest.mark.parametrize("stage", ["preview", "admission", "apply"])
+async def test_permission_edit_rechecks_inherited_following(installed, mock, stage):
+    directory = await following_host(installed, mock)
+    before = config_bytes(installed)
+    params = {"writes": True}
+    if stage == "apply":
+        operation = create(installed, "setup.host", {"host": "fixture"}, params, key="edit")
+    write_profiles(directory, [app_profile(mock, remoteFingerprint="CD" * 32)])
+    if stage == "apply":
+        result = await settle(installed, operation)
+        assert (result["status"], result["error_code"]) == ("failed", "PROFILE_DRIFT")
+    else:
+        if stage == "preview":
+            assert refused(installed, params) == ("PROFILE_DRIFT", 409)
+        else:
+            with pytest.raises(OperationError) as error:
+                create(installed, "setup.host", {"host": "fixture"}, params, key="edit")
+            assert (error.value.code, error.value.status) == ("PROFILE_DRIFT", 409)
+        assert len(installed[0].ops.list()["operations"]) == 1
+    assert config_bytes(installed) == before
+    params["follow_profile"] = False
+    assert preview(installed, params)["changes"]
+    result = await settle(installed, create(installed, "setup.host", {"host": "fixture"}, params, key="stop"))
+    assert result["status"] == "succeeded", result
+    host = tomllib.loads(config_bytes(installed).decode())["hosts"]["fixture"]
+    assert host["writes"] and "follow_profile" not in host
+
+
+async def test_switch_to_routed_profile_cannot_keep_following(installed, mock):
+    await following_host(installed, mock, sshTarget="user@jump")
+    params = {"import_profile_id": "routed", "follow_profile": True}
+    assert refused(installed, params) == ("PROFILE_ROUTE_UNSUPPORTED", 409)

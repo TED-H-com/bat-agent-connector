@@ -142,6 +142,9 @@ keeps working and evidence bound to them stays valid.
   - Without `import_profile_id`, on an existing host whose `token_ref` is
     `bat-profile:<id>`: `true` requires the state `""`, otherwise 409 with the state
     code; `false` removes the key.
+  - Preview, admission and apply check every candidate that follows, including
+    permission edits that keep following. A mismatch returns 409 with the
+    profile state. Turning following off remains possible in every state.
   - `true` on any other host is `INVALID_PARAMS`.
   - Following belongs to the referenced profile. Replacing its credential with
     a secret ends following. Importing a different profile also ends following
