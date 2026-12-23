@@ -294,3 +294,42 @@ async def test_remote_commit_fence_preserves_next_source(remote, monkeypatch, fe
     assert [row[0] for row in rows] == [second.source_id]
     row = next(row for row in read(d, wid)["rows"] if row["source_id"] == second.source_id)
     assert row["metrics"]["total"]["value"] == 240
+
+
+def test_remote_grant_uses_posix_paths(monkeypatch):
+    from pathlib import PurePosixPath, PureWindowsPath
+
+    from bat_agent_connector import usage_config
+
+    monkeypatch.setattr(usage_config, "Path", PureWindowsPath)
+    path = r"/srv/usage/Team\..\session.jsonl"
+    entry = {"source_id": "coding", "workspace_id": "ws_" + "1" * 32, "adapter": "codex-rollout-v1",
+             "path": path, "session_id": "example-session", "host": "example-node"}
+    hosts = {"example-node": SimpleNamespace(name="example-node", url="wss://example.invalid",
+                                            fingerprint="a" * 64, profile_id="default")}
+    source = parse_usage({"usage": {"sources": [entry]}}, hosts).sources[0]
+    assert source.path == PurePosixPath(path)
+    assert repr(path) in helper_source(source)
+    with pytest.raises(ConfigError):
+        parse_usage({"usage": {"sources": [{**entry, "path": "/srv/../session.jsonl"}]}}, hosts)
+
+
+def test_local_binding_and_page_bytes_without_host(tmp_path, ready):  # noqa: F811
+    from hashlib import sha256
+
+    from bat_agent_connector.usage_collector import read_page
+
+    path = tmp_path / "usage.jsonl"
+    path.write_bytes(b'{"type":"assistant","timestamp":"2026-10-01T00:00:00Z","sessionId":"test",'
+                     b'"message":{"id":"example","usage":{"input_tokens":10,"output_tokens":5}}}\n')
+    entry = {"source_id": "local", "workspace_id": "ws_" + "1" * 32, "adapter": "claude-transcript-v1",
+             "path": str(path), "session_id": "test"}
+    source = parse_usage({"usage": {"sources": [entry]}}).sources[0]
+    binding = ["local", entry["workspace_id"], "claude-transcript-v1", str(path), "test", "unassigned", None]
+    assert ready[0].usage_collector.binding(source) == source.binding == sha256(json.dumps(binding).encode()).hexdigest()
+    page = read_page(source, {}, {})
+    info = path.stat()
+    assert page["cursor"].pop("identity") == [info.st_dev, info.st_ino]
+    # The serialized page is stable apart from the file identity.
+    assert sha256(json.dumps(page).encode()).hexdigest() == (
+        "03e18dd1d6410558075e8624fb1fd973cba9f3c24dfebe7cc2e46b6113c5fbff")

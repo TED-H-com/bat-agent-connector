@@ -34,7 +34,9 @@ Omitting `host` preserves central-local collection and its existing binding hash
 Unknown host names are configuration errors. Host name, endpoint, pinned BAT
 identity and profile enter the remote source binding hash; changing that identity
 produces `binding_changed`, withholding history until a new reviewed source ID
-is configured. Paths and session dedupe are scoped by host. The configured SSH alias also enters the persisted binding; changing it requires
+is configured. Remote paths are absolute POSIX paths, even on a Windows central.
+Only local sources expand `~`. Path and session uniqueness are scoped by host.
+The configured SSH alias also enters the persisted binding. Changing it requires
 a new reviewed source ID and fences an in-flight read. No URL or credential appears in the projection.
 
 ## Helper, durability and privacy

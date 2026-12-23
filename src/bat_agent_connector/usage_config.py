@@ -6,7 +6,7 @@ import json
 import math
 import re
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from .errors import ConfigError
 
@@ -18,7 +18,7 @@ class UsageSource:
     source_id: str
     workspace_id: str
     adapter: str
-    path: Path = field(repr=False)
+    path: Path | PurePosixPath = field(repr=False)
     session_id: str = field(repr=False)
     role: str = "unassigned"
     quota_pool: str | None = None
@@ -73,9 +73,13 @@ def parse_usage(data, hosts=None):
         if "host" in entry and (not isinstance(host, str) or host not in (hosts or {})):
             raise ConfigError("Usage source host must name a configured fleet host")
         path = entry.get("path")
-        if not isinstance(path, str) or "\0" in path or ".." in Path(path).parts:
+        if not isinstance(path, str) or "\0" in path:
             raise ConfigError("Usage source path must name one absolute local JSONL file")
-        path = Path(path) if host else Path(path).expanduser()
+        path = PurePosixPath(path) if host is not None else Path(path)
+        if ".." in path.parts:
+            raise ConfigError("Usage source path must name one absolute local JSONL file")
+        if host is None:
+            path = path.expanduser()
         if not path.is_absolute() or path.suffix != ".jsonl" or any(c in str(path) for c in "*?[]"):
             raise ConfigError("Usage source path must name one absolute local JSONL file")
         identity = (host, entry["adapter"], entry["session_id"])
