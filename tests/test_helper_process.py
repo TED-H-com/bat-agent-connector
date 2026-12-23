@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from bat_agent_connector import checkpoints, managed_setup
+from bat_agent_connector import _bounded, checkpoints, managed_setup
 from bat_agent_connector.artifact_host import ArtifactHost
 from bat_agent_connector.deploy_status import LIMIT, DeployStatus
 from bat_agent_connector.operations import AmbiguousOutcome, OperationError
@@ -197,3 +197,110 @@ async def test_upload_early_reply(ssh):
     ssh("""assert sys.stdin.buffer.readline() == b'{}\\n'
 print('{}')""")
     assert await ArtifactHost(ALIASES).call("fixture", {}, b"x" * 2000000) == {}
+
+
+@pytest.fixture
+async def relay(ssh, tmp_path):
+    if sys.platform != "linux":
+        pytest.skip("Linux subreaper required to collect the orphan")
+    import ctypes
+
+    prctl = ctypes.CDLL(None).prctl
+    previous = ctypes.c_int()
+    assert prctl(37, ctypes.byref(previous), 0, 0, 0) == 0
+    assert prctl(36, 1, 0, 0, 0) == 0
+    pid_file = tmp_path / "relay.pid"
+
+    def start(*, detached=False, exit_parent=False):
+        ssh(f"""
+if os.fork() == 0:
+    if {detached}:
+        os.setsid()
+    with open({str(pid_file)!r}, "w") as f:
+        f.write(str(os.getpid()))
+    time.sleep(30)
+elif not {exit_parent}:
+    time.sleep(30)
+""")
+        return pid_file
+
+    try:
+        yield start
+    finally:
+        try:
+            if pid_file.exists():
+                pid = int(pid_file.read_text())
+                if os.waitpid(pid, os.WNOHANG) == (0, 0):
+                    os.kill(pid, 9)
+                    await assert_stopped(pid_file)
+        except ChildProcessError:
+            pass  # already collected
+        finally:
+            assert prctl(36, previous.value, 0, 0, 0) == 0
+
+
+async def assert_stopped(pid_file):
+    pid = int(pid_file.read_text())
+    for _ in range(100):
+        if os.waitpid(pid, os.WNOHANG)[0] == pid:
+            return
+        await asyncio.sleep(.01)
+    pytest.fail(f"relay {pid} still running")
+
+
+@pytest.mark.parametrize("stream", ["stdout", "stderr"])
+async def test_exchange_limit(ssh, stream):
+    ssh(f"sys.{stream}.write('x' * 33)")
+    with pytest.raises(ValueError, match="capture limit"):
+        await _bounded.exchange(("ssh",), timeout_s=5, stdout_limit=32, stderr_limit=32)
+
+
+async def test_exchange_full_duplex(ssh):
+    ssh("""sys.stdout.buffer.write(b'o'*500000)
+sys.stderr.buffer.write(b'e'*500000)
+assert sys.stdin.buffer.read() == b'i'*500000
+sys.exit(3)""")
+    result = await _bounded.exchange(("ssh",), timeout_s=10, request=b"i"*500000,
+                                     stdout_limit=500000, stderr_limit=8, discard_stderr_excess=True)
+    assert result == (3, b"o"*500000, b"e"*8)
+
+
+async def test_exchange_spawn_error(ssh):
+    with pytest.raises(FileNotFoundError):
+        await _bounded.exchange(("ssh",), timeout_s=5)
+
+
+async def test_exchange_cancellation(relay):
+    pid_file = relay()
+    task = asyncio.create_task(_bounded.exchange(("ssh",), timeout_s=10))
+    try:
+        for _ in range(300):
+            if pid_file.exists() and pid_file.stat().st_size:
+                break
+            await asyncio.sleep(.01)
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, 5)
+    await assert_stopped(pid_file)
+
+
+@pytest.mark.parametrize("exit_parent", [False, True])
+async def test_exchange_deadline_stops_group(relay, exit_parent):
+    pid_file = relay(exit_parent=exit_parent)
+    with pytest.raises(asyncio.TimeoutError):
+        await _bounded.exchange(("ssh",), timeout_s=.5)
+    await assert_stopped(pid_file)
+
+
+async def test_exchange_surviving_pipe_holder(relay):
+    pid_file = relay(detached=True)
+    before = asyncio.all_tasks()
+    loop = asyncio.get_running_loop()
+    start = loop.time()
+    with pytest.raises(asyncio.TimeoutError):
+        await _bounded.exchange(("ssh",), timeout_s=.5)
+    elapsed = loop.time() - start
+    assert .5 <= elapsed < .5 + _bounded.CLEANUP_GRACE_S + 3
+    assert os.waitpid(int(pid_file.read_text()), os.WNOHANG) == (0, 0)
+    assert not asyncio.all_tasks() - before
