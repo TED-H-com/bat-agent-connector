@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {ApiError, errorPresentation} from '../src/error-presentation.js';
+import {ApiError, completedEffectsText, errorPresentation} from '../src/error-presentation.js';
 
 for (const locale of ['en', 'zh-TW']) {
   const descriptor = Object.getOwnPropertyDescriptor(navigator, 'language');
@@ -8,6 +8,33 @@ for (const locale of ['en', 'zh-TW']) {
   const {t} = await import(`../src/i18n.js?error-locale=${locale}`);
   if (descriptor) Object.defineProperty(navigator, 'language', descriptor);
   else delete (navigator as any).language;
+  const effects = [{step: 'send', effects: ['future:effect']}];
+  test(`${locale}: only failures with completed effects have a repeat warning`, () => {
+    for (const status of ['succeeded', 'uncertain', 'needs_attention', 'cancelled', 'running'])
+      assert.equal(completedEffectsText({status, completed_effects: effects}, t), '');
+    for (const completed_effects of [undefined, [], [{}], [{step: 'send', effects: []}]])
+      assert.equal(completedEffectsText({status: 'failed', completed_effects}, t), '');
+  });
+  test(`${locale}: preserve an unfamiliar effect name`, () => {
+    assert.equal(completedEffectsText({status: 'failed', completed_effects: effects}, t), locale === 'en'
+      ? 'Starting this operation again may repeat the changes already made in send (future:effect).'
+      : '步驟 send (future:effect) 已生效，重新執行此操作可能會重複這些變更。');
+  });
+  test(`${locale}: an API error retains its diagnosis and the operation warning`, () => {
+    const error = Object.assign(new ApiError(409, 'REFUSED', 'detail'), {
+      operation: {status: 'failed', completed_effects: effects},
+    });
+    const summary = t('error_generic');
+    const warning = completedEffectsText(error.operation, t);
+    assert.deepEqual(errorPresentation(error, t, {summary}), {summary: `${summary} ${warning}`, code: 'REFUSED', message: 'detail'});
+  });
+  test(`${locale}: name every step and effect in order`, () => {
+    const completed_effects = [{step: 'prepare', effects: ['git:worktree-add', 'reconciled']}, ...effects];
+    const steps = 'prepare (git:worktree-add, reconciled), send (future:effect)';
+    assert.equal(completedEffectsText({status: 'failed', completed_effects}, t), locale === 'en'
+      ? `Starting this operation again may repeat the changes already made in ${steps}.`
+      : `步驟 ${steps} 已生效，重新執行此操作可能會重複這些變更。`);
+  });
   test(`${locale}: plain localized client Error retains its sentence without Details`, () => {
     const message = t('attachment_unsupported_image');
     assert.deepEqual(errorPresentation(new Error(message), t), {summary: message, code: '', message: ''});

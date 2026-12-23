@@ -4,7 +4,7 @@ import {dataTable, disclosure, emptyState, errorDetails, inlineError, inspector,
 import {joinLabel} from './label-text.js';
 import {actionLabel, formatTime, operationDuration, operationStatusKey, operationStatusLabel, operationTargetText, reasonText} from './global-labels.js';
 import {viewState} from './ui/view-state.js';
-import {errorPresentation} from './error-presentation.js';
+import {completedEffectsNotice, errorPresentation} from './error-presentation.js';
 import {operationPage} from './operation-page.js';
 
 export function operationList({h, t, api, guard, statuses, namespace}) {
@@ -60,6 +60,7 @@ export function operationList({h, t, api, guard, statuses, namespace}) {
       h('a', {class: 'ui-button secondary ui-sm', href: `#/op/${encodeURIComponent(op.operation_id)}`}, t('global_open_operation')),
       statusPill(operationStatusKey(op.status)),
       target ? h('p', {class: 'muted'}, target) : null,
+      completedEffectsNotice(op, {h, t}),
       facts(op),
       disclosure({label: t('global_details'), key: 'operations.' + op.operation_id, body: h('div', {},
         h('dl', {class: 'kv'},

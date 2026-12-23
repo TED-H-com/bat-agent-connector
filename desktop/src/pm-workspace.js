@@ -1,4 +1,4 @@
-import {startRefusal} from './error-presentation.js';
+import {completedEffectsNotice, startRefusal} from './error-presentation.js';
 import {reviewDecisionProof} from './pm-sprint-review.js';
 import {hasSprintReview, reviewInputSource} from './pm-sprint-review-state.js';
 import {pmAvailability, renderPmAvailability} from './pm-availability.js';
@@ -336,6 +336,8 @@ function durableForm({h, t, api, caps, guard, namespace, action, target, fields,
         return;
       }
       receipt.replaceChildren(h('a', {href: `#/op/${op.operation_id}`}, t('pm_operation')), ' · ', statusText(op.status));
+      const notice = completedEffectsNotice(op, {h, t});
+      if (notice) receipt.append(' ', notice);
       if (op.status === 'succeeded') {
         onBeforeSaved(op.result, saved.values);
         saved = {version: 1, values: {}}; persist();

@@ -144,6 +144,7 @@ code { font-family: var(--font-mono); font-size: var(--fs-mono); overflow-wrap: 
 .capture-choice { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; }
 .fleet-choice { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; cursor: pointer; }
 .chip.info { color: var(--info); border: 1px solid var(--info); background: transparent; }
+[data-completed-effects] { display: block; overflow-wrap: anywhere; margin-block: var(--space-2); }
 .note.ok { border-left-color: var(--ok); } .note.warn { border-left-color: var(--warn); }
 .pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .clamp { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

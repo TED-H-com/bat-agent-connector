@@ -425,6 +425,7 @@ var operationAuditStrings;
 var init_operation_audit_strings = __esmMin((() => {
 	operationAuditStrings = {
 		en: {
+			operation_completed_effects: "Starting this operation again may repeat the changes already made in {steps}.",
 			audit_result_title: "Audit result could not be saved",
 			audit_result_accepted: "This request was accepted. Its audit result could not be written; the original receipt is saved. Do not send it again.",
 			audit_result_error: "The request returned an error. The original error is saved, but its audit result could not be written. Read this operation before deciding what to do next.",
@@ -432,6 +433,7 @@ var init_operation_audit_strings = __esmMin((() => {
 			audit_result_repair: "Check the original operation and repair the audit storage."
 		},
 		"zh-TW": {
+			operation_completed_effects: "步驟 {steps} 已生效，重新執行此操作可能會重複這些變更。",
 			audit_result_title: "稽核結果未能儲存",
 			audit_result_accepted: "此請求已被接受，但稽核結果未能寫入；原回執已保留。請勿再次傳送。",
 			audit_result_error: "此請求已回覆錯誤。原錯誤已保留，但稽核結果未能寫入。請先查看此操作，再決定後續處理。",
@@ -17143,11 +17145,24 @@ function errorPresentation(error, t, { summary, fallback } = {}) {
 	const known = code && t(key) !== key;
 	const client = error?.localized === true || !code && error?.constructor === Error;
 	const text = summary ?? (known ? t(key) : client ? message : t(fallback || "error_generic"));
+	const warning = completedEffectsText(error?.operation, t);
 	return {
-		summary: text,
+		summary: warning ? `${text} ${warning}` : text,
 		code: code === text ? "" : code,
 		message: message === text ? "" : message
 	};
+}
+function completedEffectsText(operation, t) {
+	if (operation?.status !== "failed" || !Array.isArray(operation.completed_effects)) return "";
+	const steps = operation.completed_effects.filter((item) => item?.step && Array.isArray(item.effects) && item.effects.length).map((item) => `${item.step} (${item.effects.join(", ")})`);
+	return steps.length ? t("operation_completed_effects", { steps: steps.join(", ") }) : "";
+}
+function completedEffectsNotice(operation, { h, t }) {
+	const text = completedEffectsText(operation, t);
+	return text ? h("span", {
+		class: "note warn",
+		"data-completed-effects": ""
+	}, text) : null;
 }
 var startErrors = new Set([
 	"AGENT_NOT_OFFERED",
@@ -58578,6 +58593,11 @@ function durableForm({ h, t, api, caps, guard, namespace, action, target, fields
 				return;
 			}
 			receipt.replaceChildren(h("a", { href: `#/op/${op.operation_id}` }, t("pm_operation")), " · ", statusText(op.status));
+			const notice = completedEffectsNotice(op, {
+				h,
+				t
+			});
+			if (notice) receipt.append(" ", notice);
 			if (op.status === "succeeded") {
 				onBeforeSaved(op.result, saved.values);
 				saved = {
@@ -70891,7 +70911,10 @@ function capturePanel({ h, t, api, caps, guard, onEvents, errorBox, storageKey, 
 				"data-capture-expiry": ""
 			}));
 		}
-		if (saved.intent) evidence.append(h("p", {}, saved.operation ? `${t("op_" + saved.operation.status)} ` : t("capture_unknown"), saved.intent.operation_id ? h("a", { href: `#/op/${saved.intent.operation_id}` }, saved.intent.operation_id) : null, saved.operation?.status_reason ? ` · ${saved.operation.status_reason}` : ""));
+		if (saved.intent) evidence.append(h("p", {}, saved.operation ? `${t("op_" + saved.operation.status)} ` : t("capture_unknown"), saved.intent.operation_id ? h("a", { href: `#/op/${saved.intent.operation_id}` }, saved.intent.operation_id) : null, saved.operation?.status_reason ? ` · ${saved.operation.status_reason}` : "", completedEffectsNotice(saved.operation, {
+			h,
+			t
+		})));
 		if (saved.result) evidence.append(h("p", { class: "pre" }, t("capture_saved"), " ", `${saved.result.artifact_id} · r${saved.result.revision} · ${saved.result.digest}`));
 		update();
 	}
@@ -71392,6 +71415,10 @@ function operationList({ h, t, api, guard, statuses, namespace }) {
 			}, t("global_open_operation")),
 			statusPill(operationStatusKey(op.status)),
 			target ? h("p", { class: "muted" }, target) : null,
+			completedEffectsNotice(op, {
+				h,
+				t
+			}),
 			facts(op),
 			disclosure({
 				label: t("global_details"),
@@ -77044,7 +77071,7 @@ function attachmentDraft(scope, text, initial = [], roles = false, onChange = ()
 		fields: saved.fields
 	});
 	const ready = () => pendingSelections === 0 && saved.attachments.every((a) => a.ref);
-	const attachmentKeys = new WeakMap();
+	const attachmentKeys = new WeakMap(), uploadWarnings = new WeakMap();
 	const retrying = new WeakSet();
 	let attachmentSerial = 0, catalogBusy = false;
 	const attachmentKey = (a) => {
@@ -77070,7 +77097,7 @@ function attachmentDraft(scope, text, initial = [], roles = false, onChange = ()
 			class: "attachment-thumb",
 			src: previews.get(a),
 			alt: a.name || t("attachments")
-		}) : null, h("div", { class: "grow" }, a.name, a.ref ? h("div", { class: "muted" }, `${a.ref.artifact_id} · r${a.ref.revision} · ${a.ref.digest.slice(0, 12)}`) : h("div", { class: "muted" }, a.error || (a.native_handle ? t("files_unavailable") : files.has(a) ? t("uploading") : t("choose_again")))), a.ref && roles ? h("select", {
+		}) : null, h("div", { class: "grow" }, a.name, a.ref ? h("div", { class: "muted" }, `${a.ref.artifact_id} · r${a.ref.revision} · ${a.ref.digest.slice(0, 12)}`) : h("div", { class: "muted" }, a.error || (a.native_handle ? t("files_unavailable") : files.has(a) ? t("uploading") : t("choose_again")), uploadWarnings.get(a))), a.ref && roles ? h("select", {
 			"aria-label": t("attachment_role"),
 			"data-attachment-control": "role",
 			onchange: (e) => {
@@ -77192,6 +77219,7 @@ function attachmentDraft(scope, text, initial = [], roles = false, onChange = ()
 		guard();
 		a.busy = true;
 		delete a.error;
+		uploadWarnings.delete(a);
 		render();
 		try {
 			const file = files.get(a), limit = Math.min(state.caps.artifacts.limits.max_file_bytes, nativeDesktop ? 16777216 : Number.MAX_SAFE_INTEGER);
@@ -77258,7 +77286,14 @@ function attachmentDraft(scope, text, initial = [], roles = false, onChange = ()
 					"waiting_external"
 				].includes(op.status));
 			}
-			if (op.status !== "succeeded") throw new Error(`${op.error_code || op.status}: ${op.status_reason || ""}`);
+			if (op.status !== "succeeded") {
+				const warning = completedEffectsNotice(op, {
+					h,
+					t
+				});
+				if (warning) uploadWarnings.set(a, warning);
+				throw new Error(`${op.error_code || op.status}: ${op.status_reason || ""}`);
+			}
 			acceptUpload(a, op);
 		} catch (e) {
 			if (connection.epoch !== state.epoch || connection.generation !== generation || !box.isConnected) return;
@@ -78134,7 +78169,11 @@ function sessionRow(s, open) {
 var epoch = (x) => x ? new Date(x * 1e3).toISOString() : "";
 function opStatus(op) {
 	const started = op.status === "succeeded" && ["session.start", "repository.continue"].includes(op.action);
-	return h("span", { class: `status-${op.status}` }, t(started ? "start_dispatched" : "op_" + op.status));
+	const notice = completedEffectsNotice(op, {
+		h,
+		t
+	});
+	return h("span", { class: `status-${op.status}` }, t(started ? "start_dispatched" : "op_" + op.status), notice ? [" ", notice] : null);
 }
 function opRow(op, open) {
 	const title = actionLabel$1(op.action);
@@ -78163,6 +78202,10 @@ function opRow(op, open) {
 		onOpen: () => open?.(key, title, [
 			precise !== "op_" + op.status ? h("p", {}, precise) : null,
 			statusPill(operationStatusKey(op.status)),
+			completedEffectsNotice(op, {
+				h,
+				t
+			}),
 			meta ? h("p", { class: "muted" }, meta) : null,
 			disclosure({
 				label: t("global_details"),
@@ -79195,7 +79238,14 @@ async function viewSession(main, host, sid, context = null) {
 			key: `session-send:${connection.namespace}:${host}:${sid}`
 		}) : null;
 		if (record) record.classList.add("session-send-record");
-		status.replaceChildren(...[line, record].filter(Boolean));
+		status.replaceChildren(...[
+			line,
+			completedEffectsNotice(op, {
+				h,
+				t
+			}),
+			record
+		].filter(Boolean));
 	};
 	const shortcut = composerShortcut({
 		h,
@@ -80356,7 +80406,10 @@ function checkpointPanel(host, sid, { namespace = state.namespace, manual = () =
 					}, state.caps?.artifacts ? { expected_source_head_sha: expectedHead } : {}, `continue.${cp.checkpoint_id}`);
 					const resultHost = op.result?.host || cp.host;
 					const opened = op.result?.session_id && resultHost ? h("a", { href: `#/session/${encodeURIComponent(resultHost)}/${encodeURIComponent(op.result.session_id)}` }, t("open_new_session")) : null;
-					out.replaceChildren(h("p", { class: "session-checkpoint-op" }, statusPill(operationStatusKey(op.status)), opened ? " " : "", opened || "", " ", startRefusal(op, t)), disclosure({
+					out.replaceChildren(h("p", { class: "session-checkpoint-op" }, statusPill(operationStatusKey(op.status)), opened ? " " : "", opened || "", " ", startRefusal(op, t), completedEffectsNotice(op, {
+						h,
+						t
+					})), disclosure({
 						label: t("checkpoint_op_details"),
 						body: h("p", {}, h("a", { href: `#/op/${encodeURIComponent(op.operation_id)}` }, op.operation_id))
 					}));
@@ -82545,7 +82598,10 @@ async function change(out, action, target, params, pre, scope) {
 			return op;
 		}
 		lastFailure = op.error_code || op.status;
-		if (TERMINAL.includes(op.status)) fill(out, problem(op.error_code, op.status_reason));
+		if (TERMINAL.includes(op.status)) fill(out, problem(op.error_code, op.status_reason), completedEffectsNotice(op, {
+			h,
+			t
+		}));
 		else fill(out, opStatus(op), " ", h("a", { href: `#/op/${op.operation_id}` }, op.operation_id));
 	} catch (e) {
 		lastFailure = e.code || "ERROR";

@@ -31,7 +31,21 @@ export function errorPresentation(error, t, {summary, fallback} = {}) {
   const known = code && t(key) !== key;
   const client = error?.localized === true || (!code && error?.constructor === Error);
   const text = summary ?? (known ? t(key) : client ? message : t(fallback || 'error_generic'));
-  return {summary: text, code: code === text ? '' : code, message: message === text ? '' : message};
+  const warning = completedEffectsText(error?.operation, t);
+  return {summary: warning ? `${text} ${warning}` : text, code: code === text ? '' : code, message: message === text ? '' : message};
+}
+
+export function completedEffectsText(operation, t) {
+  if (operation?.status !== 'failed' || !Array.isArray(operation.completed_effects)) return '';
+  const steps = operation.completed_effects
+    .filter(item => item?.step && Array.isArray(item.effects) && item.effects.length)
+    .map(item => `${item.step} (${item.effects.join(', ')})`);
+  return steps.length ? t('operation_completed_effects', {steps: steps.join(', ')}) : '';
+}
+
+export function completedEffectsNotice(operation, {h, t}) {
+  const text = completedEffectsText(operation, t);
+  return text ? h('span', {class: 'note warn', 'data-completed-effects': ''}, text) : null;
 }
 
 // A start can also be refused after admission, on the original operation.

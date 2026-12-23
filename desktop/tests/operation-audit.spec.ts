@@ -36,3 +36,27 @@ for (const locale of ['en', 'zh-TW']) for (const native of [false, true]) {
     } finally { await context.close(); }
   });
 }
+
+for (const locale of ['en', 'zh-TW']) {
+  test(`failed operation shows completed effects in ${locale}`, async ({browser}) => {
+    const context = await browser.newContext({locale: locale === 'en' ? 'en-US' : locale});
+    const page = await context.newPage(), fixture = conversationFixture(), writes: any[] = [];
+    try {
+      await mountConversation(page, false, async input => {
+        if (input.method === 'POST') writes.push(input);
+        if (input.method === 'GET' && input.path === `/operations/${id}`) return {status: 200, data: {operation: {
+          operation_id: id, action: 'session.start', status: 'failed', error_code: 'REFUSED',
+          actor: 'reader', entry: 'http', created_at: 1793664000, idempotency_key: 'original-request',
+          target: {host: 'demo'}, external_refs: {}, result: null, steps: [],
+          completed_effects: [{step: 'worktree.create', effects: ['worktree:create']}],
+        }}};
+        return fixture.dispatch(input);
+      });
+      await page.goto(`/dashboard/#/op/${id}`);
+      await expect(page.locator('[data-completed-effects]')).toHaveText(locale === 'en'
+        ? 'Starting this operation again may repeat the changes already made in worktree.create (worktree:create).'
+        : '步驟 worktree.create (worktree:create) 已生效，重新執行此操作可能會重複這些變更。');
+      expect(writes).toEqual([]);
+    } finally { await context.close(); }
+  });
+}

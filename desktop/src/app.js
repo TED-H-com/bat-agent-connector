@@ -35,7 +35,7 @@ import {mountPmWorkspace, pmAvailable, pmDurableForm} from "./pm-workspace.js";
 import {mountWorkFollowUp, workFollowUpAvailable} from "./pm-work-follow-up.js";
 import {workspaceNavigation} from "./workspace-nav.js";
 import {managedSetupPanel, setupFormValidity} from "./managed-setup.js";
-import {ApiError, errorPresentation, clientActionError, sessionErrorLine, startRefusal} from "./error-presentation.js";
+import {ApiError, errorPresentation, completedEffectsNotice, clientActionError, sessionErrorLine, startRefusal} from "./error-presentation.js";
 import {managedControl, fleetAvailability} from "./transport/index.ts";
 import {restoreBrowserSession, browserSessionToken, forgetBrowserSession, browserCredentialError} from "./transport/index.ts";
 import {setupSidebarResizer, setupMobileSessionLayout} from "./workspace-layout.js";
@@ -662,7 +662,7 @@ function attachmentDraft(scope, text, initial = [], roles = false, onChange = ()
     : {artifact_id: a.ref.artifact_id, revision: a.ref.revision, digest: a.ref.digest});
   const snapshot = () => JSON.stringify({text: text.value, attachments: refs(), fields: saved.fields});
   const ready = () => pendingSelections === 0 && saved.attachments.every(a => a.ref);
-  const attachmentKeys = new WeakMap();
+  const attachmentKeys = new WeakMap(), uploadWarnings = new WeakMap();
   // Set only by a Retry press, so a file's first upload does not show that button.
   const retrying = new WeakSet();
   let attachmentSerial = 0, catalogBusy = false;
@@ -686,7 +686,8 @@ function attachmentDraft(scope, text, initial = [], roles = false, onChange = ()
     fill(rows, ...visible.map(a => h("div", {class: "row attachment-row", "data-attachment": attachmentKey(a)},
       previews.has(a) ? h("img", {class: "attachment-thumb", src: previews.get(a), alt: a.name || t("attachments")}) : null,
       h("div", {class: "grow"}, a.name, a.ref ? h("div", {class: "muted"}, `${a.ref.artifact_id} · r${a.ref.revision} · ${a.ref.digest.slice(0, 12)}`)
-        : h("div", {class: "muted"}, a.error || (a.native_handle ? t("files_unavailable") : files.has(a) ? t("uploading") : t("choose_again")))),
+        : h("div", {class: "muted"}, a.error || (a.native_handle ? t("files_unavailable") : files.has(a) ? t("uploading") : t("choose_again")),
+          uploadWarnings.get(a))),
       a.ref && roles ? h("select", {"aria-label": t("attachment_role"), "data-attachment-control": "role", onchange: e => {guard(); a.ref.role = e.target.value; persist();}},
         ...["input", "result"].map(role => h("option", {value: role, selected: (a.ref.role || "input") === role}, t(`attachment_${role}`)))) : null,
       a.ref && native ? native.actions(a.ref) : null,
@@ -740,7 +741,7 @@ function attachmentDraft(scope, text, initial = [], roles = false, onChange = ()
   };
   const upload = async a => {
     if (a.busy) return;
-    guard(); a.busy = true; delete a.error; render();
+    guard(); a.busy = true; delete a.error; uploadWarnings.delete(a); render();
     try {
       const file = files.get(a), limit = Math.min(state.caps.artifacts.limits.max_file_bytes,
         nativeDesktop ? 16 * 1024 * 1024 : Number.MAX_SAFE_INTEGER);
@@ -777,7 +778,11 @@ function attachmentDraft(scope, text, initial = [], roles = false, onChange = ()
           throw new ApiError(response.status, response.data.error?.code, response.data.error?.message);
         do {op = await readNext();} while (["accepted", "running", "waiting_external"].includes(op.status));
       }
-      if (op.status !== "succeeded") throw new Error(`${op.error_code || op.status}: ${op.status_reason || ""}`);
+      if (op.status !== "succeeded") {
+        const warning = completedEffectsNotice(op, {h, t});
+        if (warning) uploadWarnings.set(a, warning);
+        throw new Error(`${op.error_code || op.status}: ${op.status_reason || ""}`);
+      }
       acceptUpload(a, op);
     } catch (e) {
       if (connection.epoch !== state.epoch || connection.generation !== generation || !box.isConnected) return;
@@ -1466,7 +1471,8 @@ function sessionRow(s, open) {
 const epoch = x => (x ? new Date(x * 1000).toISOString() : "");
 function opStatus(op) {
   const started = op.status === "succeeded" && ["session.start", "repository.continue"].includes(op.action);
-  return h("span", { class: `status-${op.status}` }, t(started ? "start_dispatched" : "op_" + op.status));
+  const notice = completedEffectsNotice(op, {h, t});
+  return h("span", { class: `status-${op.status}` }, t(started ? "start_dispatched" : "op_" + op.status), notice ? [" ", notice] : null);
 }
 function opRow(op, open) {
   const title = actionLabel(op.action);
@@ -1484,6 +1490,7 @@ function opRow(op, open) {
     onOpen: () => open?.(key, title, [
       precise !== "op_" + op.status ? h("p", {}, precise) : null,
       statusPill(operationStatusKey(op.status)),
+      completedEffectsNotice(op, {h, t}),
       meta ? h("p", {class: "muted"}, meta) : null,
       disclosure({label: t("global_details"), body: h("dl", {class: "kv"},
         h("dt", {}, t("global_action_id")), h("dd", {}, h("code", {}, op.action || "—")),
@@ -2088,7 +2095,7 @@ async function viewSession(main, host, sid, context = null) {
     const record = id ? disclosure({label: t("session_send_details"), body: h("p", {}, h("a", {href: `#/op/${encodeURIComponent(id)}`}, id)),
       key: `session-send:${connection.namespace}:${host}:${sid}`}) : null;
     if (record) record.classList.add("session-send-record");
-    status.replaceChildren(...[line, record].filter(Boolean));
+    status.replaceChildren(...[line, completedEffectsNotice(op, {h, t}), record].filter(Boolean));
   };
   const shortcut = composerShortcut({h, t, input: box, button: send,
     storageKey: `batc.composer-shortcut.${connection.namespace}`, guard: () => assertView(connection)});
@@ -2778,7 +2785,8 @@ function checkpointPanel(host, sid, {namespace = state.namespace, manual = () =>
         const resultHost = op.result?.host || cp.host;
         const opened = op.result?.session_id && resultHost
           ? h("a", {href: `#/session/${encodeURIComponent(resultHost)}/${encodeURIComponent(op.result.session_id)}`}, t("open_new_session")) : null;
-        out.replaceChildren(h("p", {class: "session-checkpoint-op"}, statusPill(operationStatusKey(op.status)), opened ? " " : "", opened || "", " ", startRefusal(op, t)),
+        out.replaceChildren(h("p", {class: "session-checkpoint-op"}, statusPill(operationStatusKey(op.status)), opened ? " " : "", opened || "", " ", startRefusal(op, t),
+          completedEffectsNotice(op, {h, t})),
           disclosure({label: t("checkpoint_op_details"), body: h("p", {}, h("a", { href: `#/op/${encodeURIComponent(op.operation_id)}` }, op.operation_id))}));
       } catch (e) { out.replaceChildren(sessionErrorBox(e, {label: t("ui_retry"), run: () => go.click()}, {sourceRefresh:false, within:out})); }
       finally {
@@ -4215,7 +4223,7 @@ async function change(out, action, target, params, pre, scope) {
     const op = await submit(action, target, params, pre, scope);
     if (op.status === "succeeded") { fill(out); return op; }
     lastFailure = op.error_code || op.status;
-    if (TERMINAL.includes(op.status)) fill(out, problem(op.error_code, op.status_reason));
+    if (TERMINAL.includes(op.status)) fill(out, problem(op.error_code, op.status_reason), completedEffectsNotice(op, {h, t}));
     else fill(out, opStatus(op), " ", h("a", { href: `#/op/${op.operation_id}` }, op.operation_id));
   } catch (e) {
     lastFailure = e.code || "ERROR";
