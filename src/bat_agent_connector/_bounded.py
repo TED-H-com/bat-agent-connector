@@ -14,10 +14,15 @@ DEVNULL = asyncio.subprocess.DEVNULL
 
 
 @contextlib.asynccontextmanager
-async def process_scope(argv, *, stdin=None, stdout=PIPE, stderr=PIPE, cwd=None):
-    """Own the local process group and bound cleanup even if a proxy retains a pipe."""
+async def process_scope(argv, *, stdin=None, stdout=PIPE, stderr=PIPE, cwd=None, env=None, limit=None):
+    """Own the local process group and bound cleanup even if a proxy retains a pipe.
+
+    env None inherits this process's environment; limit None keeps asyncio's
+    default line limit for the process's output streams.
+    """
     proc = await hidden_process.create_subprocess_exec(
-        *argv, stdin=stdin, stdout=stdout, stderr=stderr, cwd=cwd, start_new_session=os.name == "posix"
+        *argv, stdin=stdin, stdout=stdout, stderr=stderr, cwd=cwd, env=env,
+        start_new_session=os.name == "posix", **({"limit": limit} if limit is not None else {}),
     )
 
     async def drain(stream):
