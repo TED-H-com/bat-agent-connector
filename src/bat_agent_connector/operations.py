@@ -137,8 +137,11 @@ class Uncertain(Exception):
 
 
 class StepFailed(Exception):
-    def __init__(self, code: str, message: str) -> None:
-        self.code, self.message = code, message
+    """A final step failure. ``response``, when given, is kept on the failed step as its proven outcome
+    (for example ``{"accepted": False}`` for an instruction refused before its frame)."""
+
+    def __init__(self, code: str, message: str, *, response: dict | None = None) -> None:
+        self.code, self.message, self.response = code, message, response
         super().__init__(message)
 
 
@@ -497,7 +500,8 @@ class OpContext:
             if code == "INTERNAL" and undone:  # an unexpected error undid a journal write of this callback
                 raise unproven(exc) from None
             message = redact(str(exc)) if isinstance(exc, BatError | OperationError | StepFailed) else type(exc).__name__
-            self.service._step_status(self.operation_id, name, "failed", error={"code": code, "message": message})
+            self.service._step_status(self.operation_id, name, "failed", error={"code": code, "message": message},
+                                      response=exc.response if isinstance(exc, StepFailed) else None)
             raise StepFailed(code, message) from exc
         finally:
             rolled_back.reset(token)
@@ -755,12 +759,15 @@ class OperationService:
             self._record_audit_warnings(operation_id)
         self._unrecorded.pop((operation_id, name), None)
 
-    def _step_status(self, operation_id: str, name: str, status: str, *, error: dict | None = None) -> None:
+    def _step_status(self, operation_id: str, name: str, status: str, *, error: dict | None = None,
+                     response: dict | None = None) -> None:
         with self.journal.tx():
             self.db.execute("""UPDATE operation_steps SET status=?,error=COALESCE(?,error),
+                response=COALESCE(?,response),
                 finished_at=CASE WHEN ?='failed' THEN ? ELSE finished_at END,effects=COALESCE(?,effects)
                 WHERE operation_id=? AND name=?""",
-                            (status, _canonical(error) if error else None, status, time.time(),
+                            (status, _canonical(error) if error else None,
+                             _canonical(response) if response is not None else None, status, time.time(),
                              self._step_effects(operation_id, name), operation_id, name))
             self._observation_event(operation_id, "operation.step." + status, {"step": name, "status": status, "error_code": (error or {}).get("code")})
             self._record_audit_warnings(operation_id)

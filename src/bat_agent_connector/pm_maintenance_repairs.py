@@ -511,12 +511,12 @@ def _admit_child(ctx):
 
 
 def _never_started(ops, parent):
+    """No coding turn can run: no child, or a settled failed/cancelled child without an accepted send."""
     child = _child(ops, parent)
     if child is None:
         return parent['status'] in TERMINAL | {'needs_attention'} or bool(parent['cancel_requested'])
-    return (child['status'] in {'failed', 'cancelled'} and not checks._unsettled(ops, child)
-        and ops.db.execute("SELECT 1 FROM operation_steps WHERE operation_id=? AND name='session.start'",
-                           (child['operation_id'],)).fetchone() is None)
+    from .pm_wip_count import proven_unsent  # The workspace WIP rule; late: its imports reach this module.
+    return not checks._unsettled(ops, child) and proven_unsent(ops.db, child)
 
 
 def _finish_without_start(ctx):

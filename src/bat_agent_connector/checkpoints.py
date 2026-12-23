@@ -654,7 +654,13 @@ async def start_in_worktree(ctx: OpContext, *, host: str, workspace: str, agent:
 
     async def send() -> dict:
         if before_first_send is not None:
-            await before_first_send(sid, text)
+            try:
+                await before_first_send(sid, text)
+            except (NeedsAttention, OperationError, confinement.ConfinementRefused, StepFailed) as exc:
+                # The capture only reads and records; it refused before any frame of this step left. The
+                # instruction was not sent: fail final with that proven outcome, never leave it uncertain.
+                raise StepFailed(exc.code, getattr(exc, "message", None) or str(exc),
+                                 response={"message_id": mid, "accepted": False}) from exc
         r = await service.session_send(fleet, host, sid, text, confirm=True, message_id=mid,
                                        tool="api:" + ctx.actor, retry_on_disconnect=False,
                                        ensure_loaded=frame_check is None, before_invoke=final_check,
