@@ -246,3 +246,22 @@ async def test_preflight_abort_requires_positive_original_no_process_or_death(ba
         assert out['status'] == 'failed' and run['state'] == 'aborted' and writer is None, out
     assert mock.channels().count('claude:start-session') == 1 and 'claude:send-message' not in mock.channels()
     assert read(ops, target)['messages'] == []
+
+
+async def test_storage_error_before_the_unsent_input_fact_ends_not_sent(bat_world, mock, monkeypatch):
+    import sqlite3
+
+    from bat_agent_connector.operations import OpContext
+    ops, _, _, _ = bat_world
+    original = OpContext.set_refs
+    def set_refs(self, **refs):
+        if refs == {"pm_bat_send_attempted": False}:
+            raise sqlite3.OperationalError("fixture journal storage")
+        return original(self, **refs)
+    monkeypatch.setattr(OpContext, "set_refs", set_refs)
+    out = await request(ops, await prepared(ops))
+    step = next(s for s in out["steps"] if s["name"] == "pm.bat.send")
+    assert step["status"] == "failed" and step["error"]["code"] == "PM_BAT_UNSENT", (out["status"], out["steps"])
+    # The input step is settled; only the dedicated process exit remains to be observed, as for any unsent input.
+    assert "pm.bat.send" not in (out["status_reason"] or ""), out["status_reason"]
+    assert "claude:send-message" not in mock.channels()

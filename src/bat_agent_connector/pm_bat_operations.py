@@ -386,7 +386,11 @@ async def _send(ctx, run, client, plan, carrier):
             {"prompt_digest": launch["prompt_digest"], "message_id": message_id})
     async def send():
         _check(ctx, run, sending=True)
-        ctx.set_refs(pm_bat_send_attempted=False)
+        try:
+            ctx.set_refs(pm_bat_send_attempted=False)
+        except sqlite3.Error as exc:
+            # Nothing was sent, and without the stored fact the read-back could never prove it.
+            raise StepFailed("PM_BAT_UNSENT", "The original BAT PM input did not reach transport") from exc
         grant = starts.resource_policy.authorize_new_session(ctx.service.context["fleet"].config.host(binding["host"]),
             binding["session_id"], folder=plan["folder"], use_worktree=True,
             git_roots={starts.resource_policy.norm(plan["folder"]): plan["origin_root"]})
