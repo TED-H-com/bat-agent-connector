@@ -77,10 +77,10 @@ and auth-login calls allow 300 s. `runtime:get-status` allows 30 s.
     terminals:  [{ id, workspaceId, title, type:"terminal", cwd, agentPreset?, sdkSessionId?,
                    model?, permissionMode?, agentParams?, historyKey?, sessionMeta? }] }
   ```
-  * `agentPreset` ∈ `claude-code`, `codex-agent`, `codex-agent-worktree`, … (see `agent:list-presets`).
+  * `agentPreset` ∈ `claude-code`, `claude-code-worktree`, `codex-agent`, `codex-agent-worktree`, `agy-agent`, `agy-agent-worktree`, `grok-agent`, `grok-agent-worktree` for managed starts.
     If there's no `agentPreset`, the terminal is a plain PTY shell.
   * **An agent session's `sessionId` is the terminal `id`.** `sdkSessionId` is the underlying
-    Claude/Codex conversation id, needed for resume.
+    runtime conversation id, needed for resume.
 * **Session liveness**: `claude:get-session-meta {sessionId}` returns an object when the host runtime has the
   session loaded and `null` when it's only persisted in workspace state. After a host restart, sessions are
   `null` until some client resumes them.
@@ -93,7 +93,7 @@ and auth-login calls allow 300 s. `runtime:get-status` allows 30 s.
   `{ messages[≤300], isStreaming, streamingText, streamingThinking, pendingAskUser, pendingPermission,
      meta, model, effort, permissionMode, active, … }`. Messages look like `{id, sessionId, role, content,
   timestamp}` or tool items `{id, toolName, input, result, status, timestamp, completedAt, parentToolUseId}`.
-  Only about the last 300 items stay in memory. Warning: for a Claude record with no `cwd` (a phantom), the
+  Only about the last 300 items stay in memory. Warning: for a sidecar record with no `cwd` (a phantom), the
   sidecar **deletes** the record and returns `null`.
 * **Archive** (paged, cheap): `claude:load-archived {sessionId, offset, limit}` reads the host's
   `message-archives/<sessionId>.jsonl`. **`offset` counts back from the newest line**, so `offset:0,limit:N` = the
@@ -102,19 +102,34 @@ and auth-login calls allow 300 s. `runtime:get-status` allows 30 s.
   the newest timestamp in get-session-state, and fall back to archive/meta.
 * **History list**: `claude:list-sessions {cwd, agentKind}` lists the SDK conversation history for a folder
   (`sdkSessionId`, `timestamp` = transcript file mtime, `messageCount`). Cheap for Claude; for `agentKind:"codex"`
-  the host scans every Codex rollout file, which can take minutes, so the connector does not use it for Codex.
+  the host scans every Codex rollout file, which can take minutes. Only Claude sessions use this lookup for activity.
+
+### Antigravity and Grok
+
+On `bac/1` connections with `agents: true`, `bac:agents` takes `{}` and returns the host ID and
+its offers. The [host contract](design/host-contracts.md#program-session-starts) defines validation.
+Before preparing a session, the Connector requires the exact agent and preset. `AGENT_NOT_OFFERED`
+covers absent BAC, a missing or disabled feature, and a missing agent or preset. `AGENT_NOT_INSTALLED`
+means `available: false`. Both are final unsent failures. A failed read also prevents starting and
+preserves the read error. The HTTP operation exposes `error_code` and the MCP start error carries
+`operation_error_code`. Reuse the existing operation ID and key after a lost response.
+
+Both programs use the same `claude:*` session channels. `claude:get-session-meta` includes
+`agent: {id, name, version}`, `cwd`, `permissionMode`, `sdkSessionId`, `numTurns`, `isStreaming` and
+`inputState`. A missing or different `agent.id` after start is `START_SESSION_MISMATCH`. Keep
+the session and withhold the initial prompt. An unsupported explicit model fails the start.
 
 ## 4. Sending, continuing, interrupting (write operations)
 
 | Intent | Channel / params | Semantics |
 |---|---|---|
-| Send / continue | `claude:send-message {sessionId, prompt, clientMessageId, images?, displayPrompt?, suppressUserEcho?, autoCompactWindow?}` | Resolves as soon as the turn is **accepted**: `{ok:true, accepted:true, queued:bool}`. If a turn is running, the message queues behind it. `clientMessageId` is **idempotent**: resending the same id returns the first result. The host emits an `agent:message` user echo (Claude) and then streams events. Codex sessions owned by the runtime are routed natively. |
+| Send / continue | `claude:send-message {sessionId, prompt, clientMessageId, images?, displayPrompt?, suppressUserEcho?, autoCompactWindow?}` | Resolves as soon as the turn is **accepted**: `{ok:true, accepted:true, queued:bool}`. If a turn is running, the message queues behind it. Claude, Antigravity and Grok deduplicate `clientMessageId` and echo the user message with that ID in session state. Antigravity and Grok report `duplicate: true` for a repeat. Codex ignores the ID and uses a weaker timestamp cursor. Acceptance alone does not prove completion. |
 | Ensure loaded (before send when meta is `null`) | `claude:client-resume {sessionId, sdkSessionId, options:{cwd, agentPreset, model, permissionMode, effort, workspaceId, workspaceName, codexSandboxMode, codexApprovalPolicy}}` | Rebuilds the runtime session from the persisted transcript. Codex presets route to the codex app-server. A send into an unloaded Claude session fails with a "session has no cwd" error. |
-| Soft interrupt (1× Esc) | `claude:interrupt-turn {sessionId}` | Claude SDK: ends the current turn but keeps the subprocess and background subagents. Not intercepted for Codex, so use abort there. |
+| Soft interrupt (1× Esc) | `claude:interrupt-turn {sessionId}` | Claude SDK: ends the current turn but keeps the subprocess and background subagents. Antigravity and Grok support this interrupt and `claude:abort-session`. Codex uses abort for both modes. |
 | Hard stop (2× Esc / `/abort`) | `claude:abort-session {sessionId}` | Claude: kills the running query loop, session stays. Codex: turn interrupt, session stays. |
 | Stop a background task | `claude:stop-task {sessionId, taskId}` | Subagent/background task only. |
 | Answer blocked prompts | `claude:resolve-ask-user {sessionId, toolUseId, answers}`, `claude:resolve-permission {sessionId, toolUseId, result}` | Unblocks `pendingAskUser` / `pendingPermission`. `result.dontAskAgain = true`: Codex → accept for the session (that command); Claude `ExitPlanMode` → acceptEdits. |
-| Permission mode | `claude:set-permission-mode {sessionId, mode}` (Claude; returns `false` for Codex), `claude:set-codex-sandbox-mode {sessionId, mode}`, `claude:set-codex-approval-policy {sessionId, policy}` | The GUI's "allow bypass" default starts Claude with `permissionMode: bypassPermissions` and Codex with `codexSandboxMode: danger-full-access`, `codexApprovalPolicy: never`; omitted options retain BAT/CLI defaults and inherited approval rules. Raising a Claude query that was not launched with bypass fails in the SDK and the sidecar closes the live query, **ending a running turn**; switch only while idle. Codex re-applies via `thread/resume` on its next turn. |
+| Permission mode | `claude:set-permission-mode {sessionId, mode}` (Claude, Antigravity and Grok, returns `false` for Codex), `claude:set-codex-sandbox-mode {sessionId, mode}`, `claude:set-codex-approval-policy {sessionId, policy}` | The GUI's "allow bypass" default starts Claude with `permissionMode: bypassPermissions` and Codex with `codexSandboxMode: danger-full-access`, `codexApprovalPolicy: never`; omitted options retain BAT/CLI defaults and inherited approval rules. Raising a Claude query that was not launched with bypass fails in the SDK and the sidecar closes the live query, **ending a running turn**; switch only while idle. Codex re-applies via `thread/resume` on its next turn. |
 | Unload a session | `claude:stop-session {sessionId}` | Unloads the runtime session; the transcript and tab stay and it can be resumed. The connector exposes it only in the orchestrate tier, used by `session_cleanup` on idle, finished sessions. |
 | ⚠ Tear down | `claude:reset-session`, `claude:rest-session`, `pty:kill`, `worktree:remove/merge`, `fs:delete-path`, `settings:save`, `workspace:save`, `runtime:install`, `app:install-update`/`app:relaunch` (desktop hosts only) | **Never expose these** in a connector, except behind an explicit "admin" flag. |
 
@@ -165,6 +180,12 @@ preserves its live mode.
 only `codexSandboxMode` and `codexApprovalPolicy`; the native turn policy has a sandbox type, with no connector
 pass-through for writable roots or network access. Claude SDK sandbox/settings overrides are also unreachable.
 See the [source table and limitations](design/confinement.md).
+
+For Antigravity and Grok the public modes `default` and `allow_all` select `default` and
+`bypassPermissions` respectively. A change requires idle evidence and takes effect immediately.
+Both Codex setters return `false` for these programs. Each program decides when to ask for approval.
+The mode determines how BAT answers, so a confined start requires a verified host account and uses
+`permissionMode: default`. Without that account it fails with `CONFINEMENT_UNSUPPORTED`.
 
 General managed starts preserve `default`/`allow_all`; optional `confined` uses Claude default (acceptEdits only with
 a read-only verified host account), or Codex workspace-write/on-request. Permission modes do not prove OS enforcement;

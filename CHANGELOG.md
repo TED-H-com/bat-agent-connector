@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The CLI, API and MCP can start Antigravity (`agy`) and Grok (`grok`) sessions on BAT hosts
+  that offer them. The Connector checks availability before creating a worktree and verifies
+  the agent before sending a prompt. Confined starts need a verified host account because
+  each program decides when to ask for approval.
 - A host created from the BAT application's profile can follow that profile: with
   `follow_profile = true` (written by `batc import-bat --follow` or the `follow_profile` setup
   parameter) the Connector checks the profile before every connection and does not connect when

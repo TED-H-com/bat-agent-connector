@@ -2,6 +2,19 @@
 
 日期：2026-10-08。審查後 Phase 2 規格；以下新增行為按本輪決議實作。對應計畫 §06「執行環境的可寫範圍」、§07、§12、§28，W02／W04 remainder，驗收 A10。沿用 [資源政策](resource-policy.md)、[checkpoint](checkpoints.md)、[整合](integration.md) 與 [OperationService](api-v1.md)。
 
+## Antigravity 與 Grok 的啟動限制
+
+主機以 `bac:agents` 列出可用的 Antigravity（`agy`）和 Grok（`grok`）及其 preset。
+建立工作樹前先確認主機提供指定 preset 且找到程式。啟動後沿用原有的 metadata 讀取，
+同時核對 `cwd` 與 `agent.id`，缺少身分或身分不符就保留工作階段，不送出第一則訊息。
+
+兩個程式各自在主機上決定何時詢問使用者。Connector 無法讀取或強制改變該設定。
+`permissionMode` 只決定 BAT 如何回應詢問。一般啟動沿用主機政策，`allow_all` 使用
+`bypassPermissions`。受限啟動必須有已查核的主機帳號，固定使用 `default`，不升為
+`acceptEdits`。未宣告帳號、查核失敗或僅能使用 `fallback_default` 時均拒絕受限啟動。
+帳號查核也會檢查命令列含 `agy` 或 `grok` 的執行程序。只有查核通過才顯示
+`host_account`，否則顯示 `none`。這兩種程式都不會顯示 `prompt_gated`。
+
 ## 固定來源版本
 
 | 來源 | 版本與用途 |
@@ -238,7 +251,7 @@ Protected-root scan 維持只讀 metadata、不讀人的檔案內容、不建立
 | `verified` | 已宣告且 status=verified | 沿用已查核帳號提示。新的受限 Claude 可用 acceptEdits，啟動前仍重新查核。只涵蓋宣告 roots，不升級既有 session。 |
 | `recheck` | 已宣告、unknown／unchecked_or_stale；沒有 fresh cache 或超過 check_max_age_s | 不顯示 blocked。啟動時重新查核；通過可用 acceptEdits，支援的環境加固缺口用 plain default，其他查核失敗拒絕。 |
 | `fallback_default` | unknown 且 reason 在 ACCOUNT_HARDENING_GAPS；或帳號未宣告 | 已宣告者顯示 reason、Claude 使用 default 且不啟用 acceptEdits，再附既有批准規則／shell／無 OS 寫入隔離的 caveats。未宣告者跳過帳號 check，沿用一般 Claude 提示；此 value 描述受限 Claude 的帳號 fallback，不改一般 default／allow_all 或 Task recipe policy。 |
-| `refused` | mismatch，或其他 unknown／無有效結果 | 顯示既有拒絕提示與 reason；HOST_ACCOUNT_UNVERIFIED 阻止所有 agent 的新 start。 |
+| `refused` | mismatch，或其他 unknown／無有效結果 | 顯示既有拒絕提示與 reason；拒絕新啟動。受限 Antigravity 與 Grok 回 `CONFINEMENT_UNSUPPORTED`，其他啟動回 `HOST_ACCOUNT_UNVERIFIED`。 |
 
 Dashboard 的 checkpoint／repair／work-item 接續表單依 start_effect 選文字，不在 JavaScript 複製 hardening reason 清單，不把所有非 verified status 都當成 blocked。Codex 一律保留 workspace-write／on-request、network／writable roots 及 live verification 的原提示，不依賴 acceptEdits；effect=refused 時先顯示拒絕與 reason，再列 Codex 提示。切換 agent／host 時重算文字，en 與 zh-TW 同義。
 
@@ -263,11 +276,13 @@ Phase 2 新增的副作用只有 Connector 記錄／projection、既有 managed 
 | 情況／錯誤碼 | 行為與恢復 |
 |---|---|
 | `CONFINEMENT_RAISE_REFUSED` | 不送任何 permission frame；含 force／bulk／deferred／failover。回傳原 level、禁止放寬原因與 evidence_ref。 |
-| `CONFINEMENT_UNSUPPORTED` | 所需限制在 host／agent 不可達；planner 或需保留前任限制的 successor 不啟動。一般工作可用已定義的較低候選 options，但明示 gap，不能用未知欄位碰運氣。 |
+| `AGENT_NOT_OFFERED` | 主機不支援 BAC、未啟用 agents 或未列出所選代理與 preset。確定未送出啟動，操作失敗。 |
+| `AGENT_NOT_INSTALLED` | 主機列出代理但找不到該程式。確定未送出啟動，操作失敗。 |
+| `CONFINEMENT_UNSUPPORTED` | 受限 Antigravity 或 Grok 缺少已查核的主機帳號。所需限制在 host／agent 不可達；planner 或需保留前任限制的 successor 不啟動。一般工作可用已定義的較低候選 options，但明示 gap，不能用未知欄位碰運氣。 |
 | `check_channel_untrusted`／`check_executable_untrusted`／`login_environment_writable`／`login_shell_unsupported` | Host evidence reason（非 operation error code）：unknown，列不可信 paths／shell。check_executable_untrusted 也含 closure 的未知 layout、entry／time budget 用盡、不可讀／不完整 scan；pre-interpreter gate 失敗只回固定 reason，不啟動 interpreter。confined Claude 以 plain default 啟動，creation level 為 prompt_gated。無 verified account 絕不送 acceptEdits。 |
 | `HOST_ACCOUNT_UNVERIFIED` | 宣告與 roots／process 查核不一致或無法完成，或 frame check 失去 admission 的 verified；新 start blocked。來源與既有工作不動；明確標記 sent=false，釋放 reservation，按 caller 的 retain_on_error 決定是否沿用原 rollback。Task start command 記 rejected、task 到 needs_ted 並記 code，不 retry／read-back。Checkpoint／repair 到 NeedsAttention，同 operation 在設定修正後重跑未送步驟。 |
 | `CONFINEMENT_MISMATCH` | start 讀回／resume／permission reconcile 的 options 與意圖不同。停止新 prompt 派送，needs_attention；已 ACK 的 session 一律保留 reservation 與 worktree、記 uncertain 與 code。Start 初次讀回或 recovery 觀察到 mismatch 時保存原 creation record；其 verification=mismatch 為 terminal，下次在讀 BAT 前就拒絕，confirm 不覆寫；不能因稍後 options 相符而升級或送 handoff。非 confined 的未知 metadata 只記 unknown 並繼續；confined 的 unknown 仍拒絕。Reviewer 的未知 read 仍 best-effort；可讀 mismatch 則不得 promote／送 review prompt，command 與 task 按既有 acknowledged-but-unusable start 規則到 uncertain，原因記在 reservation 的 code／creation verification。不自動修改 live runtime 來掩飾。 |
-| `FAILOVER_SUCCESSOR_MISMATCH`／`START_SESSION_MISMATCH` | 讀回的 cwd 與 reservation 不同。用 resource_policy.norm 的絕對 POSIX 路徑正規化，先比 cwd 再比 permission options；不以 Connector 本機 realpath 解遠端 symlink。記 terminal error_code、保留原 reservation／worktree，不 promote、不送 prompt／handoff、不重新 start。後續即使 cwd 修正也不自動恢復。Failover 用前者，session_start、checkpoint continue／integration handoff 與 Task Service start recovery 用後者。 |
+| `FAILOVER_SUCCESSOR_MISMATCH`／`START_SESSION_MISMATCH` | 讀回的 cwd 與 reservation 不同，或 Antigravity、Grok 的 agent.id 缺漏或不符。用 resource_policy.norm 的絕對 POSIX 路徑正規化，先比 cwd 再比 permission options；不以 Connector 本機 realpath 解遠端 symlink。記 terminal error_code、保留原 reservation／worktree，不 promote、不送 prompt／handoff、不重新 start。後續即使 cwd 修正也不自動恢復。Failover 用前者，session_start、checkpoint continue／integration handoff 與 Task Service start recovery 用後者。 |
 | `CONFINEMENT_START_UNSETTLED` | 前次 successor／reviewer start 未定，或 ACK 後尚未寫 active 就中斷，這次只讀回 reserved ID。Reviewer 已送 frame 的 read-back 重試仍為 exception／null／非 dict 時，reservation、start command 與 task 均保留 uncertain，記此 code，不釋放、不再 dispatch；下次 recover_start 只讀回。須先證明 meta.cwd 和 reserved cwd 相符；cwd 缺失／無效時不 promote、不送 handoff，保留 reservation。cwd 相符且 options_confirmed／verified 時清 start_uncertain、active 並完成 confirm；保留 reserve 時的 cwd／worktree_path／branch／permission fields，與正常 ACK 路徑一致。若 handoff 的未送證據仍在，重建 prompt、沿用 message ID 與所有 Task Service callbacks／frame guards，走原 send 路徑並回 prompt_sent／message_id／error，不回 skipped。mismatch 用上列 code；unreadable／null 保留 reservation，不重送 start，也不把「未定」說成 options mismatch。Checkpoint／repair 的可讀 metadata 缺 cwd 時到 needs_attention；null／transport unreadable 沿用 step 的 uncertain retry。 |
 | `REGISTRY_DUPLICATE_SESSION` | sessions registry 中同 host／ID 有多列。Read／write 明確失敗，寫入不改舊檔；不自動挑 row、移除或再派送。操作者須依 BAT／creation evidence 修復。 |
 | `START_IN_PROGRESS` | 相同 host／session ID 的 start claim 仍被另一個 process 或 coroutine 持有。sent=false，registry row／worktree／frame 都不改。另一程序正在 start；稍後讀回，不盲目重試。Checkpoint／repair 回 NeedsAttention，同 operation 等 owner 完成後恢復；Task Service 的新 start 按 unsent refusal 記 rejected／needs_ted，既有 recover_start／recover_failover 仍回 False／None 等待，不派送第二次。與 CONFINEMENT_START_UNSETTLED 不同：前者有 live owner，後者已可能送 frame，必須讀回。 |

@@ -185,7 +185,7 @@ def render(root: Path) -> dict[Path, bytes]:
         if adapter == "hermes":
             provenance += (
                 "  hermes:\n"
-                "    tags: [bat, better-agent-terminal, claude-code, codex, mcp, supervision, worktree, orchestration]\n"
+                "    tags: [bat, better-agent-terminal, claude-code, codex, antigravity, grok, mcp, supervision, worktree, orchestration]\n"
                 "    category: autonomous-ai-agents\n"
                 "    related_skills: [claude-code, codex]\n"
             )

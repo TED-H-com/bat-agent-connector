@@ -250,6 +250,12 @@ Host-account verdict 另含 `checked_uid` 與 `channel`：status、method=sudo_e
 | `fallback_default` | Unknown 的 reason 是支援的環境加固缺口；受限 Claude 用 plain default，不啟用 acceptEdits。未宣告帳號也用此 value，跳過帳號 check；一般 operator／Task policy 不變。 |
 | `refused` | Mismatch 或其他 unknown；HOST_ACCOUNT_UNVERIFIED 拒絕 Claude 與 Codex 的新 start。 |
 
+`session.start`、儲存庫與檢查點接續及平行子工作也接受 `agy`（Antigravity）與 `grok`（Grok）。
+主機未提供所選代理或 preset 時回 `AGENT_NOT_OFFERED`，找不到程式則回 `AGENT_NOT_INSTALLED`。
+兩者都會在送出啟動前結束操作，狀態為 `failed`。這些代理自行決定是否要求批准，
+受限啟動缺少已查核的主機帳號時回 `CONFINEMENT_UNSUPPORTED`。啟動後若主機未確認指定代理，
+回 `START_SESSION_MISMATCH` 並保留工作階段，不送出提示詞。
+
 Dashboard 依 start_effect 選啟動提示，不把所有非 verified status 當成 blocked、不在 JS 複製 reason 清單。Fallback／refusal 保留 reason code；Codex 保留原 sandbox 提示，refused 時先顯示拒絕。
 
 觀測 Part A 使用同 journal 的讀服務：MCP 只新增 inventory_session、inventory_worktree、resource_history、resource_relations 四個 tools；discovery 是 inventory_hosts 的參數。CLI 為 batc inventory/history/relations。History、relations、scope 的 GET 不呼叫 host、不寫入 journal；inventory 只保存 latest rows，沒有每 poll revisions。Dashboard 的跨專案歷史、scope 卡及 reopen/SSE 去重是 [observation.md](observation.md) 的 Part B。

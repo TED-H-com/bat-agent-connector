@@ -6,8 +6,8 @@ capability detection, connection negotiation, three reads that a negotiated
 connection may send (`bac:workspace-read`, `bac:session-locate` and `bac:agents`) and one
 write, `bac:workspace-add-terminal`, which registers the GUI tab of a session
 the Connector started. Python Connector / Task Service remains the authority
-for policy, operations and scheduling. Tab registration is the only product
-path that uses the contract; nothing calls the locate read yet. No API, MCP,
+for policy, operations and scheduling. Session starts use the contract for program discovery and tab
+registration. Nothing calls the locate read yet. No API, MCP,
 RPC or CLI action, Dashboard field or schema is added; the `tab` member of a
 start result has more members when the registration went through the host
 (see below).
@@ -263,6 +263,24 @@ The feature check and the frame use the same connection: the client reads the
 negotiated state and hands the frame to the socket without waiting in between.
 When another caller is reconnecting and its hello has not finished, the read
 waits for that hello instead of closing the connection.
+
+## Program session starts
+
+Antigravity (`agy`) and Grok (`grok`) run as separate programs on the selected host.
+A start checks `bac:agents` before creating a worktree. Plain starts use `agy-agent` or
+`grok-agent`. BAT-created worktrees use `agy-agent-worktree` or `grok-agent-worktree`.
+Continuations prepare their own worktree and use the plain preset. A host without this feature
+can run Claude for an unfamiliar preset.
+
+An absent offer, missing preset or unavailable feature returns `AGENT_NOT_OFFERED`.
+`available: false` returns `AGENT_NOT_INSTALLED`. These are final failures before dispatch.
+A failed discovery read preserves its error and blocks dispatch. Neither Claude nor Codex
+requires this read. A confined program start additionally requires a verified host account
+because the program controls when to ask for approval.
+
+After `claude:start-session` the existing working-folder check also verifies `agent.id` in
+`claude:get-session-meta`. If the host omits it or reports another agent, the Connector records
+`START_SESSION_MISMATCH`, keeps the session and sends no prompt.
 
 ## Tab registration through the host
 
