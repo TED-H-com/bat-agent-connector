@@ -11,7 +11,7 @@ metadata:
   generator_version: "1"
   adapter: "hermes"
   canonical_source: "skills/bat-agent-connector/SKILL.md"
-  canonical_sha256: "4f833565e9488ec59dd69066b2c29177888220d30b0810be568af40c1e4fc6b1"
+  canonical_sha256: "90cc13c8d8e5fee8bf90bfe2e7ccba611ae025fb473c37be8deec2ecd6f8e690"
   hermes:
     tags: [bat, better-agent-terminal, claude-code, codex, antigravity, grok, mcp, supervision, worktree, orchestration]
     category: autonomous-ai-agents
@@ -1466,7 +1466,8 @@ and `AGENT_NOT_INSTALLED` mean no start was sent. A failed discovery read also b
 `START_SESSION_MISMATCH` keeps the session without sending the prompt. Inspect the original
 operation before taking any further action. For batches and maintenance repairs with these
 programs, the host must advertise `agentTurnIds`. Otherwise the child fails before preparation
-with `AGENT_TURN_IDS_NOT_OFFERED`. Start the package as a single session or choose Claude or Codex.
+with `AGENT_TURN_IDS_NOT_OFFERED`. Claude children need `claudeTurnIds` in the same way and otherwise
+fail with `CLAUDE_TURN_IDS_NOT_OFFERED`. Start the package as a single session or choose Codex.
 The new session uses an independent worktree; `use_worktree=false` is refused. Do not supply a
 session ID, task ID or local cwd, or move work to another host implicitly.
 

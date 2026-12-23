@@ -280,7 +280,8 @@ Phase 2 新增的副作用只有 Connector 記錄／projection、既有 managed 
 | `CONFINEMENT_RAISE_REFUSED` | 不送任何 permission frame；含 force／bulk／deferred／failover。回傳原 level、禁止放寬原因與 evidence_ref。 |
 | `AGENT_NOT_OFFERED` | 主機不支援 BAC、未啟用 agents 或未列出所選代理與 preset。確定未送出啟動，操作失敗。 |
 | `AGENT_NOT_INSTALLED` | 主機列出代理但找不到該程式。確定未送出啟動，操作失敗。 |
-| `AGENT_TURN_IDS_NOT_OFFERED` | 主機未提供此代理的回合識別碼。批次執行與維護修復的子操作在建立資源前失敗。可將工作包當作單一工作階段啟動，或改選 Claude 或 Codex。 |
+| `AGENT_TURN_IDS_NOT_OFFERED` | 主機未提供此代理的回合識別碼。批次執行與維護修復的子操作在建立資源前失敗。可將工作包當作單一工作階段啟動，或改選 Codex。 |
+| `CLAUDE_TURN_IDS_NOT_OFFERED` | 主機未提供 Claude 工作階段的回合識別碼（`claudeTurnIds`）。批次執行與維護修復的 Claude 子操作在建立資源前失敗。可將工作包當作單一工作階段啟動，或改選 Codex。 |
 | `CONFINEMENT_UNSUPPORTED` | 受限 Antigravity 或 Grok 缺少已查核的主機帳號。所需限制在 host／agent 不可達；planner 或需保留前任限制的 successor 不啟動。一般工作可用已定義的較低候選 options，但明示 gap，不能用未知欄位碰運氣。 |
 | `check_channel_untrusted`／`check_executable_untrusted`／`login_environment_writable`／`login_shell_unsupported` | Host evidence reason（非 operation error code）：unknown，列不可信 paths／shell。check_executable_untrusted 也含 closure 的未知 layout、entry／time budget 用盡、不可讀／不完整 scan；pre-interpreter gate 失敗只回固定 reason，不啟動 interpreter。confined Claude 以 plain default 啟動，creation level 為 prompt_gated。無 verified account 絕不送 acceptEdits。 |
 | `HOST_ACCOUNT_UNVERIFIED` | 宣告與 roots／process 查核不一致或無法完成，或 frame check 失去 admission 的 verified；新 start blocked。來源與既有工作不動；明確標記 sent=false，釋放 reservation，按 caller 的 retain_on_error 決定是否沿用原 rollback。Task start command 記 rejected、task 到 needs_ted 並記 code，不 retry／read-back。Checkpoint／repair 到 NeedsAttention，同 operation 在設定修正後重跑未送步驟。 |

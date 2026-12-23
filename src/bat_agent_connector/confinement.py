@@ -419,7 +419,7 @@ async def guard_start_agent(fleet, host: str, agent: str | None, preset: str | N
     if require_turn_ids and catalog.get("turn_ids") is not True:
         raise ConfinementRefused("AGENT_TURN_IDS_NOT_OFFERED",
             f"This host does not provide turn IDs for {agent} sessions. Batches and maintenance repairs need them. "
-            "Start the package as a single session or choose Claude or Codex.", sent=False)
+            "Start the package as a single session or choose Codex.", sent=False)
     if continuation:
         # A continuation prepares its own clone/worktree before entering the ordinary start path.
         await start_decision(fleet, host, agent, confined=True)

@@ -25,7 +25,8 @@ ask for approval. BAT's `permissionMode` controls its answer to a request and ca
 This also applies to PM work starts and adoption with a start. Subsequent work messages use the exact
 echo ID to identify the turn. Batch execution and maintenance repairs can use these programs
 when the host advertises `agentTurnIds`. Otherwise the child fails before preparation with
-`AGENT_TURN_IDS_NOT_OFFERED`. Start the package as a single session or choose Claude or Codex.
+`AGENT_TURN_IDS_NOT_OFFERED`. Claude children need `claudeTurnIds` in the same way and otherwise fail
+with `CLAUDE_TURN_IDS_NOT_OFFERED`. Start the package as a single session or choose Codex.
 
 ## What BAT 3.2.12 does (upstream source)
 

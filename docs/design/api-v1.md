@@ -270,7 +270,8 @@ Host-account verdict 另含 `checked_uid` 與 `channel`：status、method=sudo_e
 `session.start`、儲存庫與檢查點接續及平行子工作也接受 `agy`（Antigravity）與 `grok`（Grok）。
 主機未提供所選代理或 preset 時回 `AGENT_NOT_OFFERED`，找不到程式則回 `AGENT_NOT_INSTALLED`。
 批次執行與維護修復還需要主機宣告 `agentTurnIds`，否則子操作在 `source.resolve`
-回 `AGENT_TURN_IDS_NOT_OFFERED`。可將工作包當作單一工作階段啟動，或改選 Claude 或 Codex。
+回 `AGENT_TURN_IDS_NOT_OFFERED`；Claude 子操作同樣需要 `claudeTurnIds`，否則回
+`CLAUDE_TURN_IDS_NOT_OFFERED`。可將工作包當作單一工作階段啟動，或改選 Codex。
 以上三種情況都會在送出啟動前結束操作，狀態為 `failed`。這些代理自行決定是否要求批准，
 受限啟動缺少已查核的主機帳號時回 `CONFINEMENT_UNSUPPORTED`。啟動後若主機未確認指定代理，
 回 `START_SESSION_MISMATCH` 並保留工作階段，不送出提示詞。
