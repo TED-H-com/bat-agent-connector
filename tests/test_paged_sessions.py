@@ -11,6 +11,7 @@ from bat_agent_connector import (
     relay,
     service,
     session_reading,
+    summarize,
     task_core,
     triage,
 )
@@ -215,7 +216,7 @@ async def test_reply_detail_restores_structured_verdict_and_tool(mock, fleet_fac
     live[0] = {"id": "tool", "toolName": "Read", "input": {}, "result": "a" * 9500}
     live[1] = large("試💡" * 2400 + VERDICT)
     result = await read(fleet_factory(), include_tools=True, max_chars=40000, max_message_chars=20000)
-    assert task_core.review_verdict(result, "abc", "def")["verdict"] == "pass"
+    assert result["messages"][-1]["text"] == live[1]["content"]
     assert result["messages"][0]["text"].endswith(live[0]["result"])
     details = [f["params"] for f in mock.invokes if f["channel"] == PAGE]
     assert details[0]["before"] == 2 and details[0]["detail"] == 0
@@ -242,7 +243,7 @@ async def test_failed_detail_is_visibly_clipped_and_not_indexed(mock, fleet_fact
         text = "{" if fault == "invalid" else json.dumps({"id": "other", "content": VERDICT})
         mock.handlers[PAGE] = lambda p: {"text": text, "done": True, "next": 0 if fault == "offset" else len(text)}
     result = await read(fleet_factory(), max_message_chars=10000, index_reading=True, turn_slice=True)
-    assert task_core.review_verdict(result, "abc", "def")["reason"] == "final_message_truncated"
+    assert summarize.CLIPPED.search(result["messages"][-1]["text"])
     assert task_core.classify_read(dict(result, turn_done=True)) == "continue"
     assert not result["_turn_slice"]["complete"]
     assert not result["_reading_index"]["complete"] and not result["_reading_index"]["messages"]

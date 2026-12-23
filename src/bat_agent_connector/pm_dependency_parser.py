@@ -262,10 +262,6 @@ class MemberMatcher:
         return False
 
 
-def member_path(relative, patterns):
-    return MemberMatcher().matches(relative, patterns)
-
-
 def _go(content, sums=False):
     if sums:
         rows = []

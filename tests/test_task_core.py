@@ -6,7 +6,6 @@ from bat_agent_connector.task_core import (
     classify_read,
     final_agent_text,
     initial_prompt,
-    review_verdict,
     reviewer_prompt,
 )
 from bat_agent_connector.task_journal import Journal
@@ -590,118 +589,6 @@ def test_final_agent_text():
     assert final_agent_text({}) is None
 
 
-def test_review_verdict():
-    assert review_verdict({}, "c1", "t1")["reason"] == "verdict_missing"
-    assert (
-        review_verdict({"messages": [{"role": "assistant", "text": ""}]}, "c1", "t1")["reason"]
-        == "verdict_missing"
-    )
-    assert (
-        review_verdict({"messages": [{"role": "assistant", "text": "no json here"}]}, "c1", "t1")["reason"]
-        == "verdict_missing"
-    )
-    assert (
-        review_verdict(
-            {"messages": [{"role": "assistant", "text": '{"verdict": "pass", "findings": "not a list"}'}]},
-            "c1",
-            "t1",
-        )["reason"]
-        == "verdict_invalid"
-    )
-    assert (
-        review_verdict(
-            {"messages": [{"role": "assistant", "text": '{"verdict": "other", "findings": []}'}]}, "c1", "t1"
-        )["reason"]
-        == "verdict_invalid"
-    )
-    assert (
-        review_verdict(
-            {
-                "messages": [
-                    {
-                        "role": "assistant",
-                        "text": '{"verdict": "pass", "findings": []} {"verdict": "reject", "findings": []}',
-                    }
-                ]
-            },
-            "c1",
-            "t1",
-        )["reason"]
-        == "verdict_conflicting"
-    )
-    assert (
-        review_verdict(
-            {
-                "messages": [
-                    {"role": "assistant", "text": '{"verdict": "pass", "findings": []} REVIEW: REJECT'}
-                ]
-            },
-            "c1",
-            "t1",
-        )["reason"]
-        == "verdict_conflicting"
-    )
-    assert (
-        review_verdict(
-            {
-                "messages": [
-                    {
-                        "role": "assistant",
-                        "text": '{"verdict": "pass", "findings": [], "candidate_commit": "c2", "tree_hash": "t1"}',
-                    }
-                ]
-            },
-            "c1",
-            "t1",
-        )["reason"]
-        == "verdict_candidate_mismatch"
-    )
-    assert (
-        review_verdict(
-            {
-                "messages": [
-                    {
-                        "role": "assistant",
-                        "text": '{"verdict": "reject", "findings": [], "candidate_commit": "c1", "tree_hash": "t1"}',
-                    }
-                ]
-            },
-            "c1",
-            "t1",
-        )["reason"]
-        == "reviewer_reject"
-    )
-    assert (
-        review_verdict(
-            {
-                "messages": [
-                    {
-                        "role": "assistant",
-                        "text": '{"verdict": "pass", "findings": [{"severity": "HIGH"}], "candidate_commit": "c1", "tree_hash": "t1"}',
-                    }
-                ]
-            },
-            "c1",
-            "t1",
-        )["reason"]
-        == "pass_with_high_findings"
-    )
-
-    res = review_verdict(
-        {
-            "messages": [
-                {
-                    "role": "assistant",
-                    "text": '{"verdict": "pass", "findings": [], "candidate_commit": "c1", "tree_hash": "t1"}',
-                }
-            ]
-        },
-        "c1",
-        "t1",
-    )
-    assert res["verdict"] == "pass"
-
-
 def test_classify_read():
     assert classify_read({"pending": {"kind": "permission"}}) == "waiting_permission"
     assert classify_read({"pending": {"kind": "other"}}) == "needs_ted"
@@ -727,19 +614,6 @@ def test_classify_read():
     assert (
         classify_read({"turn_done": True, "messages": [{"role": "assistant", "text": "continue"}]})
         == "continue"
-    )
-
-
-def test_review_verdict_clipped_and_value_error():
-    assert (
-        review_verdict({"messages": [{"role": "assistant", "text": "foo \u2026[+12 chars]"}]}, "c1", "t1")[
-            "reason"
-        ]
-        == "final_message_truncated"
-    )
-    assert (
-        review_verdict({"messages": [{"role": "assistant", "text": "{"}]}, "c1", "t1")["reason"]
-        == "verdict_missing"
     )
 
 

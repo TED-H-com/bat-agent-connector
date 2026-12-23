@@ -74,62 +74,12 @@ def reviewer_prompt(task: dict, candidate: str, tree: str) -> str:
     )
 
 
-_HIGH_LINE = re.compile(r"(?im)^\s*(?:[-*]\s*)?(?:high|critical)(?:[- ]severity)?\s*:(?!\s*(?:none|n/?a|0)\b)")
-_HIGH_SEVERITIES = {"high", "critical", "blocker"}
-
-
 def final_agent_text(read: dict) -> str | None:
     """The newest agent message of this turn; only it may drive control flow."""
     for message in reversed(read.get("messages") or []):
         if message.get("role") not in {"user", "tool", "system"}:
             return str(message.get("text") or "")
     return None
-
-
-def review_verdict(read: dict, commit: str, tree: str) -> dict:
-    """Parse the reviewer's structured final verdict; anything unproven is a rejection."""
-    text = final_agent_text(read)
-
-    def reject(reason: str, findings: list | None = None) -> dict:
-        return {"verdict": "reject", "reason": reason, "findings": findings or [], "text": text or ""}
-
-    if not text or not text.strip():
-        return reject("verdict_missing")
-    if _CLIPPED.search(text):
-        return reject("final_message_truncated")
-    decoder = json.JSONDecoder()
-    found: list[dict] = []
-    i = text.find("{")
-    while i != -1:
-        try:
-            obj, end = decoder.raw_decode(text, i)
-        except ValueError:
-            i = text.find("{", i + 1)
-            continue
-        if isinstance(obj, dict) and "verdict" in obj:
-            found.append(obj)
-        i = text.find("{", end)
-    if not found:
-        return reject("verdict_missing")
-    verdict = found[-1]
-    findings = verdict.get("findings")
-    if (verdict.get("verdict") not in {"pass", "reject"} or not isinstance(findings, list)
-            or not all(isinstance(f, (dict, str)) for f in findings)):
-        return reject("verdict_invalid")
-    markers = {v.get("verdict") for v in found}
-    markers |= {"pass"} if "REVIEW: PASS" in text else set()
-    markers |= {"reject"} if "REVIEW: REJECT" in text else set()
-    if len(markers) > 1:
-        return reject("verdict_conflicting", findings)
-    if verdict.get("candidate_commit") != commit or verdict.get("tree_hash") != tree:
-        return reject("verdict_candidate_mismatch", findings)
-    if verdict["verdict"] == "reject":
-        return reject("reviewer_reject", findings)
-    high = any(isinstance(f, dict) and str(f.get("severity", "")).strip().lower() in _HIGH_SEVERITIES
-               for f in findings)
-    if high or _HIGH_LINE.search(text):
-        return reject("pass_with_high_findings", findings)
-    return {"verdict": "pass", "reason": "reviewer_pass", "findings": findings, "text": text}
 
 
 _QUOTA = re.compile(r"quota (?:exhausted|exceeded)|usage limit reached|out of credits", re.I)

@@ -197,26 +197,6 @@ def canonical_digest_bytes(
     return _json(payload).encode("utf-8")
 
 
-def compute_digest(
-    *,
-    source_key: str,
-    source_generation: str,
-    turn_marker: str | None,
-    last_message_id: str | None,
-    turn_items: list[dict],
-    decoder_version: str = DECODER_VERSION,
-) -> str:
-    raw = canonical_digest_bytes(
-        source_key=source_key,
-        source_generation=source_generation,
-        turn_marker=turn_marker,
-        last_message_id=last_message_id,
-        turn_items=turn_items,
-        decoder_version=decoder_version,
-    )
-    return "sha256:" + hashlib.sha256(raw).hexdigest()
-
-
 def _latest_assistant_summary(
     slice_items: list[dict],
     *,

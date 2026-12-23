@@ -1507,40 +1507,7 @@ async def test_bat_adapter_recovers_codex_successor_without_handoff_turn_proof(t
         journal.close()
 
 
-QUOTED_PASS_THEN_REJECT = ("The template says REVIEW: PASS when everything is fine.\n"
-                           + review_json("reject", findings=[{"severity": "high", "summary": "bug"}]))
-
-
-@pytest.mark.parametrize("messages, reason", [
-    ([{"role": "assistant", "text": QUOTED_PASS_THEN_REJECT}], "verdict_conflicting"),
-    ([{"role": "assistant", "text": "REVIEW: PASS"}], "verdict_missing"),
-    ([{"role": "assistant", "text": REVIEW_PASS}, {"role": "assistant", "text": "done, see above"}],
-     "verdict_missing"),
-    ([{"role": "assistant", "text": review_json() + "\n" + review_json("reject")}], "verdict_conflicting"),
-    ([{"role": "assistant", "text": review_json(commit="f" * 40)}], "verdict_candidate_mismatch"),
-    ([{"role": "assistant", "text": review_json(tree="f" * 40)}], "verdict_candidate_mismatch"),
-    ([{"role": "assistant", "text": review_json(findings=[{"severity": "High", "summary": "x"}])}],
-     "pass_with_high_findings"),
-    ([{"role": "assistant", "text": REVIEW_PASS + "\n- High: data loss on retry"}], "pass_with_high_findings"),
-    ([{"role": "assistant", "text": '{"verdict": "maybe", "candidate_commit": "' + "a" * 40
-       + '", "tree_hash": "' + "b" * 40 + '", "findings": []}'}], "verdict_invalid"),
-    ([{"role": "assistant", "text": REVIEW_PASS + " \u2026[+5000 chars]"}], "final_message_truncated"),
-])
-def test_review_verdict_is_structured_final_message_only(messages, reason):
-    from bat_agent_connector.task_core import review_verdict
-
-    verdict = review_verdict({"messages": [{"role": "user", "text": REVIEW_PASS}, *messages]},
-                             "a" * 40, "b" * 40)
-    assert verdict["verdict"] == "reject" and verdict["reason"] == reason
-
-
-def test_review_verdict_pass_and_low_findings():
-    from bat_agent_connector.task_core import review_verdict
-
-    text = review_json(findings=[{"severity": "low", "summary": "nit"}]) + "\nHigh: none"
-    verdict = review_verdict({"messages": [{"role": "assistant", "text": "thinking"},
-                                           {"role": "assistant", "text": text}]}, "a" * 40, "b" * 40)
-    assert verdict["verdict"] == "pass"
+def test_reviewer_prompt_asks_for_independent_review():
     assert "Independently review" in __import__(
         "bat_agent_connector.task_core", fromlist=["x"]).reviewer_prompt(
         {"original_words": WORDS}, "a" * 40, "b" * 40)

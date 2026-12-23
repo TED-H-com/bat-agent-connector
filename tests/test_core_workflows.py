@@ -1,12 +1,9 @@
-import json
-
 import pytest
 
 from bat_agent_connector.task_core import (
     TaskCoordinator,
     classify_read,
     initial_prompt,
-    review_verdict,
 )
 from bat_agent_connector.task_journal import Journal
 
@@ -50,66 +47,6 @@ def test_classify_read():
         "messages": [{"role": "assistant", "text": "BAT-STATUS: CONTINUE\n"}],
     }
     assert classify_read(read) == "continue"
-
-
-def test_review_verdict():
-    # Test verdict_missing
-    read = {"messages": [{"role": "assistant", "text": "no verdict here"}]}
-    res = review_verdict(read, "c1", "t1")
-    assert res["verdict"] == "reject"
-    assert res["reason"] == "verdict_missing"
-
-    # Test final_message_truncated
-    read = {
-        "messages": [
-            {"role": "assistant", "text": '{"verdict": "pass"} \u2026[+123 chars]'}
-        ]
-    }
-    res = review_verdict(read, "c1", "t1")
-    assert res["verdict"] == "reject"
-    assert res["reason"] == "final_message_truncated"
-
-    # Test valid pass
-    verdict_json = json.dumps(
-        {
-            "verdict": "pass",
-            "candidate_commit": "c1",
-            "tree_hash": "t1",
-            "findings": [],
-        }
-    )
-    read = {"messages": [{"role": "assistant", "text": verdict_json}]}
-    res = review_verdict(read, "c1", "t1")
-    assert res["verdict"] == "pass"
-
-    # Test pass with high severity findings
-    verdict_json = json.dumps(
-        {
-            "verdict": "pass",
-            "candidate_commit": "c1",
-            "tree_hash": "t1",
-            "findings": [{"severity": "high"}],
-        }
-    )
-    read = {"messages": [{"role": "assistant", "text": verdict_json}]}
-    res = review_verdict(read, "c1", "t1")
-    assert res["verdict"] == "reject"
-    assert res["reason"] == "pass_with_high_findings"
-
-    # Test conflicting verdicts
-    verdict_json1 = json.dumps({"verdict": "pass", "findings": []})
-    verdict_json2 = json.dumps({"verdict": "reject", "findings": []})
-    read = {
-        "messages": [
-            {
-                "role": "assistant",
-                "text": f"{verdict_json1}\n{verdict_json2}\nREVIEW: PASS\nREVIEW: REJECT",
-            }
-        ]
-    }
-    res = review_verdict(read, "c1", "t1")
-    assert res["verdict"] == "reject"
-    assert res["reason"] == "verdict_conflicting"
 
 
 class FakeAdapter:

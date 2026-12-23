@@ -29,7 +29,6 @@ from bat_agent_connector.pm_attempt_results import (
     canonical_digest_bytes,
     collect_changes_summary,
     collect_head_observation,
-    compute_digest,
     receipts,
     record_receipt,
 )
@@ -507,14 +506,6 @@ def test_deterministic_canonical_digest_bytes_vector():
         b'],"turn_marker":"batc-op_11111111111111111111111111111111"}'
     )
     assert b1 == expected_bytes
-    d1 = compute_digest(
-        source_key="bat:h1:sess-0001",
-        source_generation="0123456789abcdef0123456789abcdef:1790000000.0",
-        turn_marker="batc-op_11111111111111111111111111111111",
-        last_message_id="m-asst-1",
-        turn_items=raw_items,
-    )
-    assert d1 == "sha256:b941973cd7876867ca83e4846d150102bd2a1ce9f32979cb466f576466fa0d0c"
 
 
 async def test_same_position_different_digest_stores_both_and_respects_decoder_version(start_ready, mock):

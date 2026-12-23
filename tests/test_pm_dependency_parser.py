@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from bat_agent_connector.pm_dependency_parser import Inventory, dependency_key, member_path, workflow
+from bat_agent_connector.pm_dependency_parser import Inventory, MemberMatcher, dependency_key, workflow
 from bat_agent_connector.pm_dependency_paths import allowed_path
 from bat_agent_connector.pm_release_baselines import _size
 
@@ -422,9 +422,9 @@ def test_regression_other_evidence_strings_are_uncapped():
 def test_regression_member_glob_backtracking_is_unbounded():
     pattern = "/".join(["**"] * 15 + ["nomatch"])
     start = time.perf_counter()
-    member_path("a/b/c/d/e/f/g/h/i", [pattern])
+    MemberMatcher().matches("a/b/c/d/e/f/g/h/i", [pattern])
     elapsed = time.perf_counter() - start
-    print("one member_path call", elapsed)
+    print("one membership check", elapsed)
     assert elapsed < 0.05, elapsed
 
 
