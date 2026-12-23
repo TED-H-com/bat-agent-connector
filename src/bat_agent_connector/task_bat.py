@@ -704,8 +704,9 @@ class BatTaskAdapter:
                                             max_chars=40_000, max_message_chars=20_000)
         if session_id == task.get("reviewer_session_id") and task.get("review_commit"):
             all_turns = await service.session_read(self.fleet, task["host"], session_id,
-                                                   last_n=30, max_message_chars=5000)
-            users = [m for m in all_turns.get("messages") or [] if m.get("role") == "user"]
+                                                   last_n=30, max_message_chars=5000, review_users=True)
+            source = all_turns.get("_review_users", all_turns.get("messages")) or []
+            users = [m for m in source if m.get("role") == "user"]
             tag = "REVIEW-CANDIDATE: " + task["review_commit"] + " " + task["review_tree"]
             result["first_turn_proven"] = len(users) == 1 and tag in (users[0].get("text") or "")
         return result

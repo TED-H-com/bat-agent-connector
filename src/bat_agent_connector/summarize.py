@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from datetime import datetime, timezone
 from typing import Any
 
 from .iso_time import parse_datetime
+
+CLIPPED = re.compile(r" \u2026\[\+\d+ chars\]\s*$")
 
 
 def ts_to_ms(v: Any) -> int | None:

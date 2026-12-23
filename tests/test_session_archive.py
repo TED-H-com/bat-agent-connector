@@ -321,3 +321,68 @@ def test_normalization_only_retains_public_text_and_skips_malformed_timestamps()
     ])
     assert [m['text'] for m in rows] == ['public response', 'safe']
     assert omitted == 1
+
+
+@pytest.mark.parametrize("missing", [True, False])
+async def test_capture_pages_live_rows_and_discloses_a_gap(ready, mock, missing):
+    mock.paged_sessions.add(SID)
+    mock.archives[SID] = []
+    mock.states[SID]["messages"] = [msg(i) for i in range(250)]
+    if missing:
+        mock.unavailable_rows.add((SID, 129))
+    await ready.session_archive.capture("h1", SID)
+    page = read(ready, offset=119, last_n=2)
+    assert page["coverage"]["source_end_observed"] is not missing
+    if missing:
+        assert page["coverage"]["reason"] == "archive_unconfirmed"
+        assert page["coverage"]["omitted_messages"] == 130
+    else:
+        assert [m["id"] for m in page["messages"]] == ["msg-129", "msg-130"]
+
+
+async def test_capture_discloses_live_cap_and_unavailable_detail(ready, mock):
+    mock.paged_sessions.add(SID)
+    mock.archives[SID] = []
+    mock.states[SID]["messages"] = [msg(i) for i in range(1040)] + [msg("preview", "a" * 600000)]
+    # A large detail can exceed the limit while the surrounding rows remain readable.
+    mock.states[SID]["messages"][-1]["attachment"] = "a" * 600000
+    await ready.session_archive.capture("h1", SID)
+    page = read(ready)
+    assert not page["coverage"]["source_end_observed"]
+    assert page["coverage"]["omitted_messages"] == 42
+    assert page["messages"][-1]["id"] == "msg-1039"
+
+
+async def test_legacy_absent_state_preserves_confirmed_archive(ready, mock):
+    def missing(params):
+        raise ValueError("Session is no longer loaded")
+
+    mock.handlers["claude:get-session-state"] = missing
+    mock.archives[SID] = [msg(1)]
+    await ready.session_archive.capture("h1", SID)
+    page = read(ready)
+    assert page["coverage"]["source_end_observed"]
+    assert page["messages"][0]["id"] == "msg-1"
+
+
+@pytest.mark.parametrize("missing", [False, True])
+async def test_capture_user_preview_with_type(ready, mock, missing):
+    mock.paged_sessions.add(SID)
+    mock.archives[SID] = []
+    user = dict(msg(1), type="user", attachment="x" * 530000)
+    del user["role"]
+    mock.states[SID]["messages"] = [user, msg(2)]
+
+    def state(params):
+        result = mock.history(params, state=True)
+        result["messages"][0]["type"] = "user"
+        return result
+
+    mock.handlers["claude:get-session-state"] = state
+    if missing:
+        mock.unavailable_rows.add((SID, 0))
+    await ready.session_archive.capture("h1", SID)
+    page = read(ready)
+    assert page["coverage"]["source_end_observed"] is not missing
+    assert page["coverage"]["omitted_messages"] == int(missing)
+    assert [m["id"] for m in page["messages"]] == (["msg-2"] if missing else ["msg-1", "msg-2"])

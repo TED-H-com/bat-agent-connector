@@ -11,7 +11,7 @@ import re
 import time
 from collections import Counter
 
-from . import dashboard_sync
+from . import dashboard_sync, live_history
 from .operations import ActionDef, OpContext, OperationError
 from .summarize import is_tool, summarize_message
 
@@ -42,11 +42,14 @@ def schema(journal):
             PRIMARY KEY(principal_id,host,session_id))""")
 
 
-def index_messages(messages, *, complete, include_tools=False, archive_reason=None):
+def index_messages(messages, *, complete, include_tools=False, archive_reason=None,
+                   source_positions=None):
     """Called with source messages, before the response's text/size truncation."""
+    if any(live_history.preview(m) and not is_tool(m) for m in messages):
+        complete = False
     archive_complete = bool(complete)
     visible = [summary for message in messages
-               if (summary := summarize_message(message, include_tools=False, max_chars=2**31)) is not None]
+               if not live_history.preview(message) and (summary := summarize_message(message, include_tools=False, max_chars=2**31)) is not None]
     counts = Counter(summary.get("id") for summary in visible if isinstance(summary.get("id"), str))
     # Tool details do not enter human read counts. They do occupy positions in
     # an include_tools page, so anchors need offsets for the requested view.
@@ -60,7 +63,7 @@ def index_messages(messages, *, complete, include_tools=False, archive_reason=No
         if summarize_message(message, include_tools=False, max_chars=50) is not None:
             mid = message.get("id")
             if isinstance(mid, str):
-                offsets[mid] = offset
+                offsets[mid] = source_positions[id(message)] if source_positions else offset
             offset += 1
     index = []
     unindexed_count = 0
@@ -141,7 +144,8 @@ def observe(journal, principal, response, *, generation=None):
                     (host, sid, int(snapshot["complete"]), time.time(), generation))
         indexed = {message["id"]: message for message in snapshot["messages"]}
         for message in response["messages"]:
-            source = indexed.get(message.get("id"))
+            mid = message.get("id")
+            source = indexed.get(mid) if isinstance(mid, str) else None
             if source and message.get("role") != "tool":
                 marked = journal.db.execute("""SELECT 1 FROM session_message_reads
                     WHERE principal_id=? AND host=? AND session_id=? AND message_id=? AND revision=?""",

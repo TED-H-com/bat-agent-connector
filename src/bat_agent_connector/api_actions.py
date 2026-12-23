@@ -174,7 +174,7 @@ async def _send(ctx: OpContext) -> dict:
         kind = service.agent_kind((registry.get(host, sid) or {}).get("agent_preset"))
         if kind == "codex":
             return None
-        state = await service._live_state(c, sid, kind, await service._meta(c, sid))
+        state = await service._live_state(c, sid, kind, await service._meta(c, sid), mid)
         if any(isinstance(m, dict) and m.get("id") == mid and m.get("role") == "user"
                and ("message_id" not in params or m.get("content") == text)
                for m in (state or {}).get("messages") or []):

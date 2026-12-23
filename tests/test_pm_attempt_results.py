@@ -975,3 +975,46 @@ async def test_inventory_after_refresh_hook_lifecycle_error_budget_and_unreachab
         mock.handlers.pop("workspace:load", None)
     assert res3.get("reachable") is False
     assert called_on_unreachable is False
+
+
+async def test_receipt_digest_uses_entire_paged_turn(start_ready, mock):
+    att = await _start_managed_attempt(start_ready, mock, key="long-turn")
+    sid = att["session_id"]
+    mock.paged_sessions.add(sid)
+    items = [{"id": str(i), "role": "assistant", "content": f"reply {i}"} for i in range(245)]
+    _set_turn_messages(mock, sid, att["turn_marker"], extra_items=items)
+    collector = start_ready["d"].result_collector
+    assert len(await collector.collect_host("h1")) == 1
+    digested = json.loads(collector.last_digest_bytes)["turn_items"]
+    assert [m["id"] for m in digested] == [str(i) for i in range(245)] + ["m-asst-1"]
+
+
+async def test_unreadable_preview_never_becomes_a_fixed_digest(start_ready, mock):
+    att = await _start_managed_attempt(start_ready, mock, key="preview-turn")
+    sid = att["session_id"]
+    mock.paged_sessions.add(sid)
+    _set_turn_messages(mock, sid, att["turn_marker"], assistant_text="a" * 600000)
+    mock.unavailable_rows.add((sid, 1))
+    collector = start_ready["d"].result_collector
+    assert await collector.collect_host("h1") == []
+    assert collector.last_digest_bytes is None
+
+
+@pytest.mark.parametrize("distance", [30, 500, 3500])
+async def test_long_session_receipt_only_needs_current_turn(start_ready, mock, distance):
+    att = await _start_managed_attempt(start_ready, mock, key="recent-turn")
+    sid = att["session_id"]
+    mock.paged_sessions.add(sid)
+    items = [{"id": f"item{i}", "role": "assistant", "content": "progress"} for i in range(distance - 1)]
+    _set_turn_messages(mock, sid, att["turn_marker"], extra_items=items)
+    earlier = [{"id": f"old{i}", "role": "assistant", "content": "older"} for i in range(4999 - distance)]
+    mock.states[sid]["messages"][:0] = earlier
+    collector = start_ready["d"].result_collector
+    receipts = await collector.collect_host("h1")
+    calls = mock.channels().count("claude:remote-history")
+    if distance > 3000:
+        assert not receipts and collector.last_digest_bytes is None and calls <= 25
+    else:
+        assert len(receipts) == 1
+        assert len(json.loads(collector.last_digest_bytes)["turn_items"]) == distance
+        assert calls == (0 if distance == 30 else 4)
