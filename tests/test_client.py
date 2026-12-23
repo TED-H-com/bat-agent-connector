@@ -287,7 +287,9 @@ async def test_reconnect_after_drop(mock):
     async with client_for(mock) as c:
         await c.invoke("app:get-version", {})
         await mock.drop_all()
-        await asyncio.sleep(0.2)
+        # The client must have seen the drop, so that this call has to reconnect.
+        done, _ = await asyncio.wait({c._reader}, timeout=30)
+        assert done and not c.connected, "the client did not notice the dropped connection within 30 s"
         assert await c.invoke("app:get-version", {}) == "9.9.9"
     assert len(mock.auth_frames) == 2
 

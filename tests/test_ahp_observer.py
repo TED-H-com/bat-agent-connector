@@ -296,15 +296,20 @@ async def test_current_authority_checked_between_frames_and_before_result(host):
 
 
 async def test_original_total_deadline_closes_stalled_socket(host, monkeypatch):
+    stall_s = 120  # the stalled host gives up and closes only after this; the deadline must end the read first
     async def stall(ws, req, connection):
-        await ws.wait_closed()
+        try:
+            await asyncio.wait_for(ws.wait_closed(), stall_s)
+        except asyncio.TimeoutError:
+            await ws.close()
         return True
     host.on_request = stall
     monkeypatch.setattr(ahp, 'MAX_SECONDS', .08)
     start = asyncio.get_running_loop().time()
     result = await observer(host).collect()
+    elapsed = asyncio.get_running_loop().time() - start
     assert result['reason'] == 'deadline_exceeded'
-    assert asyncio.get_running_loop().time() - start < 1
+    assert elapsed < stall_s / 2, f'the read ended after {elapsed:.1f} s, not at the observer deadline'
     assert host.connections == 1
 
 

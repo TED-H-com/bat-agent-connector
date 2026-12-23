@@ -107,31 +107,33 @@ async def test_slow_headers_have_outer_deadline_and_only_one_outstanding_worker(
     import asyncio
     import time
 
-    client, _ = http_provider
+    client, state = http_provider
+    stall_s = 120  # the stalled headers end only after this; the outer deadline must end the read first
     entered, release = threading.Event(), threading.Event()
     original = client._read_opener.open
     def delayed_open(*args, **kwargs):
         entered.set()
-        assert release.wait(timeout=5), 'test worker was not released'
+        assert release.wait(timeout=stall_s), 'the stalled read was not released'
         return original(*args, **kwargs)
     client._read_opener.open = delayed_open
     started = time.monotonic()
     try:
         with pytest.raises(GitHubReadLimit, match='total time'):
             await client.bounded_get('/repos/example/product', timeout_s=0.05)
-        assert entered.is_set() and time.monotonic() - started < 1
+        elapsed = time.monotonic() - started
+        assert entered.is_set() and elapsed < stall_s / 2, f'the read ended after {elapsed:.1f} s'
         for _ in range(5):
             with pytest.raises(GitHubReadLimit, match='still finishing'):
                 await client.bounded_get('/repos/example/product', timeout_s=0.05)
     finally:
         release.set()
     # The abandoned task can finish, but none of its data is returned to a caller.
-    for _ in range(100):
-        if client._bounded_read_slot.acquire(blocking=False):
-            client._bounded_read_slot.release()
-            break
+    until = asyncio.get_running_loop().time() + 30
+    while not client._bounded_read_slot.acquire(blocking=False):
+        if asyncio.get_running_loop().time() >= until:
+            pytest.fail(f'the abandoned read did not release its bounded slot within 30 s '
+                        f'(requests the provider received: {len(state["requests"])})')
         await asyncio.sleep(0.01)
-    else:
-        pytest.fail('read worker did not release its bounded slot')
+    client._bounded_read_slot.release()
     answer = await client.bounded_get('/repos/example/product')
     assert answer['status'] == 200

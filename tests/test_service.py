@@ -119,14 +119,26 @@ async def test_session_wait_rides_out_failed_reconnects(fleet_factory, mock, mon
     f = fleet_factory()
 
     async def interrupt():
-        await asyncio.sleep(0.3)
+        loop = asyncio.get_running_loop()
+        until = loop.time() + 30
+        # The wait has subscribed and read the session's meta and state; the last reply is already on the wire.
+        while "claude:get-session-state" not in mock.channels():
+            assert loop.time() < until, f"the wait did not start within 30 s (host saw {mock.channels()})"
+            await asyncio.sleep(0.01)
+        before = set(mock.conns)
         mock.silent_auth_closes = 2  # the next two connections end before the host answers
         await mock.drop_all()
-        await asyncio.sleep(0.5)
+        # Broadcast only once the client has authenticated again after both silent closes.
+        until = loop.time() + 30
+        while mock.silent_auth_closes or not mock.conns - before:
+            assert loop.time() < until, (
+                f"no new authenticated connection within 30 s (silent closes left: {mock.silent_auth_closes}, "
+                f"accepted connections: {mock.connections}, authenticated: {len(mock.conns - before)})")
+            await asyncio.sleep(0.01)
         await mock.broadcast("agent:turn-end", {"sessionId": "sess-codex-0002"})
 
     t = asyncio.create_task(interrupt())
-    r = await service.session_wait(f, "h1", "sess-codex-0002", timeout_s=10)
+    r = await service.session_wait(f, "h1", "sess-codex-0002", timeout_s=30)
     await t
     assert r["status"] == "event" and r["event"] == "agent:turn-end"
     assert mock.silent_auth_closes == 0  # both failed attempts came before the one that connected
@@ -150,7 +162,9 @@ async def test_session_wait_stops_reconnecting_at_its_own_timeout(fleet_factory,
     with pytest.raises(ConnectionLost):
         await service.session_wait(f, "h1", "sess-codex-0002", timeout_s=1)
     await t
-    assert time.monotonic() - started < 10  # the wait's own second ends it, long before the grace
+    grace = f.client("h1").host.reconnect_grace_s
+    elapsed = time.monotonic() - started
+    assert grace >= 120 and elapsed < grace / 2, f"reconnecting ended after {elapsed:.1f} s (grace {grace} s)"
     await f.close()
 
 

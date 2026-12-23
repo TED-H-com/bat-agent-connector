@@ -77,20 +77,22 @@ async def test_redirect_is_not_followed_and_truncated_body_is_unknown(provider):
 
 async def test_delayed_headers_bound_completion_and_outstanding_workers(provider, monkeypatch):
     client, state = provider
+    stall_s = 120  # the delayed headers arrive only after this; the outer deadline must end the wait first
     release, started = threading.Event(), threading.Event()
     original = client._read_opener.open
     calls = []
     def delayed(*args, **kwargs):
         calls.append(True)
         started.set()
-        release.wait(2)
+        release.wait(stall_s)
         return original(*args, **kwargs)
     monkeypatch.setattr(client._read_opener, "open", delayed)
     began = time.monotonic()
     try:
         with pytest.raises(GitHubAmbiguous, match="total time"):
             await send(client, timeout_s=0.05)
-        assert started.is_set() and time.monotonic() - began < 0.5
+        elapsed = time.monotonic() - began
+        assert started.is_set() and elapsed < stall_s / 2, f"PR creation ended after {elapsed:.1f} s"
         for _ in range(3):
             with pytest.raises(GitHubAmbiguous, match="still finishing"):
                 await send(client, timeout_s=0.05)

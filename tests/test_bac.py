@@ -41,6 +41,22 @@ def client_for(host, **kwargs):
     return BatClient(cfg.host('h1'), device_id='bac-test', **kwargs)
 
 
+def unanswered_hello_waits(client, host, seconds):
+    """Shorten only the wait for a hello the host never answers.
+
+    The connect timeout also bounds TLS and authentication, which are not under
+    test and keep a generous limit. The host's silence decides the timeout.
+    """
+    original = client._roundtrip
+
+    async def exchange(frame, timeout, *args, **kwargs):
+        if frame.get('channel') == 'bac:hello' and host.bac.drop_hello:
+            timeout = seconds
+        return await original(frame, timeout, *args, **kwargs)
+    client._roundtrip = exchange
+    return client
+
+
 async def ordinary_paths(client, grant):
     assert await client.invoke('app:get-version') == '9.9.9'
     gates = []
@@ -149,7 +165,7 @@ async def test_cancelled_hello_closes_connection_and_can_negotiate_again(host):
 async def test_failed_first_hello_does_not_pin_identity_on_reconnect(host, failure):
     host.bac.storage_error = 'STORAGE_UNAVAILABLE' if failure == 'STORAGE_UNAVAILABLE' else None
     host.bac.drop_hello = failure == 'hello_timeout'
-    client = client_for(host, connect_timeout=.5)
+    client = unanswered_hello_waits(client_for(host, connect_timeout=30), host, .5)
     try:
         await client.connect()
         assert client.bac.status == 'unavailable' and client.bac.reason == failure
@@ -300,7 +316,7 @@ async def test_invoke_error_is_diagnostic_only(host, grant):
 
 async def test_timeout_drops_late_reply_and_never_retries(host, grant):
     host.bac.drop_hello = True
-    client = client_for(host, connect_timeout=.1)
+    client = unanswered_hello_waits(client_for(host, connect_timeout=30), host, .1)
     try:
         await client.connect()
         state = client.bac

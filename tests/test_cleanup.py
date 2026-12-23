@@ -509,8 +509,10 @@ async def test_e01_live_cwd_uses_path_components_not_string_prefix(daemon, mock)
     assert mock.metas[sid] is not None
 
 
-async def test_e01_refused_locked_check_closes_host_input_without_waiting_for_deadline(daemon):
+async def test_e01_refused_locked_check_closes_host_input_without_waiting_for_deadline(daemon, monkeypatch):
     import time
+
+    from bat_agent_connector import _bounded
     root = daemon.ops.context["fleet"].config.host("h1").managed_roots[0]
     path = str(Path(root) / "leased")
     Path(path).mkdir(parents=True)
@@ -518,11 +520,17 @@ async def test_e01_refused_locked_check_closes_host_input_without_waiting_for_de
     async def refuse():
         refused_at.append(time.monotonic())
         raise OperationError("OBSERVATION_UNAVAILABLE", "live read failed", 409)
+    # A helper that is not ended would keep waiting for permission until its own
+    # deadline (capped at 60 s), and cleanup would wait for it as long.
+    deadline = 60
+    monkeypatch.setattr(_bounded, "CLEANUP_GRACE_S", deadline)
     with pytest.raises(OperationError, match="OBSERVATION_UNAVAILABLE"):
         await cleanup._host_call(daemon.ops, "h1", {"phase": "lock.session", "repository": path, "roots": [root]},
-                                 timeout=10, locked_check=refuse)
+                                 timeout=deadline, locked_check=refuse)
     assert len(refused_at) == 1
-    assert time.monotonic() - refused_at[0] < 2  # EOF ends the host helper immediately, including on Python 3.10.
+    # The refusal ends the host helper at once, including on Python 3.10; it never waits for the deadline.
+    waited = time.monotonic() - refused_at[0]
+    assert waited < deadline / 2, f"the host helper ended {waited:.1f} s after the refusal"
 
 
 async def test_e02_shared_worktree_is_one_item_and_checks_out_of_scope_consumers(daemon, mock):

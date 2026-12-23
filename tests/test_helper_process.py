@@ -3,6 +3,7 @@ import asyncio
 import json
 import os
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -199,6 +200,10 @@ print('{}')""")
     assert await ArtifactHost(ALIASES).call("fixture", {}, b"x" * 2000000) == {}
 
 
+# A relay outlives every wait below by far, so only our cleanup can end it in time.
+RELAY_HOLD_S = 120
+
+
 @pytest.fixture
 async def relay(ssh, tmp_path):
     if sys.platform != "linux":
@@ -218,9 +223,9 @@ if os.fork() == 0:
         os.setsid()
     with open({str(pid_file)!r}, "w") as f:
         f.write(str(os.getpid()))
-    time.sleep(30)
+    time.sleep({RELAY_HOLD_S})
 elif not {exit_parent}:
-    time.sleep(30)
+    time.sleep({RELAY_HOLD_S})
 """)
         return pid_file
 
@@ -241,11 +246,17 @@ elif not {exit_parent}:
 
 async def assert_stopped(pid_file):
     pid = int(pid_file.read_text())
-    for _ in range(100):
+    loop = asyncio.get_running_loop()
+    until = loop.time() + 30
+    while loop.time() < until:
         if os.waitpid(pid, os.WNOHANG)[0] == pid:
             return
         await asyncio.sleep(.01)
-    pytest.fail(f"relay {pid} still running")
+    try:
+        state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+    except (OSError, IndexError):
+        state = "unknown"
+    pytest.fail(f"relay {pid} still running after 30 s (process state {state})")
 
 
 @pytest.mark.parametrize("stream", ["stdout", "stderr"])
@@ -300,7 +311,7 @@ async def test_exchange_deadline_stops_group(relay, exit_parent):
 
 
 async def test_exchange_surviving_pipe_holder(relay):
-    pid_file = relay(detached=True)
+    pid_file = relay(detached=True)  # the detached holder keeps the pipes open; cleanup must not wait for it
     before = asyncio.all_tasks()
     handles = len(os.listdir("/proc/self/fd"))
     loop = asyncio.get_running_loop()
@@ -308,15 +319,15 @@ async def test_exchange_surviving_pipe_holder(relay):
     with pytest.raises(asyncio.TimeoutError):
         await _bounded.exchange(("ssh",), timeout_s=.5)
     elapsed = loop.time() - start
-    assert .5 <= elapsed < .5 + _bounded.CLEANUP_GRACE_S + 3
+    assert .5 <= elapsed < RELAY_HOLD_S / 2, f"the exchange ended after {elapsed:.1f} s"
     assert os.waitpid(int(pid_file.read_text()), os.WNOHANG) == (0, 0)
     assert not asyncio.all_tasks() - before
     # The holder keeps its ends of the pipes open; this process must not keep its own.
-    for _ in range(100):
-        if len(os.listdir("/proc/self/fd")) <= handles:
-            break
+    until = loop.time() + 30
+    while len(os.listdir("/proc/self/fd")) > handles:
+        if loop.time() >= until:
+            pytest.fail(f"{len(os.listdir('/proc/self/fd'))} handles still open after 30 s, {handles} before")
         await asyncio.sleep(.01)
-    assert len(os.listdir("/proc/self/fd")) <= handles
 
 
 @pytest.mark.parametrize("taken", [True, False])

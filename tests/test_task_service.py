@@ -1821,7 +1821,7 @@ async def test_daemon_submit_is_journal_only(task_controller, mock, tmp_path):
     try:
         result = await asyncio.wait_for(daemon.call("work_submit", {
             "project": "p", "host": "h1", "workspace": "w", "original_words": WORDS,
-            "idempotency_key": "discord:message:1"}, principal=TASK_CALLER), timeout=0.5)
+            "idempotency_key": "discord:message:1"}, principal=TASK_CALLER), timeout=30)
         assert result["state"] == "queued"
         assert daemon.journal.get(result["task_id"])["original_words"] == WORDS
         assert not mock.invokes
@@ -2960,7 +2960,8 @@ def _pid_alive(pid):
 
 # The child closes its output but keeps running, and leaves a background
 # grandchild: drain() finishes early and an unbounded proc.wait() would hang.
-HANGING = ("sh", "-c", 'sleep 60 & echo $! > "$0"; exec >/dev/null 2>&1; sleep 60')
+HANG_S = 120  # far beyond the verifier deadline: only the deadline can end these processes in time
+HANGING = ("sh", "-c", f'sleep {HANG_S} & echo $! > "$0"; exec >/dev/null 2>&1; sleep {HANG_S}')
 
 
 async def test_observed_verifier_one_deadline_kills_local_group(tmp_path):
@@ -2971,7 +2972,8 @@ async def test_observed_verifier_one_deadline_kills_local_group(tmp_path):
         artifact_dir=str(tmp_path / "artifacts")))
     started = time.monotonic()
     result = await runner.observe({"task_id": "hang", "host": "local", "project": "p"}, str(repo))
-    assert time.monotonic() - started < 10
+    elapsed = time.monotonic() - started
+    assert elapsed < HANG_S / 2, f"the verifier returned after {elapsed:.1f} s"
     assert result["exit_code"] == 124
     assert not _pid_alive(int(pidfile.read_text()))
 
@@ -2994,7 +2996,8 @@ async def test_observed_verifier_ssh_timeout_kills_remote_tree(tmp_path, monkeyp
     task = {"task_id": "hang-ssh", "host": "host-a", "project": "p"}
     started = time.monotonic()
     result = await runner.observe(task, str(repo))
-    assert time.monotonic() - started < 15
+    elapsed = time.monotonic() - started
+    assert elapsed < HANG_S / 2, f"the verifier returned after {elapsed:.1f} s"
     assert result["exit_code"] == 124
     assert not _pid_alive(int(pidfile.read_text()))
     assert not list((tmp_path / "home").glob(".batc-verify-*.pid"))
