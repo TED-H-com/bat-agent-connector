@@ -644,7 +644,8 @@ async def _find_turn_marker(
     for i in range(tries):
         try:
             meta = await _meta(c, sid)
-            st = await _live_state(c, sid, kind, meta, message_id)
+            st = await _live_state(c, sid, kind, meta, message_id if baseline_ms is not None else None,
+                                   after_ms=baseline_ms)
         except BatError:
             st = None
         for m in reversed([m for m in (st or {}).get("messages") or [] if isinstance(m, dict)]):

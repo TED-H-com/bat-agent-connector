@@ -115,7 +115,7 @@ async def test_echo_readback_sees_original_prompt(mock, fleet_factory):
     client = fleet_factory().client("h1")
     state = await service._live_state(client, SID, "claude", mock.metas[SID], MARKER)
     assert state["messages"][0] == live[0]
-    marker = await service._find_turn_marker(client, SID, "claude", MARKER, None, tries=1)
+    marker = await service._find_turn_marker(client, SID, "claude", MARKER, BASE - 1, tries=1)
     assert marker["marker_source"] == "sent_message"
     assert not any(channels.is_write(ch) for ch in mock.channels())
 
@@ -621,3 +621,37 @@ async def test_missing_exact_echo_keeps_the_same_wait_as_visible_rows(mock, flee
         response.pop("elapsed_s")
     assert expected["turn_attribution"] == "echo_not_visible"
     assert result == expected
+
+
+@pytest.mark.parametrize("arrives", [False, True])
+async def test_queued_send_only_checks_for_new_rows(mock, fleet_factory, controller_context, arrives):
+    from tests.conftest import adopt
+
+    adopt(SID)
+    fleet = fleet_factory(writes=True, managed_roots=["/srv"])
+    live = paged(mock, 5000)
+    mock.metas[SID]["isStreaming"] = True
+    baseline = live[-1]["timestamp"]
+
+    def state(params):
+        if arrives and mock.channels().count(STATE) == 4:  # baseline plus three echo checks
+            live.append({"id": MARKER, "role": "user", "timestamp": baseline + 1, "content": "queued"})
+        return mock.history(params, state=True)
+
+    mock.handlers[STATE] = state
+    result = await service.session_send(fleet, "h1", SID, "queued", queue=True, confirm=True, message_id=MARKER)
+    assert result["queued"] and result["turn_marker"] == MARKER
+    assert result["marker_source"] == ("sent_message" if arrives else "pending_echo")
+    assert result["after_ms"] == baseline + int(arrives)
+    assert mock.channels().count(STATE) == (4 if arrives else 7)
+    assert mock.channels().count("claude:send-message") == 1
+    assert PAGE not in mock.channels()
+
+
+async def test_new_send_without_baseline_ignores_older_pages(mock, fleet_factory):
+    live = paged(mock, 5000)
+    live[0].update(id=MARKER, role="user")
+    client = fleet_factory().client("h1")
+    marker = await service._find_turn_marker(client, SID, "claude", MARKER, None, tries=1)
+    assert marker["marker_source"] == "pending_echo"
+    assert PAGE not in mock.channels()
