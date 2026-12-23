@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Stopping the Connector service, such as by a signal or a service manager, now ends running task
+  steps and waits for them before closing the task journal and host connections. Before, a running
+  task step kept going while the journal and connections closed under it and was only cut off at
+  the very end, when its cleanup could no longer record anything.
 - Saving conversations now continues after a collection pass for one host ends cancelled. Before,
   such a pass silently stopped saving conversations for every host until the service restarted.
   The pass is now logged like any other failed pass ("Session archive pass failed; saved history

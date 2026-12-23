@@ -1399,6 +1399,11 @@ class TaskDaemon:
                     if background is not None:
                         background.cancel()
                         await asyncio.gather(background, return_exceptions=True)
+                # The cancelled worker starts no new tick. End running ticks while their
+                # journal and fleet are still open, so their cleanup can still record.
+                for tick in list(self._active_ticks.values()):
+                    tick.cancel()
+                await asyncio.gather(*list(self._active_ticks.values()), return_exceptions=True)
                 for active in list(self.ops._active.values()):
                     active.cancel()
                 await asyncio.gather(*list(self.ops._active.values()), return_exceptions=True)

@@ -197,6 +197,42 @@ async def test_shutdown_closes_an_accepted_request_before_closing_its_journal(mo
             await asyncio.gather(serving, return_exceptions=True)
 
 
+async def test_shutdown_ends_a_running_task_tick_before_closing_its_journal(mock, tmp_path, monkeypatch):
+    daemon = TaskDaemon(make_config(mock), tmp_path / 'tasks.db')
+    task = daemon.journal.submit(project='p', host='h1', workspace='w', original_words='hold',
+                                 idempotency_key='shutdown-running-tick')
+    started = asyncio.Event()
+    ticks, cleanup = [], []
+
+    async def tick(task_id):
+        ticks.append(asyncio.current_task())
+        started.set()
+        try:
+            await asyncio.Future()  # a controlled long task step, never a timed sleep
+        finally:
+            try:
+                cleanup.append(daemon.journal.db.execute('SELECT 1').fetchone()[0] == 1 and daemon._owns_fleet())
+            except Exception as exc:  # noqa: BLE001 - a closed journal is the outcome under test
+                cleanup.append(type(exc).__name__)
+
+    monkeypatch.setattr(daemon, '_tick_task', tick)
+    serving = asyncio.create_task(daemon.serve(port=0))
+    try:
+        await _wait_for_event(started, 'the task tick to start')
+        assert daemon._active_ticks[task['task_id']] is ticks[0]
+        serving.cancel()
+        await asyncio.wait_for(asyncio.shield(asyncio.gather(serving, return_exceptions=True)), 5)
+        # The tick ended, and its cleanup ran while its journal and fleet were still open.
+        assert ticks[0].cancelled(), 'the task tick was still running after shutdown'
+        assert cleanup == [True] and task['task_id'] not in daemon._active_ticks
+    finally:
+        for running in ticks:
+            running.cancel()
+        await asyncio.gather(*ticks, return_exceptions=True)
+        if not serving.done():
+            await asyncio.gather(serving, return_exceptions=True)
+
+
 @pytest.mark.parametrize('endpoint', [None, ''])
 async def test_forwarding_refuses_unready_owner_without_using_a_default(owned, monkeypatch, endpoint):
     daemon, _tid = owned
