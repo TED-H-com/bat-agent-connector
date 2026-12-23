@@ -144,7 +144,7 @@ These are mock tests, not desktop/server-mode or OS credential acceptance.
 | Overrides | `[bat] profiles_dir` wins over platform defaults; a host’s `bat_profiles_dir` overrides runtime lookup. Setup saves its selected path in that host field. No default lookup scans other accounts. The separate CLI importer retains its explicit/default argument behavior. |
 | `index.json` | Guided import accepts only `type: remote` with `remoteHost`, `remotePort`, `remoteFingerprint`, and optional `remoteProfileId` (`managed_setup.py:122–138`). CLI import has the same filter (`importer.py:32–55`). It knows a remote endpoint from these fields. There is no supported mapping from a local profile to a local server endpoint. |
 | `token_ref = "env:NAME"` | Resolve the selected environment value in central, strip it and reject empty values (`config.py:164–173`). This existing operator option is not a desktop discovery source. |
-| `token_ref = "file:PATH"` | Read a private UTF-8 token file, at most 64 KiB, strip surrounding whitespace and reject empty values (`config.py:174–181`). Setup uses this existing reference for the absolute path of the shared token. |
+| `token_ref = "file:PATH"` | Read a private UTF-8 token file, at most 64 KiB, strip surrounding whitespace and reject empty values (`config.py:174–181`). Setup uses this existing reference for the absolute path of the shared token. When setup reads that source, the token file must pass the checks of the shared files (a regular private file without links, at most 4097 bytes); later reads follow this `file:` reference's own rules. |
 | `bac/local-host.json` | Read the shared loopback address and certificate pin under the [application sharing contract](#application-sharing-contract). |
 | `bac/local-host.token` | Validate the shared credential at setup. Each subsequent connection reads its current value from the file. |
 | `token_ref = "bat-profile:ID"` | Read a private `remote-tokens.enc.json` of at most 1 MiB from the selected directory. Existing `resolve_token()` and configured-host `token_available()` share the runtime resolver and use the shared parser’s legacy Python mode: object or JSON-string `data`, exact profile key, and the historical `enc` acceptance (false, absent/null or numeric zero). Only the setup profile listing and new `import_profile_id` selection use admission: exactly false, JSON-string data, exact unambiguous key and native token bounds. This does not establish where the local BAT **server** token lives. |
@@ -515,11 +515,18 @@ The central never writes, repairs or removes these files, and never reads the ap
 own `server-token*` or `server-cert*` files.
 
 [Directory selection and private reads](../../src/bat_agent_connector/local_host.py)
-use the parent of a configured `[bat] profiles_dir` ending in `profiles`. Any other
-configured final name disables this source. Without that setting, a nonblank
-`BAT_TAURI_DATA_DIR` wins. Otherwise use the earlier directory when it exists
-as a directory, falling back to the identifier directory. Empty or unset XDG
-variables use the defaults shown here.
+use the parent of a configured `[bat] profiles_dir` ending in `profiles`, with the
+same `~` expansion as saved profile lookup (a relative value stays relative to this
+service's working directory). Any other configured final name disables this source.
+Without that setting, a nonblank `BAT_TAURI_DATA_DIR` wins with surrounding
+whitespace removed; a value that is not absolute selects nothing, because the
+application resolves it against its own working directory. Otherwise use the
+earlier directory when it exists as a directory, falling back to the identifier
+directory. On Linux, `XDG_DATA_HOME` counts only when it is absolute, otherwise the
+default root applies (the rule behind Tauri's `app_data_dir()`). An unset
+`XDG_CONFIG_HOME` uses the default root; a set value that is empty or not absolute
+names no earlier directory. Whitespace in `APPDATA` is taken literally, as the
+application does.
 
 | Platform | Earlier directory | Identifier directory |
 | --- | --- | --- |
@@ -838,7 +845,7 @@ Preserve caller deadlines (25/60 seconds, repository fetch limits, cleanup budge
 and the existing 600-second default (`checkpoints.py:50,82–146`). Zero, negative,
 nonfinite or unbounded proposed local timeouts are refused before launch; never
 expand a caller budget silently. Capture is bounded to 1 MiB per pipe with
-concurrent draining (`_bounded.py:7–35`). Oversized/truncated output is not success.
+concurrent draining (`_bounded.py:11,74–123`). Oversized/truncated output is not success.
 
 Missing prerequisites/spawn failure before launch are definitive refusals. After
 launch, timeout, lost pipes, cancellation during a possible effect or unreadable

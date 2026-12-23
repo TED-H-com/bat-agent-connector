@@ -408,3 +408,17 @@ def test_current_home_override_uses_injected_home(tmp_path, override):
     (tmp_path / "profiles").mkdir()
     selected = select_profiles_directory(override, platform="linux", environment={}, home=tmp_path)
     assert selected == (tmp_path if override == "~" else tmp_path / "profiles")
+
+
+@pytest.mark.parametrize("configured", ["~", "~/x/profiles", "~\\x\\profiles", "~other/profiles"])
+def test_home_forms_of_configured_profiles(tmp_path, configured):
+    home = tmp_path / "home"
+    expected = {"~": home, "~/x/profiles": home / "x/profiles", "~\\x\\profiles": home / "x\\profiles"}.get(configured)
+    if expected is None:
+        try:
+            expected = Path(configured).expanduser()
+        except RuntimeError:
+            with pytest.raises(RuntimeError):
+                select_profiles_directory(configured, platform="linux", environment={}, home=home)
+            return
+    assert select_profiles_directory(configured, platform="linux", environment={}, home=home) == expected

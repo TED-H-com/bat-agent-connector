@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import platform_files
-from .connection_sources import BAT_IDENTIFIER, _admission_json
+from .connection_sources import BAT_IDENTIFIER, _admission_json, expand_profiles_dir
 
 
 def select_data_directory(
@@ -18,15 +18,16 @@ def select_data_directory(
 ) -> Path | None:
     """Follow the application's order independently of saved profile references."""
     if profiles_dir:
-        path = Path(profiles_dir)
-        if path.name != "profiles":
+        if Path(profiles_dir).name != "profiles":
             return None
-        if path.parts[0] == "~":
-            path = home.joinpath(*path.parts[1:])
-        return path.parent
-    override = environment.get("BAT_TAURI_DATA_DIR", "")
-    if override.strip():
-        return Path(override)
+        try:
+            return expand_profiles_dir(profiles_dir, home).parent
+        except RuntimeError:  # an unknown ~name
+            return None
+    override = environment.get("BAT_TAURI_DATA_DIR", "").strip()
+    if override:
+        # The application resolves a relative value against its own working directory.
+        return Path(override) if Path(override).is_absolute() else None
     if platform == "win32":
         if not environment.get("APPDATA"):
             return None
@@ -34,11 +35,15 @@ def select_data_directory(
     elif platform == "darwin":
         config = data = home / "Library/Application Support"
     else:
-        config = Path(environment.get("XDG_CONFIG_HOME") or home / ".config")
-        data = Path(environment.get("XDG_DATA_HOME") or home / ".local/share")
-    earlier = config / "BetterAgentTerminal"
+        # A set XDG_CONFIG_HOME is taken as is; one that is not absolute names no earlier directory.
+        config_home = environment.get("XDG_CONFIG_HOME")
+        config = home / ".config" if config_home is None else (
+            Path(config_home) if Path(config_home).is_absolute() else None)
+        data_home = Path(environment.get("XDG_DATA_HOME", ""))
+        data = data_home if data_home.is_absolute() else home / ".local/share"
+    earlier = config / "BetterAgentTerminal" if config is not None else None
     try:
-        return earlier if earlier.is_dir() else data / BAT_IDENTIFIER
+        return earlier if earlier is not None and earlier.is_dir() else data / BAT_IDENTIFIER
     except OSError:
         return None
 

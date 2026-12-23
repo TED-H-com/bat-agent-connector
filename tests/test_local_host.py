@@ -1,6 +1,7 @@
 """Only the application-published connection is readable."""
 import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -43,6 +44,8 @@ def test_data_directory(tmp_path, platform, variables, old, identifier_exists):
     expected = earlier if old == "directory" else identifier
     if platform == "win32" and variables != "set":
         expected = None
+    if platform == "linux" and variables == "empty":
+        expected = identifier  # a set XDG_CONFIG_HOME that is not absolute names no earlier directory
     for blank in (None, "", "  "):
         if blank is not None:
             env["BAT_TAURI_DATA_DIR"] = blank
@@ -52,6 +55,38 @@ def test_data_directory(tmp_path, platform, variables, old, identifier_exists):
     assert select("~/custom/profiles") == home / "custom"
     assert select(tmp_path / "chosen/profiles") == tmp_path / "chosen"
     assert select(tmp_path / "chosen/other") is None
+
+
+@pytest.mark.parametrize("profiles,variables,expected", [
+    (None, {"BAT_TAURI_DATA_DIR": " {tmp}/explicit\t"}, "{tmp}/explicit"),
+    (None, {"BAT_TAURI_DATA_DIR": "explicit"}, None),
+    (None, {"XDG_DATA_HOME": "data", "XDG_CONFIG_HOME": "{tmp}/absent"}, "{home}/.local/share/org.tonyq.better-agent-terminal"),
+    (None, {"XDG_CONFIG_HOME": "config"}, "{home}/.local/share/org.tonyq.better-agent-terminal"),
+    (None, {"XDG_CONFIG_HOME": ""}, "{home}/.local/share/org.tonyq.better-agent-terminal"),
+    (None, {}, "{home}/.config/BetterAgentTerminal"),
+    ("~other/profiles", {}, "expanded"),
+    ("~\\x\\profiles", {}, "expanded"),
+    ("relative/profiles", {}, "relative"),
+])
+def test_data_directory_rules(tmp_path, monkeypatch, profiles, variables, expected):
+    home = tmp_path / "home"
+    (home / ".config/BetterAgentTerminal").mkdir(parents=True)
+    work = tmp_path / "work"
+    for name in ("explicit", "data/org.tonyq.better-agent-terminal", "config/BetterAgentTerminal"):
+        (work / name).mkdir(parents=True)
+    monkeypatch.chdir(work)
+    env = {key: value.format(tmp=tmp_path) for key, value in variables.items()}
+    if expected == "expanded":
+        # The same home forms as the profile rule: "~\\" is the home directory,
+        # "~name" expands as Path.expanduser does, an unknown name selects nothing.
+        try:
+            path = home / profiles[2:] if profiles.startswith("~\\") else Path(profiles).expanduser()
+            expected = path.parent if path.name == "profiles" else None
+        except RuntimeError:
+            expected = None
+    elif expected is not None:
+        expected = Path(expected.format(tmp=tmp_path, home=home))
+    assert local_host.select_data_directory(profiles, platform="linux", environment=env, home=home) == expected
 
 
 def publish(directory, descriptor=DESCRIPTOR, token=b"test-credential"):

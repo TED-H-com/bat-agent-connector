@@ -55,6 +55,13 @@ def _directory(path: Path) -> bool:
         raise SourceUnavailable("DATA_DIRECTORY_UNREADABLE") from None
 
 
+def expand_profiles_dir(profiles_dir: str | Path, home: Path) -> Path:
+    """Expand the home forms of a configured profiles directory against home."""
+    text = str(profiles_dir)
+    return home / text[2:] if text.startswith("~/") or text.startswith("~\\") else (
+        home if text == "~" else Path(text).expanduser())
+
+
 def select_profiles_directory(
     profiles_dir: str | Path | None = None, *, platform: str,
     environment: Mapping[str, str], home: Path,
@@ -66,9 +73,7 @@ def select_profiles_directory(
     paths remain selected (as in Fleet); readers report the missing file later.
     """
     if profiles_dir:
-        text = str(profiles_dir)
-        path = home / text[2:] if text.startswith("~/") or text.startswith("~\\") else (
-            home if text == "~" else Path(text).expanduser())
+        path = expand_profiles_dir(profiles_dir, home)
     elif platform == "win32":
         roaming = environment.get("APPDATA")
         if not roaming:
