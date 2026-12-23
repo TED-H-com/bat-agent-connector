@@ -1,0 +1,199 @@
+"""Exercise local helper transports with an isolated executable search path."""
+import asyncio
+import json
+import os
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+from bat_agent_connector import checkpoints, managed_setup
+from bat_agent_connector.artifact_host import ArtifactHost
+from bat_agent_connector.deploy_status import LIMIT, DeployStatus
+from bat_agent_connector.operations import AmbiguousOutcome, OperationError
+from bat_agent_connector.project_skills import SkillHost
+from bat_agent_connector.task_bat import BatTaskAdapter
+from bat_agent_connector.task_verifier import ObservedVerifier, VerificationProcessStuck, VerificationSettings
+from bat_agent_connector.usage_adapters import UsageInvalid
+from bat_agent_connector.usage_host import REPLY_BYTES, UsageHost
+
+pytestmark = pytest.mark.skipif(os.name != "posix", reason="executable script on PATH")
+SITES = ("usage", "artifact", "capture", "deploy", "skills", "git", "locked", "task", "probe")
+ALIASES = {"fixture": "fixture-alias"}
+
+
+@pytest.fixture
+def ssh(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", str(tmp_path))
+
+    def write(body):
+        script = tmp_path / "ssh"
+        script.write_text(f"#!{sys.executable} -S\nimport os, sys, time\n{body}\n")
+        script.chmod(0o700)
+
+    return write
+
+
+async def invoke(site, timeout=10):
+    if site == "usage":
+        source = SimpleNamespace(host="fixture", path="fixture", adapter="codex", session_id="fixture")
+        return await UsageHost(ALIASES, timeout).read(source, {}, {})
+    if site == "artifact":
+        return await ArtifactHost(ALIASES, timeout).call("fixture", {"mode": "probe"})
+    if site == "capture":
+        return await ArtifactHost(ALIASES, timeout).capture("fixture", {"mode": "capture", "max_file_bytes": 4})
+    if site == "deploy":
+        binding = dict(alias="fixture-alias", deploy_dirs=[], unit_patterns=[])
+        return await DeployStatus({}, timeout).read(binding)
+    if site == "skills":
+        return await SkillHost(ALIASES).scan("fixture", "project")
+    if site == "git":
+        return await checkpoints._run(("ssh",), timeout)
+    if site == "locked":
+        return await checkpoints._run_locked(("ssh",), lambda: asyncio.sleep(0), timeout)
+    if site == "probe":
+        return await managed_setup._probe_ssh("fixture-alias")
+    verifier = ObservedVerifier(VerificationSettings(ssh_hosts=ALIASES))
+    if site == "metadata":
+        return await verifier._run("fixture", ".", ("git", "status"), timeout)
+    if site == "terminate":
+        return await verifier._kill_tree(None, "fixture-alias", "a" * 32)
+    assert site == "task"
+    return await BatTaskAdapter(None, verifier)._ssh_script({"host": "fixture"}, "git status")
+
+
+@pytest.mark.parametrize("site", (*SITES, "metadata", "terminate"))
+@pytest.mark.parametrize("code", [1, 255])
+async def test_exit(ssh, site, code):
+    ssh(f"print('failed', file=sys.stderr); sys.exit({code})")
+    if site == "deploy":
+        assert await invoke(site) == {"error": "host_unreachable"}
+        return
+    if site == "metadata":
+        assert await invoke(site) == (code, "")
+        return
+    error, message = {
+        "usage": (UsageInvalid, "host_unreachable"),
+        "artifact": (AmbiguousOutcome, "artifact SSH helper reply was lost"),
+        "capture": (AmbiguousOutcome, "capture source read did not complete"),
+        "skills": (ValueError, "skill_inventory_unavailable"),
+        "git": (AmbiguousOutcome, "ssh connection failed$") if code == 255 else (checkpoints.GitCommandFailed, "failed"),
+        "locked": (AmbiguousOutcome, "ssh connection failed during locked check") if code == 255 else (checkpoints.GitCommandFailed, "failed"),
+        "task": (ValueError, "failed"),
+        "probe": (OperationError, "SSH_NOT_VERIFIED"),
+        "terminate": (VerificationProcessStuck, "not confirmed gone"),
+    }[site]
+    with pytest.raises(error, match=message):
+        await invoke(site)
+
+
+@pytest.mark.parametrize("site", (*SITES, "metadata", "terminate"))
+async def test_missing_executable(ssh, site):
+    if site == "deploy":
+        assert await invoke(site) == {"error": "host_unreachable"}
+    else:
+        error = UsageInvalid if site == "usage" else FileNotFoundError
+        with pytest.raises(error, match="host_unreachable" if site == "usage" else "ssh"):
+            await invoke(site)
+
+
+@pytest.mark.parametrize("site", (*SITES, "metadata", "terminate"))
+async def test_non_json(ssh, site):
+    ssh("print('text')")
+    if site in ("git", "locked", "task"):
+        assert await invoke(site) == "text"
+    elif site == "probe":
+        assert await invoke(site) is None
+    elif site == "metadata":
+        assert await invoke(site) == (0, "text")
+    elif site == "deploy":
+        assert await invoke(site) == {"error": "invalid_reply"}
+    else:
+        error, message = {
+            "usage": (UsageInvalid, "invalid_reply"),
+            "artifact": (AmbiguousOutcome, "unknown .*JSONDecodeError"),
+            "capture": (AmbiguousOutcome, "capture source read did not complete"),
+            "skills": (json.JSONDecodeError, "Expecting value"),
+            "terminate": (VerificationProcessStuck, "not confirmed gone"),
+        }[site]
+        with pytest.raises(error, match=message):
+            await invoke(site)
+
+
+@pytest.mark.parametrize("site", [s for s in SITES if s != "task"] + ["metadata"])
+async def test_deadline(ssh, site):
+    ssh("time.sleep(45)")
+    if site == "deploy":
+        assert await invoke(site, .25) == {"error": "host_unreachable"}
+        return
+    error, message = {
+        "usage": (UsageInvalid, "host_unreachable"),
+        "artifact": (AmbiguousOutcome, "unknown .*TimeoutError"),
+        "capture": (AmbiguousOutcome, "capture source read did not complete"),
+        "git": (AmbiguousOutcome, "^git script timed out"),
+        "locked": (AmbiguousOutcome, "locked git script timed out"),
+    }.get(site, (asyncio.TimeoutError, None))
+    with pytest.raises(error, match=message):
+        await invoke(site, .25)
+
+
+@pytest.mark.parametrize("site,size", [
+    ("usage", REPLY_BYTES), ("artifact", 8192), ("capture", 8192), ("deploy", LIMIT),
+    ("skills", 262144), ("git", 1048576), ("locked", 1048576), ("metadata", 4096), ("terminate", 4096),
+])
+@pytest.mark.parametrize("stream", ["stdout", "stderr"])
+async def test_overflow(ssh, site, size, stream):
+    if stream == "stderr" and site in ("usage", "skills", "metadata", "terminate"):
+        reply = {"usage": '{"version":1,"error":"unsafe_file"}', "terminate": "gone"}.get(site, "{}")
+        ssh(f"sys.stderr.write('x'*200000); print({reply!r})")
+        if site == "usage":
+            with pytest.raises(UsageInvalid, match="unsafe_file"):
+                await invoke(site)
+        else:
+            assert await invoke(site) == {"metadata": (0, "{}"), "skills": {}, "terminate": None}[site]
+        return
+    if stream == "stderr" and site == "deploy":
+        size = 8192
+    prefix = "print('refused', flush=True); " if site == "locked" else ""
+    if site == "capture":
+        ssh(f"sys.{stream}.write(' '*{size + 1}); print('{{}}')")
+    elif site == "usage":
+        ssh(f"sys.stdout.write(' '*{size + 1})" + """; print('{"version":1,"error":"unsafe_file"}')""")
+    else:
+        ssh(prefix + f"sys.{stream}.write('x'*{size + 1})")
+    if site == "deploy":
+        assert await invoke(site) == {"error": "invalid_reply"}
+        return
+    error, message = {
+        "usage": (UsageInvalid, "invalid_reply"),
+        "artifact": (AmbiguousOutcome, "artifact helper response exceeded its limit"),
+        "capture": (AmbiguousOutcome, "capture source read did not complete"),
+        "skills": (ValueError, "skill_inventory_unavailable"),
+        "git": (AmbiguousOutcome, "^git script output exceeds capture limit"),
+        "locked": (AmbiguousOutcome, "locked git script output exceeds capture limit"),
+        "metadata": (ValueError, "capture limit"),
+        "terminate": (VerificationProcessStuck, "not confirmed gone"),
+    }[site]
+    with pytest.raises(error, match=message):
+        await invoke(site)
+
+
+async def test_capture_framing(ssh):
+    ssh(r"sys.stdout.buffer.write(b'{}\n\x00\nxy')")
+    assert await invoke("capture") == ({}, b"\0\nxy")
+    ssh(r"sys.stdout.buffer.write(b'{}\n12345')")
+    with pytest.raises(AmbiguousOutcome, match="capture source read did not complete"):
+        await invoke("capture")
+
+
+async def test_locked_exchange(ssh):
+    ssh("""print('{"locked": true}', flush=True)
+assert sys.stdin.read() == '{"proceed": true}\\n'
+print('result')""")
+    assert await invoke("locked") == "result"
+
+
+async def test_upload_early_reply(ssh):
+    ssh("""assert sys.stdin.buffer.readline() == b'{}\\n'
+print('{}')""")
+    assert await ArtifactHost(ALIASES).call("fixture", {}, b"x" * 2000000) == {}
