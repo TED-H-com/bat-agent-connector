@@ -287,7 +287,9 @@ class BatClient:
         quickly. A waiting caller instead retries a failed transport with jittered
         backoff until the host's reconnect grace has passed since the loss, or until
         its own remaining time (within_s) has passed if that is sooner. The lock is
-        not held between attempts, so other callers keep their quick answer.
+        not held between attempts, so other callers keep their quick answer. A refusal
+        by the profile check is final for this call and is raised at once; the next
+        call checks again.
         """
         now = self._clock()
         until = (now if self._disconnected_at is None else self._disconnected_at) + self.host.reconnect_grace_s
@@ -297,6 +299,8 @@ class BatClient:
             try:
                 await self.connect()
                 return
+            except ProfileOutOfStep:
+                raise
             except ConnectionLost:
                 remaining = until - self._clock()
                 if remaining <= 0:

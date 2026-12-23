@@ -109,8 +109,9 @@ existing `ConnectionLost` error, with the host name and the state code. No socke
 is opened and the token is not read. Every BAT connection of the central goes
 through the same client method, so this covers the API and MCP reads, the CLI,
 Inventory refreshes, and setup's connection test on apply. A caller that waits
-for a lost connection keeps retrying within the host's reconnect grace, as for any
-failed connect; each retry repeats the check and opens nothing.
+for a lost connection gets the refusal at once: unlike a failed transport, it is not
+retried within the host's reconnect grace, because its answer would not change. The
+next request checks again, so a corrected profile connects on that request.
 
 Inventory records the state code itself as the host's `failure_reason`, and the
 setup connection envelope reports it as the reason of the `transport` facet with

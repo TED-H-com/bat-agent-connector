@@ -4,14 +4,16 @@ Temporary application data directories on disk and the mock BAT only.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import pytest
 
-from bat_agent_connector import connection_sources, inventory, platform_files
+from bat_agent_connector import connection_sources, inventory, platform_files, service
 from bat_agent_connector.client import BatClient
 from bat_agent_connector.config import parse_config
 from bat_agent_connector.errors import ConfigError, ConnectionLost, ProfileOutOfStep, TokenUnavailable
@@ -267,3 +269,68 @@ async def test_following_host_still_reports_a_missing_token_after_the_check(mock
     with pytest.raises(TokenUnavailable):
         await connect_once(mock_host(mock, directory, follow=True))
     assert mock.connections == 0
+
+
+async def _lost_while_following(mock, directory: Path) -> BatClient:
+    """A following client that was connected, then lost its connection after the profile changed."""
+    write_profiles(directory, [mock_profile(mock)])
+    write_tokens(directory, {"build-box": mock.token})
+    client = mock_host(mock, directory, follow=True)
+    await client.connect()
+    write_profiles(directory, [edits(mock)["pin"]])
+    await mock.drop_all()
+    for _ in range(500):
+        if client._disconnected_at is not None:
+            break
+        await asyncio.sleep(.01)
+    assert not client.connected
+    return client
+
+
+def _record_pauses(monkeypatch) -> list:
+    pauses = []
+
+    async def pause(delay):
+        pauses.append(delay)
+        await asyncio.sleep(0)
+
+    monkeypatch.setattr("bat_agent_connector.client._retry_pause", pause)
+    return pauses
+
+
+async def test_a_waiting_caller_gets_the_refusal_at_once_and_a_later_call_checks_again(mock, tmp_path, monkeypatch):
+    directory = tmp_path / "profiles"
+    client = await _lost_while_following(mock, directory)
+    pauses, seen = _record_pauses(monkeypatch), mock.connections
+    try:
+        with pytest.raises(ProfileOutOfStep) as refused:
+            await asyncio.wait_for(client.reconnect(within_s=60), 10)
+        assert refused.value.code == "PROFILE_DRIFT"
+        assert pauses == [] and mock.connections == seen
+        write_profiles(directory, [mock_profile(mock)])
+        await client.reconnect(within_s=60)
+        assert client.connected and mock.connections == seen + 1 and pauses == []
+    finally:
+        await client.close()
+
+
+async def test_a_session_wait_ends_with_the_refusal_instead_of_waiting(mock, tmp_path, monkeypatch):
+    client = await _lost_while_following(mock, tmp_path / "profiles")
+    pauses, seen = _record_pauses(monkeypatch), mock.connections
+
+    async def resolve(*args):
+        return {"id": "fixture-session"}, None
+
+    async def meta(*args):
+        return {"isStreaming": True}
+
+    monkeypatch.setattr(service, "_resolve_session", resolve)
+    monkeypatch.setattr(service, "_meta", meta)
+    try:
+        with pytest.raises(ProfileOutOfStep) as refused:
+            await asyncio.wait_for(service.session_wait(SimpleNamespace(client=lambda host: client), "h1",
+                                                        "fixture-session", require_new=True), 20)
+        assert refused.value.code == "PROFILE_DRIFT"
+        assert pauses == [] and mock.connections == seen
+    finally:
+        await client.close()
