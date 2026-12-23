@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The Dashboard's Operations list, an operation's details on Pending and the status line of the
+  operation page now explain a recorded refusal such as `CONFINEMENT_MISMATCH` or
+  `PERMISSIONS_HOST_POLICY` in English and Traditional Chinese, wherever the Dashboard already has a
+  sentence for that code. Before, they said only "Not available", next to the raw code in the
+  details. The code stays shown, and a code without a sentence reads as before.
 - A Goose task run now reads a Goose message line of up to 2,000,000 bytes, such as an update
   that carries a large tool result. Before, any line over 64 KiB stopped the run with
   `ValueError`, and unless BAT already showed a clean, finished result, the run was left

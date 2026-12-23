@@ -19,7 +19,7 @@ import {lastWorkspace, lastProjectView} from './pm-workbench.js';
 import {searchField, disclosure, emptyState, iconButton, pageHeader, segmented, statusPill, agentMark, inspector, menu, button, sectionCard, errorDetails} from './ui/components.js';
 import {icon} from './ui/icons.js';
 import {cliName} from './pm-agents-trend.js';
-import {actionLabel, formatTime, operationMeta, operationStatusKey, operationStatusLabel, reasonText, workStatusKey} from './global-labels.js';
+import {actionLabel, formatTime, operationErrorText, operationMeta, operationStatusKey, operationStatusLabel, reasonText, workStatusKey} from './global-labels.js';
 import {firstRunCard, inboxRow, settingsFrame, setupGuide} from './global-screens.js';
 import {joinLabel} from './label-text.js';
 import {discussHref, isContextRef} from './pm-discuss-link.js';
@@ -1506,7 +1506,7 @@ function opRow(op, open) {
         h("dt", {}, t("global_operation_id")), h("dd", {}, h("code", {}, op.operation_id || "—")),
         h("dt", {}, t("global_col_target")), h("dd", {}, h("code", {}, JSON.stringify(op.target ?? null))),
         op.status_reason ? [h("dt", {}, t("reason")), h("dd", {}, op.status_reason)] : null,
-        op.error_code ? [h("dt", {}, t("global_code")), h("dd", {}, reasonText(op.error_code), " ", h("code", {}, String(op.error_code)))] : null)}),
+        op.error_code ? [h("dt", {}, t("global_code")), h("dd", {}, operationErrorText(op.error_code), " ", h("code", {}, String(op.error_code)))] : null)}),
     ]),
   });
 }
@@ -3682,7 +3682,7 @@ async function viewOperation(main, id) {
       const focus = focusedControl();
       freshPage();
       fill(panel, pageHeader({title: actionLabel(op.action), pill: statusPill(operationStatusKey(op.status))}),
-        h("p", { class: "op-status" }, opStatus(op), " ", op.error_code ? chip(reasonText(op.error_code) || t("reason_unavailable"), "bad") : null),
+        h("p", { class: "op-status" }, opStatus(op), " ", op.error_code ? chip(operationErrorText(op.error_code) || t("reason_unavailable"), "bad") : null),
         operationAuditNotice(op, {h, t}),
         connectionOperationNotice(connectionRecovery, {h, t, refresh: readOriginal, busy: controlBusy, readback: needsReadback}),
         ...(linked?.length ? [linkedItems(linked)] : []),
