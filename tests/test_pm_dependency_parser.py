@@ -491,9 +491,9 @@ def test_member_globs_are_cached_for_two_thousand_dependencies():
     contents = {'pyproject.toml': '[tool.uv.workspace]\nmembers=["' + pattern + '"]\n',
         'a/b/c/d/e/f/g/h/pyproject.toml': '[project]\nname="app"\ndependencies=' + json.dumps([f'lib{i}>=1' for i in range(count)]),
         'uv.lock': ''.join(f'[[package]]\nname="lib{i}"\nversion="1"\n' for i in range(count))}
-    start = time.perf_counter()
+    start = time.process_time()  # the work itself: on a busy host the wall clock times the other processes
     result = inventory(contents)
-    assert time.perf_counter() - start < 1
+    assert time.process_time() - start < 1
     assert result['edges'] and all(e['evidence_level'] == 'declared' for e in result['edges'])
 
 
