@@ -183,7 +183,6 @@ export const reasonLabels = Object.freeze({
   unsupported_field: ['Unsupported field', '不支援的欄位'],
   dev_unclassified: ['Dev dependency', '開發用相依'],
   workflow_step: ['CI step', 'CI 步驟'],
-  same_ci_job: ['Same CI job', '同一個 CI 工作'],
   python_group: ['Python group', 'Python 群組'],
   exact_published_package: ['Published package', '已發布套件'],
   python_dynamic_dependencies: ['Dynamic dependencies', '動態相依'],

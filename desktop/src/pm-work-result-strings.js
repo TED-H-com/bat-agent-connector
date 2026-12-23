@@ -137,10 +137,8 @@ export const workResultStrings = {
     wres_status_unavailable: '不可用',
 
     // Completeness reasons
-    wres_reason_session_not_found: '找不到工作階段。',
     wres_reason_transcript_truncated_by_size: '對話記錄因大小限制已截斷。',
     wres_reason_archived_messages_omitted: '已略過封存的訊息。',
-    wres_reason_parse_error: '解析工作階段資料失敗。',
     wres_reason_session_not_started_yet: '工作階段尚未開始。',
     wres_reason_start_outcome_uncertain: '啟動結果尚未確定。',
     wres_reason_turn_slice_bounded: '回合切片受到筆數上限限制。',
@@ -198,7 +196,6 @@ export const workResultStrings = {
     wres_diff_not_found: '此 commit 或檔案已不在本嘗試的範圍內。請重新讀取目前修改。',
     wres_uncommitted_no_diff: 'BAT 不提供未提交檔案的差異。',
     wres_reason_uncommitted_diff_not_supported_by_bat: 'BAT 不提供未提交檔案的差異。',
-    wres_reason_changeset_file_limit_exceeded: '變更檔案數超出上限。',
     error_code_PM_DIFF_NOT_FOUND: '此 commit 或檔案已不在本嘗試的範圍內。請重新讀取目前修改。',
     error_code_PM_DIFF_UNAVAILABLE: '無法自 BAT 讀取工作樹差異。',
   },
@@ -337,10 +334,8 @@ export const workResultStrings = {
     wres_status_unavailable: 'Unavailable',
 
     // Completeness reasons
-    wres_reason_session_not_found: 'The session was not found.',
     wres_reason_transcript_truncated_by_size: 'The transcript was truncated due to size limits.',
     wres_reason_archived_messages_omitted: 'Archived messages were omitted.',
-    wres_reason_parse_error: 'Failed to parse session data.',
     wres_reason_session_not_started_yet: 'The session has not started yet.',
     wres_reason_start_outcome_uncertain: 'The start outcome is uncertain.',
     wres_reason_turn_slice_bounded: 'The turn slice was bounded by item limits.',
@@ -398,7 +393,6 @@ export const workResultStrings = {
     wres_diff_not_found: 'This commit or file is no longer in this attempt\'s range. Read current changes again.',
     wres_uncommitted_no_diff: 'BAT does not show diffs of uncommitted files.',
     wres_reason_uncommitted_diff_not_supported_by_bat: 'BAT does not show diffs of uncommitted files.',
-    wres_reason_changeset_file_limit_exceeded: 'Changeset exceeded file limit.',
     error_code_PM_DIFF_NOT_FOUND: 'This commit or file is no longer in this attempt\'s range. Read current changes again.',
     error_code_PM_DIFF_UNAVAILABLE: 'Worktree diff could not be read from BAT.',
   },
