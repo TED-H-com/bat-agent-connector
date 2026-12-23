@@ -74,7 +74,24 @@ line-length = 110
 target-version = "py310"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP", "S"]
+select = [
+    "E", "F", "W", "I", "B", "UP", "S",
+    # Correctness rules that the code already meets; they keep it that way.
+    # Control characters and bidirectional text in source, Pylint errors:
+    "PLE",
+    # Debugger calls, naive datetimes, mock assertions that assert nothing:
+    "T10", "DTZ", "PGH005",
+    # Statements without effect, invalid open modes, environment and global misuse,
+    # duplicate class fields and enum values, `exit()` that `python -S` lacks:
+    "PLW0120", "PLW0127", "PLW0128", "PLW0129", "PLW0131", "PLW0133", "PLW0177",
+    "PLW0211", "PLW0245", "PLW0406", "PLW0711", "PLW1501", "PLW1507", "PLW1508",
+    "PLW1509", "PLW2101", "PLW3301", "PIE794", "PIE796", "PLR1722", "PLR1733", "PLR1736",
+    # Dropped asyncio tasks, mutable or computed dataclass defaults and related mistakes:
+    "RUF006", "RUF008", "RUF009", "RUF016", "RUF017", "RUF018", "RUF019", "RUF020",
+    "RUF024", "RUF026", "RUF030", "RUF040", "RUF101",
+    # A module named like a standard library module:
+    "A005",
+]
 ignore = ["S101", "S311", "B008", "UP007", "E501"]
 
 [tool.ruff.lint.per-file-ignores]

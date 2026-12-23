@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- For contributors, `uv run ruff check .` now also rejects control characters and bidirectional
+  text in source, debugger calls, naive datetimes, mock assertions that assert nothing, exceptions
+  created without `raise`, dropped `asyncio` tasks, mutable dataclass defaults, `exit()` calls and
+  a module named like a standard library module. The code already met these rules.
 - When a start is refused, the Dashboard now shows an English or Traditional Chinese explanation
   alongside the operation's recorded reason in the start dialog.
 - Antigravity and Grok are marked as previews: agent pickers that start, hand off or run work show
