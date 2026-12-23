@@ -361,3 +361,40 @@ def test_follow_writes_the_key_and_skips_routed_profiles_with_a_note(tmp_path, m
     config = parse_config(tomllib.loads(out))
     assert sorted(config.hosts) == ["box-a", "box-b"]
     assert all(host.follow_profile and host.token_ref == "bat-profile:" + name for name, host in config.hosts.items())
+
+
+@pytest.mark.parametrize("follow", [False, True])
+@pytest.mark.parametrize("source", ["linked", "competing", "ipv6"])
+def test_import_checks_only_profiles_that_will_be_followed(tmp_path, capsys, source, follow):
+    directory = tmp_path / "profiles"
+    _write_one_remote_index(directory)
+    profile = json.loads((directory / "index.json").read_text())["profiles"][0]
+    if source == "linked":
+        link = tmp_path / "linked"
+        try:
+            link.symlink_to(directory, target_is_directory=True)
+        except OSError:
+            pytest.skip("directory links unavailable")
+        directory = link
+    elif source == "competing":
+        _write_profiles_index(directory, [profile, dict(profile, id="BOX-A")])
+    else:
+        _write_profiles_index(directory, [dict(profile, remoteHost="[::1]")])
+    _write_token_store(directory, {"enc": False, "data": json.dumps({"tokens": {
+        "box-a": "SYNTHETIC_A", "BOX-A": "SYNTHETIC_B"}})})
+    args = ["import-bat", "--profiles-dir", str(directory), "--output", "-"]
+    assert cli.main(args + (["--follow"] if follow else [])) == 0
+    output = capsys.readouterr()
+    hosts = tomllib.loads(output.out).get("hosts", {})
+    names = ["BOX-A", "box-a"] if source == "competing" else ["box-a"]
+    if follow and source != "ipv6":
+        assert not hosts
+        code = "PROFILE_INDEX_UNAVAILABLE" if source == "linked" else "PROFILE_MISSING"
+        assert output.err == (f"note: BAT profiles not imported ({code}): {', '.join(names)}; "
+                              "import them without --follow to copy their address\n")
+    else:
+        assert sorted(hosts) == names
+        assert output.err == ""
+        if source == "ipv6":
+            assert hosts["box-a"]["url"] == "wss://[::1]:9009/"
+            assert hosts["box-a"].get("follow_profile", False) is follow

@@ -12,10 +12,17 @@ import re
 from collections.abc import Mapping
 from pathlib import Path
 
-from .config import DEFAULT_BAT_PROFILES_DIR, bat_source_message, format_fingerprint, normalize_fingerprint
+from .config import (
+    DEFAULT_BAT_PROFILES_DIR,
+    bat_source_message,
+    format_fingerprint,
+    normalize_fingerprint,
+    parse_config,
+)
 from .connection_sources import (
     SourceUnavailable,
     TokenMode,
+    profile_source,
     read_token_store,
     select_profiles_directory,
     ssh_route,
@@ -28,7 +35,7 @@ def _toml_str(s: str) -> str:
 
 
 def _ws_url(host: str, port: int) -> str:
-    h = f"[{host}]" if ":" in host else host
+    h = f"[{host}]" if ":" in host and not (host.startswith("[") and host.endswith("]")) else host
     return f"wss://{h}:{port}/"
 
 
@@ -88,15 +95,37 @@ def unresolved_tokens(directory: Path, profiles: list[dict]) -> dict[str, str]:
     return {p["id"]: found.reason for p in profiles if (found := store.lookup(p["id"])).token is None}
 
 
+def _host_fields(profile: dict) -> dict:
+    return {"url": _ws_url(profile["host"], profile["port"]),
+            "fingerprint": format_fingerprint(profile["fingerprint"]),
+            "token_ref": "bat-profile:" + profile["id"], "profile_id": profile["remote_profile_id"]}
+
+
+def follow_refusals(directory: Path, profiles: list[dict]) -> dict[str, str]:
+    """Check candidates individually before duplicate host names can obscure competing profile IDs."""
+    catalogs, refused = {}, {}
+    for profile in profiles:
+        entry = {**_host_fields(profile), "follow_profile": True, "bat_profiles_dir": str(directory)}
+        host = parse_config({"hosts": {"candidate": entry}}).host("candidate")
+        source = profile_source(host, catalogs=catalogs)
+        if source is None or source.state:
+            refused[profile["id"]] = source.state if source else "PROFILE_MISSING"
+    return refused
+
+
 def import_notes(
     directory: Path, available: list[dict], chosen: list[dict], unresolved: dict[str, str], *, follow: bool = False,
+    refused: dict[str, str] | None = None,
 ) -> list[str]:
     """Lines for standard error: what is still missing before the generated hosts can connect."""
     notes = []
-    routed = sorted(p["id"] for p in chosen if follow and p.get("ssh_route"))
-    if routed:
-        notes.append("note: BAT profiles with an SSH route cannot be followed yet and were not imported: "
-                     + ", ".join(routed) + "; import them without --follow to copy their address")
+    if refused is None:
+        refused = {p["id"]: "PROFILE_ROUTE_UNSUPPORTED" for p in chosen if follow and p.get("ssh_route")}
+    for code in sorted(set(refused.values())):
+        ids = ", ".join(sorted(ident for ident, state in refused.items() if state == code))
+        reason = ("with an SSH route cannot be followed yet and were not imported"
+                  if code == "PROFILE_ROUTE_UNSUPPORTED" else f"not imported ({code})")
+        notes.append(f"note: BAT profiles {reason}: {ids}; import them without --follow to copy their address")
     if not available:
         notes.append(
             f"note: {directory / 'index.json'} has no remote profile with a host, a port and a fingerprint; "
@@ -145,19 +174,20 @@ def render_hosts_toml(
         if name in seen:
             raise ConfigError(f"duplicate host name {name!r}; use --rename")
         seen.add(name)
+        fields = _host_fields(p)
         lines += [
             f"[hosts.{name}]",
             f"# BAT profile {_toml_str(p['name'])}",
-            "url = " + _toml_str(_ws_url(p["host"], p["port"])),
-            f"fingerprint = {_toml_str(format_fingerprint(p['fingerprint']))}",
+            "url = " + _toml_str(fields["url"]),
+            f"fingerprint = {_toml_str(fields['fingerprint'])}",
         ]
         if unresolved and (reason := unresolved.get(p["id"])):
             lines.append(
                 f"# {reason}: BAT's token store cannot supply this token now; use \"env:NAME\" or \"file:/path/to/token\"."
             )
         lines += [
-            f"token_ref = {_toml_str('bat-profile:' + p['id'])}",
-            f"profile_id = {_toml_str(p['remote_profile_id'])}",
+            f"token_ref = {_toml_str(fields['token_ref'])}",
+            f"profile_id = {_toml_str(fields['profile_id'])}",
             "writes = false",
             *(["follow_profile = true"] if follow else []),
             "",

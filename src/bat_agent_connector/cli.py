@@ -15,7 +15,14 @@ from .agent_kinds import SESSION_KINDS
 from .config import default_config_path, load_config
 from .errors import BatError, CentralUnavailable, WriteRefused
 from .fleet import Fleet
-from .importer import import_notes, import_source, read_bat_profiles, render_hosts_toml, unresolved_tokens
+from .importer import (
+    follow_refusals,
+    import_notes,
+    import_source,
+    read_bat_profiles,
+    render_hosts_toml,
+    unresolved_tokens,
+)
 from .operations import OperationError
 from .redact import redact
 
@@ -431,11 +438,12 @@ def cmd_import(args) -> int:
     profs = read_bat_profiles(directory)
     rename = dict(r.split("=", 1) for r in args.rename or [])
     chosen = [p for p in profs if not args.only or p["id"] in args.only]
-    emitted = [p for p in chosen if not (args.follow and p["ssh_route"])]
+    refused = follow_refusals(directory, chosen) if args.follow else {}
+    emitted = [p for p in chosen if p["id"] not in refused]
     unresolved = unresolved_tokens(directory, emitted)
-    text = render_hosts_toml(profs, profiles_dir=recorded, rename=rename, only=args.only, unresolved=unresolved,
+    text = render_hosts_toml(emitted, profiles_dir=recorded, rename=rename, unresolved=unresolved,
                              follow=args.follow)
-    notes = import_notes(directory, profs, chosen, unresolved, follow=args.follow)
+    notes = import_notes(directory, profs, chosen, unresolved, refused=refused)
     if args.output == "-":
         print(text)
     else:

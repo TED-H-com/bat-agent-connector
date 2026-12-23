@@ -161,8 +161,11 @@ keeps working and evidence bound to them stays valid.
   Each request reads each profile directory once.
 - `GET /api/v1/capabilities` and the setup state announce the rule with
   `profile_follow_contract_version: 1`.
-- `batc import-bat --follow` writes `follow_profile = true` for each emitted host
-  and skips a profile with an SSH route, with a note on standard error.
+- `batc import-bat --follow` checks each parsed candidate with `profile_source`
+  in the selected directory and writes `follow_profile = true` only for matches.
+  Standard error names skipped profiles, explains SSH routes or gives the state
+  code, and describes importing without following. Both modes bracket IPv6
+  addresses exactly once.
 
 Field details are in [API v1](api-v1.md).
 
