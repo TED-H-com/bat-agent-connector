@@ -2354,3 +2354,30 @@ async def test_program_work_result_and_follow_up_use_original_echo(start_ready, 
     done = await _settle(w["d"].ops, op_id)
     assert done["status"] == "succeeded", done
     assert len(_frames(mock, "batc-" + op_id)) == 1
+
+
+@pytest.mark.parametrize("schedule", ["now", "after_current"])
+async def test_storage_error_before_the_unsent_send_fact_ends_not_sent(start_ready, mock, monkeypatch, schedule):
+    import sqlite3
+
+    from bat_agent_connector.operations import OpContext
+    w = start_ready
+    ops = w["d"].ops
+    att = await _start_managed_attempt(w, mock, key=f"unsent-fact-{schedule}")
+    await _refresh(w, mock, att, att["turn_marker"], streaming=False)
+    original = OpContext.set_refs
+
+    def set_refs(self, **refs):
+        if refs == {"send_sent": False}:
+            raise sqlite3.OperationalError("fixture journal storage")
+        return original(self, **refs)
+
+    monkeypatch.setattr(OpContext, "set_refs", set_refs)
+    start = len(mock.invokes)
+    status, body = await _post(w, att, "never sent", key=f"unsent-fact-send-{schedule}", schedule=schedule)
+    assert status == 202, body
+    settled = await _settle(ops, body["operation"]["operation_id"])
+    assert settled["status"] == "failed" and settled["error_code"] == "BAT_ERROR", settled
+    step = next(s for s in settled["steps"] if s["name"] == "send")
+    assert step["status"] == "failed"
+    assert not [f for f in mock.invokes[start:] if f.get("channel") in {"claude:client-resume", "claude:send-message"}]

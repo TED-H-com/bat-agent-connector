@@ -14,6 +14,7 @@ Central authority rules:
 from __future__ import annotations
 
 import json
+import sqlite3
 from typing import Any
 
 from . import (
@@ -1170,7 +1171,11 @@ async def execute_send_step(
     """Execute `service.session_send` wrapped with the monotonic proven-unsent transport fence (§6.1, §6.2)."""
     if fence_sent(ctx) is True:
         raise AmbiguousOutcome("follow-up send fence is already set; refusing to resend")
-    ctx.set_refs(send_sent=False)
+    try:
+        ctx.set_refs(send_sent=False)
+    except sqlite3.Error as exc:
+        # Nothing was sent, and without the stored fact neither a wait nor a read-back could prove it.
+        raise StepFailed("BAT_ERROR", f"follow-up was not sent: {type(exc).__name__}") from exc
     incarnation_holder: dict[str, str | None] = {"incarnation": None}
 
     def _before_send_gate() -> None:
