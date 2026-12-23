@@ -13,7 +13,9 @@ origin. The actual saved batch child relation, frozen handoff, controller,
 registry incarnation, authenticated host binding, confinement, native SDK,
 input epoch and fresh replay cursor must agree. The private origin preserves
 the original prompt digest and the adapter's registered normalization. Old
-executions never acquire a retrospective first-send origin.
+executions never acquire a retrospective first-send origin. When the capture refuses the new
+session, for example because it is not fresh, the child fails as not sent. Its batch slot and
+workspace WIP are released.
 
 A private registered `pm.execution.runtime.observe` operation reads the same
 original native turn. It uses the existing OperationService, one fixed original
@@ -31,7 +33,9 @@ may resume at its saved cursor; it never repairs an unknown input by resending.
 Codex supplies a native turn ID. Antigravity and Grok can also be confirmed on
 hosts advertising [`agentTurnIds`](../PROTOCOL.md#antigravity-and-grok).
 A missing `payload.turnId` leaves completion unconfirmed even on such a host.
-Claude sessions remain eligible to start but their terminals lack the required ID.
+Claude terminals carry no turn ID. On hosts advertising
+[`claudeTurnIds`](../PROTOCOL.md#claude-turns-in-batches-and-maintenance-repairs), the host's
+record of the child's prompt supplies it. Elsewhere a Claude child fails before preparation.
 A program can stop early and report its stop reason in `claude:result`. When the
 host reports `completed`, the turn is over. The result and candidate checks below
 still determine whether the work qualifies.
@@ -132,8 +136,9 @@ metadata includes `inputState`; `send_message` emits user echo then metadata
 SDK/turn identity (lines 8314–8350). Tests reproduce this source order, including
 the initial system announcement and optional worktree-information event; these
 announcements grant no ownership. The local `local-<session>-<n>` turn fallback
-is rejected by this profile. Claude SDK completed events lack the required
-native turn ID and remain unsupported. Bare audited upstream `b7419892` does not
+is rejected by this profile. Claude SDK completed events carry no native turn ID.
+A Claude child is confirmed only through the host's turn record described above.
+Bare audited upstream `b7419892` does not
 imply the later input-counter capability. No provider code or human session is
 changed by this observer.
 

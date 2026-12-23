@@ -26,11 +26,13 @@ WORKSPACE_READ_CHANNEL = "bac:workspace-read"
 SESSION_LOCATE_CHANNEL = "bac:session-locate"
 WORKSPACE_ADD_TERMINAL_CHANNEL = "bac:workspace-add-terminal"
 AGENTS_CHANNEL = "bac:agents"
+CLAUDE_TURN_CHANNEL = "bac:claude-turn"
 CHANNEL_FEATURES = MappingProxyType({
     WORKSPACE_READ_CHANNEL: "workspaceRead",
     SESSION_LOCATE_CHANNEL: "sessionLocate",
     WORKSPACE_ADD_TERMINAL_CHANNEL: "workspaceAddTerminal",
     AGENTS_CHANNEL: "agents",
+    CLAUDE_TURN_CHANNEL: "claudeTurnIds",
 })
 REGISTRATION_KEYS = ("id", "workspaceId", "title", "type", "cwd", "agentPreset", "model",
                      "permissionMode", "agentParams", "worktreePath", "worktreeBranch")
@@ -59,6 +61,7 @@ _ERROR_CODE = re.compile(r"[A-Z][A-Z_]{0,63}")
 _STORAGE_REASON = re.compile(r"[a-z][a-z0-9_]{0,63}")
 _PROFILE_ID = re.compile(r"[A-Za-z0-9_.\-\u4e00-\u9fff]+")
 _SESSION_ID = re.compile(r"[A-Za-z0-9_.:\-]{1,128}")
+_TURN_ID = re.compile(r"batp-[0-9a-f]{32}")
 _REVISION = re.compile(r"sha256:[0-9a-f]{64}")
 _REGISTRATION_KEY_SET = frozenset(REGISTRATION_KEYS)
 _WORKSPACE_READ_KEYS = (
@@ -356,6 +359,25 @@ def parse_agents(value: Any, *, host_id: str) -> dict[str, Any]:
     if len({agent["id"] for agent in agents}) != len(agents):
         raise ValueError("invalid_reply")
     return {"hostId": host_id, "agents": agents}
+
+
+def parse_claude_turn(value: Any) -> dict[str, Any]:
+    """The host's record of one Claude prompt: unknown, open or ended, with the members the contract names."""
+    if not isinstance(value, dict):
+        raise ValueError("invalid_reply")
+    state = value.get("state")
+    if state == "unknown":
+        return {"state": "unknown"}
+    turn_id = value.get("turnId")
+    if state not in ("open", "ended") or not isinstance(turn_id, str) or _TURN_ID.fullmatch(turn_id) is None:
+        raise ValueError("invalid_reply")
+    if state == "open":
+        return {"state": "open", "turnId": turn_id}
+    sdk_session_id = value.get("sdkSessionId", _ABSENT)
+    if (not _offered_text(value.get("reason"))
+            or sdk_session_id is not None and not _offered_text(sdk_session_id)):
+        raise ValueError("invalid_reply")
+    return {"state": "ended", "turnId": turn_id, "reason": value["reason"], "sdkSessionId": sdk_session_id}
 
 
 def _non_empty_no_nul(value: Any) -> bool:

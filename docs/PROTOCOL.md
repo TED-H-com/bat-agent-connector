@@ -150,6 +150,33 @@ Both programs use the same `claude:*` session channels. `claude:get-session-meta
 `inputState`. A missing or different `agent.id` after start is `START_SESSION_MISMATCH`. Keep
 the session and withhold the initial prompt. An unsupported explicit model fails the start.
 
+### Claude turns in batches and maintenance repairs
+
+A host can advertise `features.claudeTurnIds: true` in `bac:hello`. Such a host serves
+`bac:claude-turn` on that connection. An absent flag means false. A batch or maintenance repair
+child that starts Claude, the default agent, requires this flag. Without it `source.resolve` fails
+with `CLAUDE_TURN_IDS_NOT_OFFERED` before preparing anything. This is a final unsent failure.
+Codex children do not need the flag.
+
+`bac:claude-turn` takes `{sessionId, clientMessageId}` and returns the host's record of the prompt
+sent with that `clientMessageId`. The Connector sends `batc-<operation_id>` as a child's message ID.
+The reply is exactly one of `{state: "unknown"}`, `{state: "open", turnId}` or
+`{state: "ended", turnId, reason, sdkSessionId}`. `turnId` is `batp-` followed by 32 lowercase
+hexadecimal characters. `reason` and `sdkSessionId` (a string or `null`) come from that turn's first
+`claude:turn-end`. A record exists only for a prompt the host handed to the SDK. It stays in memory at
+least as long as the replay ring. `unknown` covers a prompt that was never handed over, an expired
+record and a restarted host. No event or other reply changes.
+
+A Claude session has no `sdkSessionId` until the SDK's first frame, which follows the first prompt.
+On such a host the Connector accepts a fresh snapshot with `meta.sdkSessionId: null` before the first
+send, if every other freshness condition holds and `inputState` is 0/0. The first non-null
+`sdkSessionId` after the send, in a status or the terminal, binds the session. A later status with
+another ID or `null` leaves the turn unknown. When the one completed `claude:turn-end` carries the
+bound ID and no `turnId`, the Connector reads `bac:claude-turn` and stores the reply with its replay
+pages. `ended` with `completed` and the same `sdkSessionId` confirms the turn with the reply's
+`turnId`. `open` waits for a later read. Another reason is incomplete. `unknown` or an invalid reply
+leaves the turn unknown. The prompt is never sent again.
+
 ## 4. Sending, continuing, interrupting (write operations)
 
 | Intent | Channel / params | Semantics |

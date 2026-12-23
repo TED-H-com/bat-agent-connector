@@ -771,6 +771,15 @@ class BatClient:
         await self.connect()
         return self.bac_supports("claudeTurnIds")
 
+    async def bac_claude_turn(self, session_id: str, client_message_id: str) -> dict:
+        """Ask the host what became of the Claude prompt it was sent with this client message ID."""
+        if not bac.valid_session_id(session_id) or not bac.valid_session_id(client_message_id):
+            raise BacUnavailable(
+                f"{self.host.name}: {bac.CLAUDE_TURN_CHANNEL} cannot address this prompt", reason="identifier")
+        return await self._bac_call(
+            bac.CLAUDE_TURN_CHANNEL, {"sessionId": session_id, "clientMessageId": client_message_id},
+            write=False, check=lambda value, state: bac.parse_claude_turn(value))
+
     async def bac_agents(self) -> dict:
         """Ask the host which agents that run in their own programs it offers."""
         return await self._bac_call(

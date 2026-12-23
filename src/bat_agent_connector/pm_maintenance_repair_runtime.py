@@ -26,6 +26,7 @@ from .operations import ActionDef, NeedsAttention, OperationError, Wait
 
 ACTION = 'pm.maintenance.repair.runtime.observe'
 INTENT = 'pm.repair.runtime.origin'
+TURN = 'pm.repair.runtime.turn'
 LINK = 'pm_maintenance_repair_runtime_parent'
 MAX_BYTES = 2 * 1024 * 1024
 MAX_EVENTS = 4096
@@ -138,6 +139,46 @@ def native_prompt_text(text, agent):
     return text.strip(_RUST_WHITESPACE) if agent == 'codex' else text
 
 
+def unbound_claude(client, agent, meta):
+    """A fresh Claude session reports sdkSessionId null until its first prompt; only a host that
+    names Claude turns can bind and confirm that session after the send."""
+    return (agent == 'claude' and isinstance(meta, dict) and 'sdkSessionId' in meta and meta['sdkSessionId'] is None
+            and client.bac_supports('claudeTurnIds'))
+
+
+def bound_sdk_session(doc, assessed):
+    """The SDK session of the original turn: captured, or bound by the first event that carried one."""
+    return doc['sdk_session_id'] if doc.get('sdk_session_bound', True) else assessed['sdk_session_id']
+
+
+def client_message_id(doc):
+    # checkpoints.start_in_worktree sends the first prompt with this message ID.
+    return 'batc-' + doc['execution_operation_id']
+
+
+def checked_turn_record(record, doc):
+    """A stored host record of the original Claude prompt, which must name that session and prompt."""
+    if record is not None and (record.get('schema') != pm_runtime.CLAUDE_TURN_RECORD
+            or record.get('session_id') != doc['session_id'] or record.get('client_message_id') != client_message_id(doc)):
+        raise _bad('Original Claude turn record changed')
+    return record
+
+
+async def assess_recorded(doc, client, cursor, assess, record, store):
+    """Assess the original turn; read the host's record of a Claude prompt once the replay up to
+    ``cursor`` calls for it. A decisive reply is stored with those pages, so the decision repeats
+    from stored data. An open turn is read again at a later observation; nothing is ever resent."""
+    assessed = assess(record)
+    if assessed['reason'] != 'native_turn_record_not_read':
+        return assessed
+    record = await pm_runtime.read_claude_turn(client, doc['session_id'], client_message_id(doc), cursor)
+    if record is None:
+        raise Wait('waiting_external', 'The host record of the original Claude turn is not readable now', 15)
+    if (record['reply'] or {}).get('state') != 'open':
+        store(record)
+    return assess(record)
+
+
 async def capture(ctx, sid, text):
     """Called INSIDE the new first-send run, never its reconcile branch."""
     parent = _parent_for_execution(ctx.service, ctx.op)
@@ -164,10 +205,13 @@ async def capture(ctx, sid, text):
             raise _bad('Original BAT transport was not authenticated')
         meta = (replay.get('state') or {}).get('meta', {})
         sdk = meta.get('sdkSessionId')
-        cursor = pm_runtime.fresh_owned_send_cursor(replay, sdk, doc['confinement'])
+        unbound = unbound_claude(client, agent, meta)
+        cursor = pm_runtime.fresh_owned_send_cursor(replay, sdk, doc['confinement'], unbound=unbound)
         doc.update(status='captured', reason=None, send_cursor=cursor, sdk_session_id=sdk)
+        if unbound:
+            doc['sdk_session_bound'] = False
         doc['input_state'] = input_state(meta)
-        if doc['input_state'] is not None and not same_original_input(doc, doc['input_state'], fresh=True):
+        if (doc['input_state'] is not None or unbound) and not same_original_input(doc, doc['input_state'], fresh=True):
             raise NeedsAttention('PM_REPAIR_RUNTIME_INPUT_NOT_FRESH', 'Native input history is not a fresh original session')
     except (pm_runtime.RuntimeEvidenceError, confinement.ConfinementRefused) as exc:
         if getattr(exc, 'code', None) in {'PM_SESSION_NOT_FRESH', 'CONFINEMENT_MISMATCH'}:
@@ -238,8 +282,9 @@ def same_original_input(doc, value, *, fresh=False):
         and value['received'] == (0 if fresh else 1) and value['pending'] == 0)
 
 
-def _meta(doc, meta, *, fresh=False):
-    if (not isinstance(meta, dict) or meta.get('sdkSessionId') != doc['sdk_session_id']
+def _meta(doc, meta, *, fresh=False, sdk_session_id=None):
+    expected = doc['sdk_session_id'] if sdk_session_id is None else sdk_session_id
+    if (not isinstance(meta, dict) or meta.get('sdkSessionId') != expected
             or meta.get('isStreaming') is not False
             or fresh and (type(meta.get('numTurns')) is not int or meta['numTurns'] != 0)):
         raise _bad('Original native session or sole input is no longer proven')
@@ -471,9 +516,20 @@ async def _observe(ctx):
             return {'document_digest': repairs.checks._digest(page), 'cursor': page['cursor']}
         ctx.effect('pm.repair.runtime.page.' + str(len(rows)), save_page)
         events += replay['events']
-    assessed = pm_runtime.assess_owned_turn(doc['session_id'], doc['send_cursor'], events, replay['cursor'],
-        doc['sdk_session_id'], original_confinement=doc['confinement'], has_more=replay['has_more'],
-        expected_prompt_digest=doc.get('native_prompt_digest', doc['prompt_digest']))
+    claude = doc['confinement']['evidence']['agent'] == 'claude'
+    def assess(record):
+        return pm_runtime.assess_owned_turn(doc['session_id'], doc['send_cursor'], events, replay['cursor'],
+            doc['sdk_session_id'], original_confinement=doc['confinement'], has_more=replay['has_more'],
+            expected_prompt_digest=doc.get('native_prompt_digest', doc['prompt_digest']),
+            bind_sdk_session=doc.get('sdk_session_bound') is False, claude_turns=claude, turn_record=record)
+    def store(record):
+        def save():
+            _live(ops, parent)
+            _registry(ops, parent, doc)
+            return {'private_document': record, 'document_digest': repairs.checks._digest(record)}
+        ctx.effect(TURN, save)
+    assessed = await assess_recorded(doc, ops.context['fleet'].client(doc['host']), replay['cursor'], assess,
+        _turn_record(ops, ctx.operation_id, doc) if claude else None, store)
     if (assessed['reason'] == 'original_input_not_observed' and not any(
             event['channel'] == 'claude:turn-end' or event['channel'] == 'claude:message'
             and event['params'].get('message', {}).get('role') == 'user' for event in events)):
@@ -498,7 +554,8 @@ async def _observe(ctx):
     if final_replay['gap'] or final_replay['events'] or final_replay['has_more']:
         raise Wait('waiting_external', 'Read all original events after candidate verification before release', 1)
     meta = await asyncio.wait_for(client.invoke('claude:get-session-meta', {'sessionId': doc['session_id']}), 15)
-    _meta(doc, meta)
+    sdk_session_id = bound_sdk_session(doc, assessed)
+    _meta(doc, meta, sdk_session_id=sdk_session_id)
     def finish():
         current = repairs._operation(ops, parent['operation_id'])
         principal = _live(ops, current)
@@ -509,7 +566,7 @@ async def _observe(ctx):
             'repair_id': 'pmrp_' + parent['operation_id'][3:], 'parent_operation_id': parent['operation_id'],
             'execution_operation_id': doc['execution_operation_id'], 'observation_operation_id': ctx.operation_id,
             'host': doc['host'], 'session_id': doc['session_id'], 'registry_incarnation': doc['registry_incarnation'],
-            'origin_digest': repairs.checks._digest(doc), 'sdk_session_id': doc['sdk_session_id'],
+            'origin_digest': repairs.checks._digest(doc), 'sdk_session_id': sdk_session_id,
             'input_state': input_state(meta),
             'native_turn_id': assessed['native_turn_id'], 'send_cursor': doc['send_cursor'], 'completion_cursor': replay['cursor'],
             'event_digest': repairs.checks._digest(events), 'event_count': len(events), 'delivery': settled,
@@ -522,6 +579,18 @@ async def _observe(ctx):
             (result['recorded_at'], parent['operation_id']))
         return {**result, 'document_digest': digest}
     return ctx.effect('pm.repair.runtime.complete', finish)
+
+
+def _turn_record(ops, reader_id, doc):
+    row = ops.db.execute("SELECT response FROM operation_steps WHERE operation_id=? AND name=? AND status='succeeded'",
+        (reader_id, TURN)).fetchone()
+    if row is None:
+        return None
+    response = json.loads(row[0])
+    record = response.get('private_document')
+    if not isinstance(record, dict) or repairs.checks._digest(record) != response.get('document_digest'):
+        raise _bad('Original Claude turn record changed')
+    return checked_turn_record(record, doc)
 
 
 def proof(ops, principal, parent):

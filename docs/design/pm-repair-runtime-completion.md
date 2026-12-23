@@ -23,7 +23,8 @@ cursor through existing semaphore-safe guard reads. Unexpected input, confinemen
 drift, or a nonfresh session blocks the frame. Missing replay capability is recorded
 as unavailable; it cannot later be upgraded from an idle snapshot. Old executions
 without this original callback receipt can never acquire one retrospectively.
-Their capacity remains held.
+Their capacity remains held. When the capture itself refuses the new session, for example
+because it is not fresh, the child fails as not sent and the repair releases its capacity.
 
 One server-only registered operation, `pm.maintenance.repair.runtime.observe`, has
 scope `observe` and a stable `pm-repair-runtime:<parent-id>` key. Its target is the
@@ -48,8 +49,10 @@ idempotent; this reader has no input, interrupt or start path.
 
 Codex and, on hosts advertising [`agentTurnIds`](../PROTOCOL.md#antigravity-and-grok),
 Antigravity and Grok can supply the required native turn identity. A missing
-`payload.turnId` leaves capacity held. Claude starts remain eligible but their
-terminals lack that ID. If a program stops early, its stop reason in `claude:result`
+`payload.turnId` leaves capacity held. Claude terminals carry no turn ID. On hosts advertising
+[`claudeTurnIds`](../PROTOCOL.md#claude-turns-in-batches-and-maintenance-repairs), the host's
+record of the child's prompt supplies it. Elsewhere a Claude child fails before preparation.
+If a program stops early, its stop reason in `claude:result`
 does not override a `completed` terminal. This establishes only that the turn
 ended. Delivery, quality and candidate checks still apply.
 
@@ -107,6 +110,6 @@ neither process death nor a fixed Issue or published release.
 The proven early-SDK path is a fresh Rust Codex coding session. Its existing
 adapter trims Unicode White_Space before native turn input/echo; the immutable
 origin retains both the raw owner-request digest and explicitly labelled native
-text digest. Claude's exact-text normalization is separate. Legacy Claude hosts
-that expose no SDK identity before their first input remain unavailable for this
-completion contract; an idle SDK discovered afterward cannot adopt an old origin.
+text digest. Claude's exact-text normalization is separate. A Claude session exposes no
+SDK identity before its first input. Only a host advertising `claudeTurnIds` can bind that
+identity after the send; an idle SDK discovered afterward cannot adopt an old origin.

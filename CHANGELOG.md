@@ -13,6 +13,9 @@
 - Two Connector processes that open a journal from an earlier release at the same moment, such
   as the central service and a `batc` command after an upgrade, now both succeed. Before, one of
   them could stop with `duplicate column name` while adding the columns the new release needs.
+- Claude children of batches and maintenance repairs are confirmed on hosts that advertise
+  Claude turn IDs (`claudeTurnIds`) and refused before preparation elsewhere, and a child whose
+  new session is not fresh now fails as not sent and frees its slot or capacity.
 - Failed operations now list confirmed results by step in `completed_effects`.
   Host writes count after explicit acceptance or when a successful step accepts
   an otherwise unclassified valid reply. This list can be incomplete. A missing

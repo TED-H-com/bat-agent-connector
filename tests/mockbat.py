@@ -38,6 +38,7 @@ class MockBac:
         "bac:session-locate": "sessionLocate",
         "bac:git-observe": "gitObserve",
         "bac:agents": "agents",
+        "bac:claude-turn": "claudeTurnIds",
     }
     # The agents that run in their own programs, as a host with both installed lists them.
     AGENTS = (
@@ -71,8 +72,8 @@ class MockBac:
         self.advertisement = {"protocol": "bac/1", "minor": 0}
         self.host_id = "h_0123456789abcdef0123456789abcdef"
         self.build = {"product": "bac", "revision": "unknown", "release": "dev", "dirty": None}
-        # A host from before the agents feature has no such key and does not know its channel.
-        self.features = {name: False for name in self.CHANNELS.values() if name != "agents"}
+        # A host from before the agents or Claude turn features has no such key and does not know its channel.
+        self.features = {name: False for name in self.CHANNELS.values() if name not in ("agents", "claudeTurnIds")}
         self.limits = {
             "requestBytes": 65536, "resultBytes": 524288, "registrationBytes": 16384,
             "profiles": 256, "terminals": 4096, "locationMatches": 100,
@@ -104,6 +105,8 @@ class MockBac:
         self.append_fault = None
         self.agents = []
         self.agents_error = None
+        # bac:claude-turn records by (sessionId, clientMessageId); a callable computes the reply.
+        self.claude_turns = {}
         self.meta_agent_id = _BAC_DEFAULT
         self.models = {}
 
@@ -296,6 +299,12 @@ class MockBac:
                 return fail(self.agents_error)
             return {"ok": True, "value": {"hostId": self.host_id,
                                           "agents": copy.deepcopy(self.agents)}}, negotiated
+        if channel == "bac:claude-turn" and self.features[feature]:
+            if set(params) != {"sessionId", "clientMessageId"} or not all(
+                    isinstance(value, str) and value for value in params.values()):
+                return fail("INVALID_REQUEST", field="params")
+            turn = self.claude_turns.get((params["sessionId"], params["clientMessageId"]), {"state": "unknown"})
+            return {"ok": True, "value": copy.deepcopy(turn() if callable(turn) else turn)}, negotiated
         if not self.features[feature]:
             return fail("UNSUPPORTED_FEATURE", feature=feature)
         if self.workspace_host is None or channel == "bac:git-observe":

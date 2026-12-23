@@ -104,7 +104,8 @@ async def test_pre_and_post_hello_refusals_are_connection_local(bac_mock):
         assert (await call(first, 'bac:hello', HELLO))['ok'] is True
         for channel in channels:
             reply = await call(first, channel, {})
-            code = 'UNKNOWN_CHANNEL' if channel in ('bac:future', 'bac:agents') else 'UNSUPPORTED_FEATURE'
+            code = ('UNKNOWN_CHANNEL' if channel in ('bac:future', 'bac:agents', 'bac:claude-turn')
+                    else 'UNSUPPORTED_FEATURE')
             assert reply['error']['code'] == code
             assert (await call(second, channel, {}))['error']['code'] == 'NOT_OPTED_IN'
         assert (await call(first, 'bac:hello', HELLO))['ok'] is True

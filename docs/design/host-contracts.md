@@ -92,11 +92,12 @@ Hello's success value contains `protocol: "bac/1"`, integer `minor: 0`, a
   `unknown`; `release` is 1–64 printable ASCII bytes; `dirty` is a boolean or
   null. All four known members are required.
 - `features`: an object with the known boolean flags `workspaceRead`,
-  `workspaceAddTerminal`, `sessionLocate`, `gitObserve`, `agents`, `agentTurnIds`. A missing known flag
-  becomes false; a present non-boolean is invalid. Unknown flags are ignored.
+  `workspaceAddTerminal`, `sessionLocate`, `gitObserve`, `agents`, `agentTurnIds`, `claudeTurnIds`.
+  A missing known flag becomes false; a present non-boolean is invalid. Unknown flags are ignored.
   Hosts predating program discovery omit `agents`. The optional `agentTurnIds`
   flag describes [program turn terminals](../PROTOCOL.md#antigravity-and-grok)
-  and enables no channel.
+  and enables no channel. The optional `claudeTurnIds` flag enables
+  [`bac:claude-turn`](#claude-turn-records).
 - `limits`: an object whose values are non-negative integers, excluding booleans.
   Limit names are retained, without assuming which limits a future feature uses.
 
@@ -215,6 +216,7 @@ which calls `bac_session_locate` and filters by the bound profile.
 | `bac_workspace_read(profile_id)` | `bac:workspace-read`, `{ "profileId" }` | `workspaceRead` | `hostId`, `profileId`, `source` (`live` or `persisted`), `windowId` (string or null), `revision`, `document`, `appendTargetEligible` |
 | `bac_session_locate(session_id)` | `bac:session-locate`, `{ "sessionId" }` | `sessionLocate` | `hostId`, `locationRevision`, `disposition` (`unregistered`, `located` or `ambiguous`), `consistency` (`sequential`), `atomic` (`false`), `locations` |
 | `bac_agents()` | `bac:agents`, `{}` | `agents` | `hostId`, `agents`, `turn_ids` (from the answering connection’s hello) |
+| `bac_claude_turn(session_id, client_message_id)` | `bac:claude-turn`, `{ "sessionId", "clientMessageId" }` | `claudeTurnIds` | `state` (`unknown`, `open` or `ended`); `turnId` unless unknown; `reason` and `sdkSessionId` when ended |
 
 The agents read follows the host contract's `agents.rs`. The reply must name
 the negotiated host. Each row has a unique `id`, a `name`, a list of session
@@ -284,6 +286,21 @@ because the program controls when to ask for approval.
 After `claude:start-session` the existing working-folder check also verifies `agent.id` in
 `claude:get-session-meta`. If the host omits it or reports another agent, the Connector records
 `START_SESSION_MISMATCH`, keeps the session and sends no prompt.
+
+## Claude turn records
+
+A batch or maintenance repair child that starts Claude, explicitly or by default, needs
+`claudeTurnIds: true` in the hello of the connection that `source.resolve` reads. Otherwise
+`source.resolve` returns `CLAUDE_TURN_IDS_NOT_OFFERED` before preparing any resources, a final
+failure before dispatch. A failed connection preserves its error and blocks dispatch.
+The first-send capture accepts `meta.sdkSessionId: null` only from a host that still advertises the flag.
+
+`bac_claude_turn` validates the reply. `state` is `unknown`, `open` or `ended`. `turnId` matches
+`batp-` and 32 lowercase hexadecimal digits. An ended record has a nonempty `reason` of at most
+1,024 UTF-8 bytes without NUL, and `sdkSessionId` is such a string or `null`. Other members are
+ignored. Any other shape is an invalid reply, and an invalid record leaves the turn unknown.
+A transport failure or a retryable error is read again at the next observation. A connection that
+negotiated no `claudeTurnIds` cannot read the record, which also leaves the turn unknown.
 
 ## Tab registration through the host
 
