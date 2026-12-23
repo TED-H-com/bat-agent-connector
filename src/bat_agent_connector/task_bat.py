@@ -18,6 +18,7 @@ from typing import Any
 from bat_agent_connector import hidden_process
 
 from . import (
+    checkpoints,
     confinement,
     lifecycle,
     orchestrate,
@@ -27,6 +28,7 @@ from . import (
     service,
     task_control,
 )
+from ._bounded import exchange
 from .agent_kinds import LEAD_KINDS, PRESETS
 from .errors import BatError, TaskControlRefused, TaskDispatchCancelled, TaskIdentityMismatch, WriteRefused
 from .fleet import Fleet
@@ -93,10 +95,11 @@ class BatTaskAdapter:
         if not alias:
             raise ValueError("base_branch requires a configured SSH verification host")
         cmd = ("ssh", "-o", "BatchMode=yes", alias, "sh -lc " + shlex.quote(script))
-        proc = await hidden_process.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE,
-                                                    stderr=asyncio.subprocess.PIPE)
-        out, err = await proc.communicate()
-        if proc.returncode != 0:
+        try:
+            code, out, err = await exchange(cmd, timeout_s=checkpoints.GIT_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            raise ValueError("remote git command timed out") from None
+        if code != 0:
             raise ValueError((err or out).decode(errors="replace")[-1000:] or "remote git command failed")
         return out.decode(errors="replace").strip()
 
