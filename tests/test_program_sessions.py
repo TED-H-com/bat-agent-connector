@@ -227,9 +227,36 @@ def test_mock_rejects_unavailable_model(mock, agent):
     assert "new" not in mock.metas
 
 
-async def test_unknown_kind_has_no_echo_contract(fleet):
-    marker = await service._find_turn_marker(fleet.client("h1"), "s", "unknown", "sent", 123, tries=0)
-    assert marker["turn_marker"] is None and marker["marker_source"] == "unknown"
+@pytest.mark.parametrize("kind", [None, "other-agent"])
+@pytest.mark.parametrize("echo", [True, False])
+async def test_unlisted_turn_marker_uses_echo_evidence(fleet, mock, kind, echo):
+    sid = "sess-claude-0001"
+    if echo:
+        mock.states[sid]["messages"].append({"id": "sent", "role": "user", "content": "hello", "timestamp": 456})
+    marker = await service._find_turn_marker(fleet.client("h1"), sid, kind, "sent", 123, tries=1)
+    assert marker["turn_marker"] == "sent"
+    assert marker["marker_source"] == ("sent_message" if echo else "pending_echo")
+
+
+@pytest.mark.parametrize("preset", [None, "other-agent"])
+@pytest.mark.parametrize("action", ["send", "interrupt"])
+async def test_unlisted_session_notes(fleet, mock, preset, action):
+    from tests.conftest import adopt
+
+    sid = "sess-claude-0001"
+    adopt(sid, agent_preset=preset)
+    if preset is None:
+        mock.ws_doc["terminals"].pop(0)
+    else:
+        mock.ws_doc["terminals"][0]["agentPreset"] = preset
+    if action == "send":
+        mock.echo_sends = True
+        result = await service.session_send(fleet, "h1", sid, "hello", confirm=True)
+        assert result["note"] == "reuse message_id to retry safely; pass turn_marker as after= to session_wait/session_read"
+    else:
+        result = await service.session_interrupt(fleet, "h1", sid, "soft", confirm=True)
+        assert result["channel"] == "claude:abort-session"
+        assert result["note"] == "Codex has no soft interrupt; used abort-session (turn interrupt, session stays)"
 
 
 def test_unknown_kind_has_no_permission_contract():

@@ -733,7 +733,7 @@ async def test_answers_name_the_exact_prompt(daemon, mock):
 
 
 @pytest.mark.parametrize("preset,terminal", [
-    ("claude-code", "exact"), (None, "exact"), (None, "prefix"), (None, "unknown")])
+    ("claude-code", "exact"), (None, "exact"), (None, "prefix"), (None, "unknown"), (None, "missing")])
 async def test_a_lost_send_reply_is_settled_from_the_bat_transcript(daemon, mock, monkeypatch, preset, terminal):
     adopt(MANUAL, agent_preset=preset)
     mock.echo_sends = True
@@ -748,6 +748,8 @@ async def test_a_lost_send_reply_is_settled_from_the_bat_transcript(daemon, mock
     op, _ = send_op(daemon)
     await settle_operations(daemon.ops)
     assert daemon.ops.get(op["operation_id"])["status"] == "uncertain"
+    if terminal == "missing":
+        mock.ws_doc["terminals"].pop(0)
     if terminal == "prefix":
         mock.ws_doc["terminals"][0]["id"] = MANUAL + "-another"
     if terminal == "unknown":
@@ -756,10 +758,7 @@ async def test_a_lost_send_reply_is_settled_from_the_bat_transcript(daemon, mock
     assert daemon.ops.cancel(dashboard_principal(), op["operation_id"])["status"] == "uncertain"
     await settle_operations(daemon.ops)
     done = daemon.ops.get(op["operation_id"])
-    if terminal == "exact":
-        assert done["status"] == "succeeded" and done["result"]["settled_by"] == "bat_transcript"
-    else:
-        assert done["status"] == "uncertain"
+    assert done["status"] == "succeeded" and done["result"]["settled_by"] == "bat_transcript"
     assert len([i for i in mock.invokes if i["channel"] == "claude:send-message"]) == 1
 
 

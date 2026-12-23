@@ -621,9 +621,6 @@ async def _find_turn_marker(
         return {"turn_marker": str(baseline_ms) if baseline_ms else None,
                 "after_ms": baseline_ms, "after": iso_local(baseline_ms),
                 "marker_source": "codex_timestamp_fallback"}
-    if kind not in SIDECAR_KINDS:
-        return {"turn_marker": None, "after_ms": baseline_ms, "after": iso_local(baseline_ms),
-                "marker_source": "unknown"}
     for i in range(tries):
         try:
             meta = await _meta(c, sid)
@@ -1255,7 +1252,6 @@ async def session_send(
             "BAT Codex ignores clientMessageId; this timestamp cursor is best effort and cannot prove turn ownership"
             if kind == "codex" else
             "reuse message_id to retry safely; pass turn_marker as after= to session_wait/session_read"
-            if kind in SIDECAR_KINDS else "message correlation is unavailable for this session"
         ),
     }
 
@@ -1342,7 +1338,7 @@ async def session_interrupt(
             ok=True,
         )
     note = None
-    if mode == "soft" and kind == "codex":
+    if mode == "soft" and kind not in SIDECAR_KINDS:
         note = "Codex has no soft interrupt; used abort-session (turn interrupt, session stays)"
     return {"host": host, "session_id": sid, "mode": mode, "channel": channel, "result": r, "note": note}
 
