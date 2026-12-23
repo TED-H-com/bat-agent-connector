@@ -14,8 +14,8 @@ import math
 import re
 import time
 
-from . import catalog_sources, dashboard_sync
-from .agent_kinds import PRESETS, SESSION_KINDS
+from . import bac, catalog_sources, dashboard_sync
+from .agent_kinds import PRESETS, PROGRAM_KINDS, SESSION_KINDS
 from .iso_time import parse_datetime
 from .operations import ActionDef, OperationError
 
@@ -184,6 +184,30 @@ def _agents(raw):
             "reason": None if found else "host_has_no_supported_agent"}
 
 
+def _programs(raw):
+    agents = []
+    for row in raw["agents"]:
+        agent = row["id"]
+        if agent in PROGRAM_KINDS:
+            modes = [mode for mode, worktree in (("direct", False), ("worktree", True))
+                     if PRESETS[agent, worktree] in row["presets"]]
+            agents.append({"id": agent, "label": row["name"], "available": row["available"],
+                           "start_modes": modes})
+    return {"agents": agents}
+
+
+def _merge_agents(presets, programs):
+    if "agents" not in programs:
+        return presets
+    rows = [row for row in presets.get("agents", []) if row["id"] not in PROGRAM_KINDS]
+    rows.extend({**row, "stale": programs["stale"]} for row in programs["agents"])
+    stale = presets["stale"] or programs["stale"]
+    observed = [source["observed_at"] for source in (presets, programs) if source["observed_at"] is not None]
+    return {**presets, "agents": rows, "status": "available" if rows else "unavailable",
+            "stale": stale, "observed_at": min(observed, default=None),
+            "reason": "host_unavailable" if stale else None if rows else "host_has_no_supported_agent"}
+
+
 def _models(raw, agent):
     if not isinstance(raw, list) or len(raw) > 200:
         raise ValueError("invalid model catalog")
@@ -211,7 +235,9 @@ async def _observe(ops, host, kind, scope, channel, params, normalize, *, refres
     if row and not refresh and now - row["observed_at"] < 30:
         return {**base, **cached}
     try:
-        raw = await asyncio.wait_for(ops.context["fleet"].client(host).invoke(channel, params), 10)
+        client = ops.context["fleet"].client(host)
+        request = client.bac_agents() if channel == bac.AGENTS_CHANNEL else client.invoke(channel, params)
+        raw = await asyncio.wait_for(request, 10)
         value = normalize(raw)
     except Exception:  # noqa: BLE001 - do not expose host errors or credentials in a read model
         if catalog_sources.host_binding(ops, host) != binding:
@@ -253,19 +279,27 @@ async def read(ops, principal, host, *, agent=None, session_id=None, refresh=Fal
         session = next((item for item in rows if not item.get("stale") and not item.get("gone_at")), None)
     model = {"status": "unavailable", "models": [], "reason": "no_observed_session", "source": "bat_host",
              "observed_at": None, "stale": False}
+    binding = catalog_sources.host_binding(ops, host)
     tasks = [_observe(ops, host, "agents", "", "agent:list-presets", {}, _agents, refresh=refresh),
              _observe(ops, host, "usage", "", "agent:usage-snapshot", {},
-                      lambda raw: normalize_usage(raw, time.time()), refresh=refresh)]
+                      lambda raw: normalize_usage(raw, time.time()), refresh=refresh),
+             _observe(ops, host, "programs", "", bac.AGENTS_CHANNEL, {}, _programs, refresh=refresh)]
     if session:
         tasks.append(_observe(ops, host, "models", agent + ":" + session["session_id"],
                               "claude:get-supported-models", {"sessionId": session["session_id"]},
                               lambda raw: _models(raw, agent), refresh=refresh))
     results = await asyncio.gather(*tasks)
-    agents, usage = results[:2]
+    presets, usage, programs = results[:3]
+    # One observation may finish before the host changes while another is in flight.
+    if catalog_sources.host_binding(ops, host) != binding:
+        agents = {"source": "bat_host", "observed_at": None, "status": "unavailable",
+                  "stale": True, "reason": "host_binding_changed"}
+    else:
+        agents = _merge_agents(presets, programs)
     if session:
         from .pm_source_lineage import require_session
         require_session(ops.db, principal, host, session["session_id"])
-        model = results[2]
+        model = results[3]
     usage.setdefault("providers", [])
     agents.setdefault("agents", [])
     model.setdefault("models", [])

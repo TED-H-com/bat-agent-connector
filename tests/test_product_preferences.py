@@ -147,3 +147,90 @@ def test_subscription_normalization_does_not_guess_missing_fields():
     assert result["status"] == "unavailable"
     assert result["providers"][0]["five_hour"] is None
     assert "never-export" not in json.dumps(result)
+
+
+@pytest.fixture
+def program_host(mock):
+    from tests.mockbat import MockBac
+
+    mock.bac = MockBac()
+    mock.bac.enable_agents()
+    mock.handlers["agent:list-presets"] = lambda _: [{"id": "claude-code", "name": "Host Claude"}]
+    return mock
+
+
+async def test_program_availability_and_supported_starts_come_from_host(program_host, daemon):
+    host = program_host.bac
+    host.agents[0]["presets"] = ["agy-agent-worktree"]
+    host.agents[1]["available"] = False
+    host.agents.append(dict(host.agents[0], id="future"))
+    result = await preferences.read(daemon.ops, PERSON, "h1", agent="agy")
+    assert result["agent_catalog"]["agents"] == [
+        {"id": "claude", "label": "Host Claude"},
+        {"id": "agy", "label": "Antigravity", "available": True, "start_modes": ["worktree"], "stale": False},
+        {"id": "grok", "label": "Grok", "available": False, "start_modes": ["direct", "worktree"], "stale": False},
+    ]
+    assert result["model_catalog"]["models"] == []
+    assert result["model_catalog"]["reason"] == "no_observed_session"
+    assert "signIn" not in json.dumps(result) and "agy login" not in json.dumps(result)
+    program_host.handlers["agent:list-presets"] = lambda _: []
+    catalog = (await preferences.read(daemon.ops, PERSON, "h1", refresh=True))["agent_catalog"]
+    assert catalog["status"] == "available" and catalog["reason"] is None
+    assert [row["id"] for row in catalog["agents"]] == ["agy", "grok"]
+
+
+@pytest.mark.parametrize("failure", ["unsupported", "malformed"])
+async def test_missing_program_listing_preserves_preset_catalog(program_host, daemon, monkeypatch, failure):
+    from unittest.mock import AsyncMock
+
+    client = daemon.fleet.client("h1")
+    if failure == "unsupported":
+        del program_host.bac.features["agents"]
+        await client.close()
+    else:
+        program_host.bac.agents[0]["available"] = 1
+    listing = AsyncMock(wraps=client.bac_agents)
+    monkeypatch.setattr(client, "bac_agents", listing)
+    catalog = (await preferences.read(daemon.ops, PERSON, "h1"))["agent_catalog"]
+    listing.assert_awaited_once_with()
+    assert program_host.channels().count("bac:agents") == (failure == "malformed")
+    assert catalog["agents"] == [{"id": "claude", "label": "Host Claude"}]
+    assert not catalog["stale"] and catalog["reason"] is None
+
+
+async def test_program_cache_expires_and_failed_refresh_preserves_stale_rows(program_host, daemon):
+    async def catalog(**options):
+        return (await preferences.read(daemon.ops, PERSON, "h1", **options))["agent_catalog"]
+
+    first = await catalog()
+    assert program_host.channels().count("bac:agents") == 1
+    program_host.bac.agents[0]["available"] = False
+    assert await catalog() == first
+    assert program_host.channels().count("bac:agents") == 1
+    daemon.ops.db.execute("UPDATE product_host_observations SET observed_at=observed_at-31 WHERE kind='programs'")
+    refreshed = await catalog()
+    assert program_host.channels().count("bac:agents") == 2
+    assert refreshed["agents"][1]["available"] is False
+    program_host.bac.agents = [None]
+    stale = await catalog(refresh=True)
+    assert stale["stale"] and stale["reason"] == "host_unavailable"
+    assert stale["agents"][1:] == [dict(row, stale=True) for row in refreshed["agents"][1:]]
+    daemon.fleet.config.host("h1").profile_id = "replacement"
+    changed = await catalog()
+    assert changed["agents"] == first["agents"][:1]
+
+
+async def test_program_source_change_during_read_discards_rows(program_host, daemon, monkeypatch):
+    client = daemon.fleet.client("h1")
+    original = client.bac_agents
+
+    async def racing():
+        result = await original()
+        daemon.fleet.config.host("h1").profile_id = "changed-during-listing"
+        return result
+
+    monkeypatch.setattr(client, "bac_agents", racing)
+    catalog = (await preferences.read(daemon.ops, PERSON, "h1"))["agent_catalog"]
+    assert program_host.channels().count("bac:agents") == 1
+    assert catalog["agents"] == [] and catalog["reason"] == "host_binding_changed"
+    assert not daemon.ops.db.execute("SELECT 1 FROM product_host_observations WHERE kind='programs'").fetchone()

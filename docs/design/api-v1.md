@@ -256,6 +256,16 @@ Host-account verdict 另含 `checked_uid` 與 `channel`：status、method=sudo_e
 受限啟動缺少已查核的主機帳號時回 `CONFINEMENT_UNSUPPORTED`。啟動後若主機未確認指定代理，
 回 `START_SESSION_MISMATCH` 並保留工作階段，不送出提示詞。
 
+`GET /api/v1/hosts/{host}/preferences` 的 `agent_catalog.agents` 保留原有的
+`id`、`label`。另從已協商的 `bac:agents` 加入 Antigravity 與 Grok，
+這些項目多回傳三個欄位。`available` 是主機是否找到程式，`start_modes`
+依主機提供的 preset 列出 `direct`（在指定目錄啟動）與 `worktree`
+（由 BAT 建立工作樹），`stale` 表示本次讀取失敗而沿用上次的資料。
+清單與 preset 分開快取 30 秒，綁定主機來源，`refresh=1` 會重新讀取。
+合併後的 `observed_at` 取較早的觀測時間，任一來源過期時目錄也標示 `stale`。
+沒有清單或回覆格式錯誤且沒有可沿用資料時，仍回傳原本的 preset 目錄。
+目錄不代表已登入、已授權或可用的模型，送出前仍會重新核對主機與指定的 preset。
+
 Dashboard 依 start_effect 選啟動提示，不把所有非 verified status 當成 blocked、不在 JS 複製 reason 清單。Fallback／refusal 保留 reason code；Codex 保留原 sandbox 提示，refused 時先顯示拒絕。
 
 觀測 Part A 使用同 journal 的讀服務：MCP 只新增 inventory_session、inventory_worktree、resource_history、resource_relations 四個 tools；discovery 是 inventory_hosts 的參數。CLI 為 batc inventory/history/relations。History、relations、scope 的 GET 不呼叫 host、不寫入 journal；inventory 只保存 latest rows，沒有每 poll revisions。Dashboard 的跨專案歷史、scope 卡及 reopen/SSE 去重是 [observation.md](observation.md) 的 Part B。
