@@ -8,7 +8,7 @@ import shlex
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
-from . import hidden_process
+from ._bounded import DEVNULL, exchange
 from .deploy_status_helper import ERRORS, LIMIT, VERSION
 from .errors import ConfigError
 from .redact import redact, redact_secrets
@@ -126,41 +126,18 @@ class DeployStatus:
                 'python3 -I -S -B -c ' + shlex.quote(helper_source(binding)))
 
     async def read(self, binding):
-        process = None
-        readers = []
         try:
-            process = await hidden_process.create_subprocess_exec(*self.argv(binding), stdin=asyncio.subprocess.DEVNULL,
-                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-
-            async def bounded(stream, limit):
-                result = bytearray()
-                while chunk := await stream.read(65536):
-                    result.extend(chunk)
-                    if len(result) > limit:
-                        raise ValueError('invalid_reply')
-                return bytes(result)
-
-            async def exchange():
-                readers.extend([asyncio.create_task(bounded(process.stdout, LIMIT)),
-                                asyncio.create_task(bounded(process.stderr, 8192))])
-                out, _ = await asyncio.gather(*readers)
-                await process.wait()
-                if process.returncode:
-                    return {'error': 'host_unreachable'}
-                return validate(json.loads(out), binding)
-
-            return await asyncio.wait_for(exchange(), self.timeout_s)
+            code, out, _ = await exchange(
+                self.argv(binding), timeout_s=self.timeout_s, stdin=DEVNULL,
+                stdout_limit=LIMIT, stderr_limit=8192,
+            )
+            if code:
+                return {'error': 'host_unreachable'}
+            return validate(json.loads(out), binding)
         except (OSError, asyncio.TimeoutError):
             return {'error': 'host_unreachable'}
         except (ValueError, TypeError, KeyError, RecursionError):
             return {'error': 'invalid_reply'}
-        finally:
-            if process is not None and process.returncode is None:
-                process.kill()
-                await process.wait()
-            for reader in readers:
-                reader.cancel()
-            await asyncio.gather(*readers, return_exceptions=True)
 
     async def document(self, host=None):
         if host is not None and host not in self.bindings:

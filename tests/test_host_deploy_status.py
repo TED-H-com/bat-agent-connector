@@ -9,6 +9,7 @@ import pytest
 
 from bat_agent_connector import deploy_status as deploy_status_mod
 from bat_agent_connector import deploy_status_helper as helper
+from bat_agent_connector import hidden_process
 from bat_agent_connector.cli import build_parser, main
 from bat_agent_connector.errors import ConfigError
 from tests.test_api_v1 import daemon, http  # noqa: F401
@@ -127,6 +128,8 @@ class Stream:
 
 
 class Process:
+    stdin = None
+
     def __init__(self, out=b'', err=b'', blocked=False):
         self.stdout, self.stderr = Stream(out), Stream(err)
         self.returncode = None
@@ -158,7 +161,7 @@ async def test_ssh_transport_and_failures(binding, monkeypatch):
         async def spawn(*args, **kwargs):
             assert args == argv
             return process
-        monkeypatch.setattr(deploy_status_mod.hidden_process, 'create_subprocess_exec', spawn)
+        monkeypatch.setattr(hidden_process, 'create_subprocess_exec', spawn)
         result = await collector.document('worker')
         assert result['hosts'][0].get('error') == error
         assert process.joined
@@ -212,7 +215,7 @@ async def test_cancel_kills_and_joins(binding, monkeypatch):
     async def spawn(*args, **kwargs):
         started.set()
         return process
-    monkeypatch.setattr(deploy_status_mod.hidden_process, 'create_subprocess_exec', spawn)
+    monkeypatch.setattr(hidden_process, 'create_subprocess_exec', spawn)
     task = asyncio.create_task(deploy_status_mod.DeployStatus({'worker': binding}).document())
     try:
         await asyncio.wait_for(started.wait(), timeout=30)
