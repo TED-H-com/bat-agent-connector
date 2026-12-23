@@ -34,7 +34,7 @@ from .errors import BatError, TaskControlRefused, TaskDispatchCancelled, TaskIde
 from .fleet import Fleet
 from .operations import AMBIGUOUS, AmbiguousOutcome, StepFailed, _error_code
 from .redact import redact_secrets
-from .safety import Audit
+from .safety import Audit, report_effect
 from .task_handoff import history_excerpt, ledger_summary, original_words_archive
 from .task_verifier import ObservedVerifier, VerificationSettings, classify_failure, failure_tail
 
@@ -132,6 +132,8 @@ class BatTaskAdapter:
         identity = await self.verifier.identity(task, path)
         if not identity or not identity.get("clean"):
             raise ValueError("connector-created worktree identity is unavailable or dirty")
+        if re.fullmatch(r"[0-9a-f]{40}", identity.get("candidate_commit") or ""):
+            report_effect("git:worktree-add")
         result = {"path": path, "branch": branch, "base_commit": identity["candidate_commit"],
                   "base_branch": base}
         if self.journal:
@@ -190,6 +192,8 @@ class BatTaskAdapter:
         if (len(lines) != 2 or not re.fullmatch(r"[0-9a-f]{40}", lines[0])
                 or lines[1] not in {"removed", "already_removed"}):
             raise ValueError("external worktree cleanup proof unavailable")
+        if lines[1] == "removed":
+            report_effect("git:update-ref")
         return {"path": path, "branch": branch, "retained_ref": retained_ref,
                 "commit": lines[0], "mode": lines[1]}
 

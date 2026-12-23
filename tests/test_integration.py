@@ -1393,3 +1393,45 @@ async def test_unoffered_agent_precedes_repair_worktree(world, agent):
     assert (op["status"], op["error_code"]) == ("failed", "AGENT_NOT_OFFERED")
     assert not any(step["name"] == "repair.prepare" for step in op["steps"])
     assert "claude:start-session" not in world.mock.channels()
+
+
+@pytest.mark.parametrize("kind", ["push", "repair"])
+async def test_git_effect_requires_a_confirmed_change(world, monkeypatch, kind):
+    from tests.test_operation_effects import step_effects
+
+    w = world
+    original = w.runner.run
+
+    async def answer(host, script, timeout_s=None):
+        if script.startswith(f"# batc-int:{kind} ") and reply is not None:
+            return reply
+        return await original(host, script, timeout_s)
+
+    monkeypatch.setattr(w.runner, "run", answer)
+    if kind == "push":
+        from bat_agent_connector.operations import ActionDef
+        area = integration.Area(w.d.ops, integration._integrate_repo(w.d.ops, "o/r"), "h1")
+
+        async def push(ctx):
+            await integration._push(ctx, area, "123456789abc", "feature-1", w.f1, w.H, [])
+            return {}
+
+        w.d.ops.register(ActionDef("fixture", "integrate", "test", push))
+        replies = ["moved other", "unknown", "already " + w.H, "rc 0\n=\tHEAD:refs/heads/feature-1\t[up to date]"]
+        success = f"rc 0\n \t{w.H}:refs/heads/feature-1\t{w.f1}..{w.H}"
+    else:
+        _, conflict, _, _ = await conflicted(w)
+        replies = ["error DESTINATION_MANUAL", "unknown"]
+        success = None  # run the actual repair script
+    for reply in [*replies, success]:
+        if kind == "push":
+            op, _ = w.d.ops.create(OPERATOR, action="fixture", idempotency_key=reply)
+            await settle_operations(w.d.ops)
+            op = w.d.ops.get(op["operation_id"])
+        else:
+            op = await w.run("integration.handoff", {"operation_id": conflict["operation_id"]}, {"agent": "claude"})
+        effects = step_effects(w.d.ops, op["operation_id"])
+        rows = [v for k, v in effects.items() if k.startswith(kind + ".")]
+        if reply == success:
+            assert op["status"] == "succeeded", op["status_reason"]
+        assert rows == [None if reply != success else ["git:push" if kind == "push" else "git:worktree-add"]], op

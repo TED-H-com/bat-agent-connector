@@ -104,3 +104,30 @@ Standalone failover／task no-key 仍是下一片，不借此開回 raw fallback
 沒有正向 loaded 證據時，後來出現的 runtime 不可被本操作 stop；partial metadata 的缺值後來補上也視為
 身分改變。這項比較在初次 stop 檢查、最後 frame 及重啟讀回皆成立。已成功的 children 保留，cleanup
 回報 retained，worktree 與 capacity 不自動退休；穩定的 unloaded readback 仍可用於原操作的退休證據。
+
+## 已完成的外部效果 / Completed external effects
+
+每個步驟在結算的同一筆交易寫入 `operation_steps.effects`。有觀測結果時，以 JSON
+陣列按首次完成順序記錄最多 32 個不重複的名稱，沒有時為 SQL `NULL`。同一個步驟
+可以先完成一個動作，再因下一個動作被拒而失敗。正常回覆內確認拒絕的 frame
+會撤銷該通道最近一次回報。查回結算時合併 `reconciled`，若原回覆遺失，可能只有
+這個名稱。它表示由讀回判定結果，並不證明多執行了一次。
+
+| 來源 | 回報條件與名稱 |
+| --- | --- |
+| BAT 與 BAC 寫入 | 已答覆的寫入使用 canonical channel，例如 `worktree:create`、`claude:client-resume`。 |
+| GitHub | 成功的寫入記為 `github:create-pull`（原始 201）、`github:create-issue`、`github:create-comment`、`github:update-pull`、`github:merge-pull`、`github:dispatch-workflow`。 |
+| 分支推送 | 發布 PR 或整合推送已落地記為 `git:push`。整合回覆已在目標或 up-to-date 時略過。 |
+| Git 工作樹 | 整合衝突修復、checkpoint、task、已發布版本同步的工作樹回執記為 `git:worktree-add`。 |
+| Git 參照 | task 清理保留的 ref（removed）與同步固定的已發布 ref（fetch）記為 `git:update-ref`。already_removed 和純查詢不回報。同步的 prepare 另記工作樹。 |
+| Artifact | 新建並同步 manifest 才記 `artifact:publish`。接收端確認本次傳輸已關閉且檔案身分、長度與摘要相符才記 `artifact:transfer`。既有 manifest 或檔案略過。 |
+
+「已完成」指回執能證明的結果。整合修復的 HEAD、checkpoint 的 HEAD 與變更數、
+task 建立的成功狀態與乾淨工作樹，以及同步的固定 ref 和工作樹回執，都無法區分
+本次建立或已存在。task 的 removed 也可能沿用既有保留 ref。這些情況仍回報。
+同步共用 Git helper 的一般、PM 和 native 路徑按相同規則判讀寫入回執。
+
+不回報 / Does not report：`cleanup_host.py` 清理刪除與其保留處理可重複執行至相同結果，
+`pm_revision_host.py` 的 revision refs 屬於 Connector 內部記錄，`native_process.py`
+與 `goose_acp.py` 的程序啟動由 session 啟動本身的回執涵蓋。單純讀取、拒絕與無法判讀的
+結果不產生新的外部效果名稱。

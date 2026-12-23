@@ -12,6 +12,18 @@ from importlib import resources
 
 from . import checkpoints
 from .operations import RERUN, AmbiguousOutcome, NeedsAttention
+from .safety import report_effect
+
+
+def report_preparation(plan, phase, receipt):
+    """Only the two write replies of the shared Git helper prove a prepared resource."""
+    if not isinstance(receipt, dict) or receipt.get("clone_path") != plan["clone_path"]:
+        return
+    if phase == "fetch" and receipt.get("pinned") is True and receipt.get("source_sha") == plan["source_sha"]:
+        report_effect("git:update-ref")
+    if (phase == "prepare" and receipt.get("head") == plan["source_sha"]
+            and receipt.get("branch") == plan["branch"] and receipt.get("worktree_path") == plan["worktree_path"]):
+        report_effect("git:worktree-add")
 
 
 async def prepare_published(ctx, plan, call):
@@ -116,6 +128,7 @@ async def _call(ctx, plan, phase, check, creation=None):
         if result['error'] == 'REPOSITORY_HOST_UNCERTAIN':
             raise AmbiguousOutcome('Native carrier host effect is unproven')
         raise NeedsAttention(result['error'], 'Managed carrier requires review')
+    report_preparation(plan, phase, result['result'])
     return result['result']
 
 

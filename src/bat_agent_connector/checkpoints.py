@@ -42,6 +42,7 @@ from .operations import (
 )
 from .redact import redact, redact_secrets
 from .resource_policy import norm
+from .safety import report_effect
 
 SHA = re.compile(r"[0-9a-f]{40}")
 CHECKPOINT_ID = re.compile(r"cp_[0-9a-f]{32}")
@@ -751,7 +752,10 @@ async def _run_continue(ctx: OpContext) -> dict:
                 raise StepFailed(code, PREPARE_REFUSALS.get(code, f"{code} {detail}".strip()))
         if len(lines) < 2 or not SHA.fullmatch(lines[-2]):
             raise StepFailed("GIT_FAILED", "the worktree script did not report its HEAD")
-        return {"head": lines[-2], "dirty": int(lines[-1]) if lines[-1].isdigit() else -1}
+        dirty = int(lines[-1]) if lines[-1].isdigit() else -1
+        if dirty >= 0:
+            report_effect("git:worktree-add")
+        return {"head": lines[-2], "dirty": dirty}
 
     async def reprepare(_request: dict) -> dict:
         return RERUN  # the script is idempotent: it finds the clone and worktree it made and reports them

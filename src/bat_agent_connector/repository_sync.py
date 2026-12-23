@@ -305,6 +305,7 @@ async def host_call(ctx, plan, phase):
         if result["error"] == "REPOSITORY_HOST_UNCERTAIN":
             raise AmbiguousOutcome("published repository host effect is unproven")
         raise NeedsAttention(result["error"], "published repository carrier requires review")
+    native_carrier.report_preparation(plan, phase, result["result"])
     return result["result"]
 
 

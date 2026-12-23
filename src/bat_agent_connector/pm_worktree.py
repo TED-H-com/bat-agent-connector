@@ -206,6 +206,7 @@ async def _host_call(ctx, plan, phase, *, check, snapshot=None, revision=None):
         raise NeedsAttention(result["error"], "The PM-owned carrier requires review")
     if not isinstance(result.get("result"), dict):
         raise AmbiguousOutcome("PM carrier host returned no result")
+    native_carrier.report_preparation(plan, phase, result["result"])
     return result["result"]
 
 

@@ -38,6 +38,7 @@ from .operations import (
     Wait,
     _canonical,
 )
+from .safety import report_effect
 
 SHA = re.compile(r"[0-9a-f]{40}")
 PREVIEW_ID = re.compile(r"ipv_[0-9a-f]{32}")
@@ -296,7 +297,8 @@ set -- $(git version | sed -n 's/^git version \\([0-9]*\\)\\.\\([0-9]*\\).*/\\1 
 echo "gitver $1.$2"
 """
 
-    async def run(self, script: str, *, long: bool = False, mutation: bool = False) -> list[str]:
+    async def run(self, script: str, *, long: bool = False, mutation: bool = False,
+                  effect: str | None = None) -> list[str]:
         runner = self.ops.context["git_runner"]
         lock = _area_locks.setdefault((self.host, self.path), asyncio.Lock())
         async with lock:
@@ -317,6 +319,8 @@ echo "gitver $1.$2"
                 raise StepFailed(code, f"{code} {detail}".strip())
         if "unreadable" in lines:
             raise AmbiguousOutcome("the remote or a source could not be read")
+        if effect and any(re.fullmatch(r"head [0-9a-f]{40}", line) for line in lines):
+            report_effect(effect)
         return lines
 
 
@@ -1256,7 +1260,11 @@ async def _push(ctx: OpContext, area: Area, tag: str, head_ref: str, base: str, 
             execution_sources.revalidate(ops, sources)
             from .pm_delivery_lineage import record
             record(ctx, head, "push_intent")
-            return parse_push(await area.run(push_script(area, tag, head_ref, base, head), mutation=True), head, head_ref, base)
+            lines = await area.run(push_script(area, tag, head_ref, base, head), mutation=True)
+            result = parse_push(lines, head, head_ref, base)
+            if result["outcome"] in {"pushed", "pushed_on_other_base", "pushed_recreated"} and "via" not in result:
+                report_effect("git:push")
+            return result
 
         async def readback(_request: dict) -> dict | None:
             out = await area.run(readback_script(area, tag, head_ref, base, head))
@@ -1619,7 +1627,8 @@ async def _run_handoff(ctx: OpContext) -> dict:
 
     async def prepare() -> dict:
         ctx.require_controller()
-        return {"lines": await area.run(repair_script(area, r12, pv["head_ref"], wt, branch, prev, src["pin"]), mutation=True)}
+        script = repair_script(area, r12, pv["head_ref"], wt, branch, prev, src["pin"])
+        return {"lines": await area.run(script, mutation=True, effect="git:worktree-add")}
 
     async def rerun(_request: dict) -> dict:
         return RERUN  # finds the worktree it made and reports it
