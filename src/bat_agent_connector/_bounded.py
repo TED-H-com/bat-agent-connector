@@ -79,10 +79,11 @@ async def exchange(command, *, timeout_s, request=None, content=b"", stdout_limi
         return prefix + bytes(output)
 
     async def write(stream):
-        stream.write(request)
-        await stream.drain()
-        # A helper can reject an upload after reading just the request.
+        # A helper can reply and exit before reading the request or the upload;
+        # its reply and exit code decide.
         with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+            stream.write(request)
+            await stream.drain()
             for offset in range(0, len(content), 65536):
                 stream.write(content[offset:offset + 65536])
                 await stream.drain()

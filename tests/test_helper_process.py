@@ -265,6 +265,12 @@ sys.exit(3)""")
     assert result == (3, b"o"*500000, b"e"*8)
 
 
+async def test_exchange_reply_before_request_read(ssh):
+    ssh("print('refused', flush=True); sys.exit(4)")
+    result = await _bounded.exchange(("ssh",), timeout_s=10, request=b"r" * (2 * 1024 * 1024))
+    assert result == (4, b"refused\n", b"")
+
+
 async def test_exchange_spawn_error(ssh):
     with pytest.raises(FileNotFoundError):
         await _bounded.exchange(("ssh",), timeout_s=5)
