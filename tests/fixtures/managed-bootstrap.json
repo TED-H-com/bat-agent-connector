@@ -987,6 +987,7 @@
       "cancelled"
     ],
     "connection_contract_version": 1,
+    "profile_follow_contract_version": 1,
     "connection_effect_kinds": [
       {
         "kind": "reference_detach",

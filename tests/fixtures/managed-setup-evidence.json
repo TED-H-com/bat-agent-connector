@@ -47,6 +47,7 @@
       "preview_contract_version": 1,
       "discovery_contract_version": 1,
       "connection_contract_version": 1,
+      "profile_follow_contract_version": 1,
       "hosts": [
         {
           "name": "fixture",
@@ -126,7 +127,10 @@
             }
           },
           "token_available": true,
-          "ssh_alias": null
+          "ssh_alias": null,
+          "source": {
+            "kind": "manual"
+          }
         }
       ],
       "repositories": [],
@@ -143,6 +147,7 @@
       "preview_contract_version": 1,
       "discovery_contract_version": 1,
       "connection_contract_version": 1,
+      "profile_follow_contract_version": 1,
       "hosts": [
         {
           "name": "fixture",
@@ -222,7 +227,10 @@
             }
           },
           "token_available": true,
-          "ssh_alias": null
+          "ssh_alias": null,
+          "source": {
+            "kind": "manual"
+          }
         }
       ],
       "repositories": [],
@@ -239,6 +247,7 @@
       "preview_contract_version": 1,
       "discovery_contract_version": 1,
       "connection_contract_version": 1,
+      "profile_follow_contract_version": 1,
       "hosts": [
         {
           "name": "fixture",
@@ -318,7 +327,10 @@
             }
           },
           "token_available": true,
-          "ssh_alias": null
+          "ssh_alias": null,
+          "source": {
+            "kind": "manual"
+          }
         }
       ],
       "repositories": [],
@@ -338,6 +350,7 @@
         "preview_contract_version": 1,
         "discovery_contract_version": 1,
         "connection_contract_version": 1,
+        "profile_follow_contract_version": 1,
         "hosts": [
           {
             "name": "fixture",
@@ -417,7 +430,10 @@
               }
             },
             "token_available": true,
-            "ssh_alias": "fixture-bat"
+            "ssh_alias": "fixture-bat",
+            "source": {
+              "kind": "manual"
+            }
           }
         ],
         "repositories": [
@@ -496,6 +512,9 @@
               "gap": "sandbox_enforcement_unverified"
             }
           }
+        },
+        "source": {
+          "kind": "manual"
         }
       },
       "work": {
@@ -513,6 +532,7 @@
         "preview_contract_version": 1,
         "discovery_contract_version": 1,
         "connection_contract_version": 1,
+        "profile_follow_contract_version": 1,
         "hosts": [
           {
             "name": "fixture",
@@ -592,7 +612,10 @@
               }
             },
             "token_available": true,
-            "ssh_alias": "fixture-bat"
+            "ssh_alias": "fixture-bat",
+            "source": {
+              "kind": "manual"
+            }
           }
         ],
         "repositories": [
@@ -671,6 +694,9 @@
               "gap": "sandbox_enforcement_unverified"
             }
           }
+        },
+        "source": {
+          "kind": "manual"
         }
       },
       "work": {
@@ -688,6 +714,7 @@
         "preview_contract_version": 1,
         "discovery_contract_version": 1,
         "connection_contract_version": 1,
+        "profile_follow_contract_version": 1,
         "hosts": [
           {
             "name": "fixture",
@@ -767,7 +794,10 @@
               }
             },
             "token_available": true,
-            "ssh_alias": "fixture-bat"
+            "ssh_alias": "fixture-bat",
+            "source": {
+              "kind": "manual"
+            }
           }
         ],
         "repositories": [
@@ -846,6 +876,9 @@
               "gap": "sandbox_enforcement_unverified"
             }
           }
+        },
+        "source": {
+          "kind": "manual"
         }
       },
       "work": {
@@ -873,6 +906,7 @@
         "preview_contract_version": 1,
         "discovery_contract_version": 1,
         "connection_contract_version": 1,
+        "profile_follow_contract_version": 1,
         "hosts": [
           {
             "name": "fixture",
@@ -952,7 +986,10 @@
               }
             },
             "token_available": true,
-            "ssh_alias": "fixture-bat"
+            "ssh_alias": "fixture-bat",
+            "source": {
+              "kind": "manual"
+            }
           },
           {
             "name": "fixture-second",
@@ -1032,7 +1069,10 @@
               }
             },
             "token_available": true,
-            "ssh_alias": null
+            "ssh_alias": null,
+            "source": {
+              "kind": "manual"
+            }
           }
         ],
         "repositories": [
@@ -1073,6 +1113,7 @@
         "preview_contract_version": 1,
         "discovery_contract_version": 1,
         "connection_contract_version": 1,
+        "profile_follow_contract_version": 1,
         "hosts": [
           {
             "name": "fixture",
@@ -1152,7 +1193,10 @@
               }
             },
             "token_available": true,
-            "ssh_alias": "fixture-bat"
+            "ssh_alias": "fixture-bat",
+            "source": {
+              "kind": "manual"
+            }
           }
         ],
         "repositories": [
@@ -1231,6 +1275,9 @@
               "gap": "sandbox_enforcement_unverified"
             }
           }
+        },
+        "source": {
+          "kind": "manual"
         }
       },
       "work": {
@@ -1260,6 +1307,7 @@
         "preview_contract_version": 1,
         "discovery_contract_version": 1,
         "connection_contract_version": 1,
+        "profile_follow_contract_version": 1,
         "hosts": [
           {
             "name": "fixture",
@@ -1339,7 +1387,10 @@
               }
             },
             "token_available": true,
-            "ssh_alias": "fixture-bat"
+            "ssh_alias": "fixture-bat",
+            "source": {
+              "kind": "manual"
+            }
           }
         ],
         "repositories": [
@@ -1418,6 +1469,9 @@
               "gap": "sandbox_enforcement_unverified"
             }
           }
+        },
+        "source": {
+          "kind": "manual"
         }
       },
       "work": {
@@ -1444,6 +1498,7 @@
         "preview_contract_version": 1,
         "discovery_contract_version": 1,
         "connection_contract_version": 1,
+        "profile_follow_contract_version": 1,
         "hosts": [
           {
             "name": "fixture",
@@ -1523,7 +1578,10 @@
               }
             },
             "token_available": true,
-            "ssh_alias": "fixture-bat"
+            "ssh_alias": "fixture-bat",
+            "source": {
+              "kind": "manual"
+            }
           }
         ],
         "repositories": [
@@ -1602,6 +1660,9 @@
               "gap": "sandbox_enforcement_unverified"
             }
           }
+        },
+        "source": {
+          "kind": "manual"
         }
       },
       "work": {
@@ -1631,6 +1692,7 @@
         "preview_contract_version": 1,
         "discovery_contract_version": 1,
         "connection_contract_version": 1,
+        "profile_follow_contract_version": 1,
         "hosts": [
           {
             "name": "fixture",
@@ -1710,7 +1772,10 @@
               }
             },
             "token_available": true,
-            "ssh_alias": "fixture-bat"
+            "ssh_alias": "fixture-bat",
+            "source": {
+              "kind": "manual"
+            }
           }
         ],
         "repositories": [
@@ -1789,6 +1854,9 @@
               "gap": "sandbox_enforcement_unverified"
             }
           }
+        },
+        "source": {
+          "kind": "manual"
         }
       },
       "work": {
@@ -1815,6 +1883,7 @@
         "preview_contract_version": 1,
         "discovery_contract_version": 1,
         "connection_contract_version": 1,
+        "profile_follow_contract_version": 1,
         "hosts": [
           {
             "name": "fixture",
@@ -1894,7 +1963,10 @@
               }
             },
             "token_available": true,
-            "ssh_alias": "fixture-bat"
+            "ssh_alias": "fixture-bat",
+            "source": {
+              "kind": "manual"
+            }
           }
         ],
         "repositories": [
@@ -1973,6 +2045,9 @@
               "gap": "sandbox_enforcement_unverified"
             }
           }
+        },
+        "source": {
+          "kind": "manual"
         }
       },
       "work": {
@@ -1999,6 +2074,7 @@
         "preview_contract_version": 1,
         "discovery_contract_version": 1,
         "connection_contract_version": 1,
+        "profile_follow_contract_version": 1,
         "hosts": [
           {
             "name": "fixture",
@@ -2078,7 +2154,10 @@
               }
             },
             "token_available": true,
-            "ssh_alias": "fixture-bat"
+            "ssh_alias": "fixture-bat",
+            "source": {
+              "kind": "manual"
+            }
           }
         ],
         "repositories": [
@@ -2157,6 +2236,9 @@
               "gap": "sandbox_enforcement_unverified"
             }
           }
+        },
+        "source": {
+          "kind": "manual"
         }
       },
       "work": {
@@ -2183,6 +2265,7 @@
         "preview_contract_version": 1,
         "discovery_contract_version": 1,
         "connection_contract_version": 1,
+        "profile_follow_contract_version": 1,
         "hosts": [
           {
             "name": "fixture",
@@ -2262,7 +2345,10 @@
               }
             },
             "token_available": false,
-            "ssh_alias": "fixture-bat"
+            "ssh_alias": "fixture-bat",
+            "source": {
+              "kind": "manual"
+            }
           }
         ],
         "repositories": [
@@ -2341,6 +2427,9 @@
               "gap": "sandbox_enforcement_unverified"
             }
           }
+        },
+        "source": {
+          "kind": "manual"
         }
       },
       "work": {
@@ -2367,6 +2456,7 @@
         "preview_contract_version": 1,
         "discovery_contract_version": 1,
         "connection_contract_version": 1,
+        "profile_follow_contract_version": 1,
         "hosts": [
           {
             "name": "fixture",
@@ -2446,7 +2536,10 @@
               }
             },
             "token_available": true,
-            "ssh_alias": "fixture-bat"
+            "ssh_alias": "fixture-bat",
+            "source": {
+              "kind": "manual"
+            }
           }
         ],
         "repositories": [
@@ -2525,6 +2618,9 @@
               "gap": "sandbox_enforcement_unverified"
             }
           }
+        },
+        "source": {
+          "kind": "manual"
         }
       },
       "work": {
@@ -2551,6 +2647,7 @@
         "preview_contract_version": 1,
         "discovery_contract_version": 1,
         "connection_contract_version": 1,
+        "profile_follow_contract_version": 1,
         "hosts": [
           {
             "name": "fixture",
@@ -2630,7 +2727,10 @@
               }
             },
             "token_available": true,
-            "ssh_alias": "fixture-bat"
+            "ssh_alias": "fixture-bat",
+            "source": {
+              "kind": "manual"
+            }
           }
         ],
         "repositories": [
@@ -2709,6 +2809,9 @@
               "gap": "sandbox_enforcement_unverified"
             }
           }
+        },
+        "source": {
+          "kind": "manual"
         }
       },
       "work": {
@@ -2735,6 +2838,7 @@
         "preview_contract_version": 1,
         "discovery_contract_version": 1,
         "connection_contract_version": 1,
+        "profile_follow_contract_version": 1,
         "hosts": [
           {
             "name": "fixture",
@@ -2814,7 +2918,10 @@
               }
             },
             "token_available": true,
-            "ssh_alias": "fixture-bat"
+            "ssh_alias": "fixture-bat",
+            "source": {
+              "kind": "manual"
+            }
           }
         ],
         "repositories": [
@@ -2893,6 +3000,9 @@
               "gap": "sandbox_enforcement_unverified"
             }
           }
+        },
+        "source": {
+          "kind": "manual"
         }
       },
       "work": {
@@ -2919,6 +3029,7 @@
         "preview_contract_version": 1,
         "discovery_contract_version": 1,
         "connection_contract_version": 1,
+        "profile_follow_contract_version": 1,
         "hosts": [
           {
             "name": "fixture",
@@ -2998,7 +3109,10 @@
               }
             },
             "token_available": true,
-            "ssh_alias": "fixture-bat"
+            "ssh_alias": "fixture-bat",
+            "source": {
+              "kind": "manual"
+            }
           }
         ],
         "repositories": [
@@ -3077,6 +3191,9 @@
               "gap": "sandbox_enforcement_unverified"
             }
           }
+        },
+        "source": {
+          "kind": "manual"
         }
       },
       "work": {
@@ -3103,6 +3220,7 @@
         "preview_contract_version": 1,
         "discovery_contract_version": 1,
         "connection_contract_version": 1,
+        "profile_follow_contract_version": 1,
         "hosts": [
           {
             "name": "fixture",
@@ -3182,7 +3300,10 @@
               }
             },
             "token_available": true,
-            "ssh_alias": "fixture-bat"
+            "ssh_alias": "fixture-bat",
+            "source": {
+              "kind": "manual"
+            }
           }
         ],
         "repositories": [
@@ -3261,6 +3382,9 @@
               "gap": "sandbox_enforcement_unverified"
             }
           }
+        },
+        "source": {
+          "kind": "manual"
         }
       },
       "work": {

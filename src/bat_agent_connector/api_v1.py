@@ -42,6 +42,7 @@ from .connection_contract import BOUNDS as CONNECTION_BOUNDS
 from .connection_contract import CONTRACT as CONNECTION_CONTRACT
 from .connection_contract import VERSION as CONNECTION_VERSION
 from .connection_contract import decode_native_json
+from .connection_sources import PROFILE_FOLLOW_VERSION
 from .errors import BatError, ResourceReadOnly
 from .operations import STATES, OperationError
 from .updater import connector_update_status
@@ -1441,6 +1442,7 @@ class ApiV1:
                                               "readiness": self.daemon.ops.context["artifact_host"].readiness.get(h)} for h in fleet.config.hosts]},
                      "identity": dashboard_sync.identity(self.daemon.journal, principal),
                      "actions": actions, "operation_statuses": list(STATES), "connection_contract_version": CONNECTION_VERSION,
+                     "profile_follow_contract_version": PROFILE_FOLLOW_VERSION,
                      "connection_effect_kinds": [{"kind": kind, "contract_version": CONNECTION_CONTRACT["v2"]["contract_version"],
                          "action": effect["action"]} for kind, effect in CONNECTION_CONTRACT["v2"]["effect_kinds"].items()],
                      "cleanup": {"preview_ttl_s": cleanup.TTL_S, "max_items": cleanup.MAX_ITEMS, "restore": False,

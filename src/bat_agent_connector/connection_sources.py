@@ -394,6 +394,9 @@ class ProfileSource:
     state: str
 
 
+# Announces follow_profile on hosts, source on host rows and ssh_route/hosts on profile rows.
+PROFILE_FOLLOW_VERSION = 1
+
 # Every state a following host can be refused with: the reader's own reasons
 # pass through unchanged, plus the three outcomes of the comparison.
 PROFILE_SOURCE_STATES = frozenset({
@@ -449,3 +452,16 @@ def profile_source(host, *, catalogs: dict | None = None) -> ProfileSource | Non
     except (ValueError, ConfigError):
         same = False
     return ProfileSource(ident, profile["name"], "" if same else "PROFILE_DRIFT")
+
+
+def host_source(host, catalogs: dict | None = None) -> dict:
+    """Where a configured host's connection comes from, as shown on host rows.
+
+    For a host that refers to a profile but does not follow it, ``state`` is
+    information only; nothing is refused.
+    """
+    source = profile_source(host, catalogs=catalogs)
+    if source is None:
+        return {"kind": "manual"}
+    return {"kind": "bat_profile", "profile_id": source.profile_id, "profile_name": source.name,
+            "follow": host.follow_profile, "state": source.state}

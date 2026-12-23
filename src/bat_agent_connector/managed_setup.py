@@ -28,9 +28,14 @@ from .config import git_transport, normalize_fingerprint, parse_config, tomllib
 from .connection_contract import VERSION as CONNECTION_VERSION
 from .connection_endpoints import setup_endpoint
 from .connection_sources import (
+    PROFILE_FOLLOW_VERSION,
+    PROFILE_SOURCE_STATES,
     SourceUnavailable,
     TokenMode,
-    read_profile_index,
+    host_source,
+    profile_reference,
+    profile_source,
+    read_profile_catalog,
     read_token_store,
     select_profiles_directory,
 )
@@ -115,12 +120,20 @@ def _text(value, field, maximum=256):
     return value
 
 
-def _profiles(document):
+def _profiles(document, *, catalogs=None, hosts=None):
+    """Listed application profiles. With ``hosts`` (the configured host tables), each
+    row also says whether it has an SSH route and which central hosts refer to it."""
     try:
         directory = _profile_directory(document)
     except SourceUnavailable as error:
         return [], str(error)
-    listing = read_profile_index(directory)
+    if catalogs is None:
+        catalog = read_profile_catalog(directory)
+    elif directory in catalogs:
+        catalog = catalogs[directory]
+    else:
+        catalog = catalogs[directory] = read_profile_catalog(directory)
+    listing = catalog.listing
     if listing.reason in {"PROFILE_INDEX_INVALID", "PROFILE_INDEX_UNAVAILABLE"}:
         return [], "BAT profiles are unavailable; enter the host and its trusted fingerprint"
     store = read_token_store(directory, mode=TokenMode.ADMISSION)
@@ -131,7 +144,11 @@ def _profiles(document):
             "url": profile["endpoint"]["url"], "fingerprint": profile["fingerprint"],
             "profile_id": profile["remote_profile_id"],
             "token_available": token.state == "available", "token_state": token.state})
+        if hosts is not None:
+            result[-1].update(ssh_route=profile["id"] in catalog.ssh_routes, hosts=[
+                name for name, host in hosts.items() if profile_reference(host.token_ref) == profile["id"]])
     return result, (None if result else "No complete remote BAT profiles were found")
+
 
 
 def _busy(daemon, operation_id=""):
@@ -188,7 +205,10 @@ def _connection_observation(daemon, name, host):
     failure = row.get("failure_reason") or "unknown" if row and not row.get("reachable") else None
     for name_ in ("transport", "service", "trust_sign_in"):
         facets[name_] = fact("ready" if reason is None else "unknown", reason)
-    if failure:
+    if failure in PROFILE_SOURCE_STATES:
+        # The profile check refused before any socket; say so by its own code.
+        facets["transport"] = fact("unavailable", failure)
+    elif failure:
         axis = {"transport": "transport", "tls_trust": "trust_sign_in", "auth_or_protocol": "trust_sign_in",
                 "credential_missing": "trust_sign_in", "service_refused": "service", "service_timeout": "service"}.get(failure)
         if axis:
@@ -207,7 +227,8 @@ def _connection_observation(daemon, name, host):
 def state(daemon, principal):
     _installation(daemon, principal)
     _, _, document, revision = _configuration(daemon)
-    profiles, profiles_error = _profiles(document)
+    catalogs = {}
+    profiles, profiles_error = _profiles(document, catalogs=catalogs, hosts=daemon.fleet.config.hosts)
     hosts = []
     for name, host in daemon.fleet.config.hosts.items():
         hosts.append({"name": name, "url": host.url, "fingerprint": host.fingerprint,
@@ -217,13 +238,15 @@ def state(daemon, principal):
             "managed_roots": list(host.managed_roots), **_connection_state(daemon, name, host),
             "connection_observation": _connection_observation(daemon, name, host),
             "token_available": host.token_available(),
-            "ssh_alias": document.get("managed_setup", {}).get("ssh_hosts", {}).get(name)})
+            "ssh_alias": document.get("managed_setup", {}).get("ssh_hosts", {}).get(name),
+            "source": host_source(host, catalogs)})
     repos = [{"repository": repo.repository, "bindings": [{"host": host, "workspace_id": workspace}
         for host, workspace in (repo.sync.bindings if repo.sync else ())], "allow_merge": repo.allow_merge,
         "allow_pr_update": repo.allow_pr_update, "allow_integrate": repo.integrate is not None}
         for repo in daemon.fleet.config.github.repos.values()]
     verification = _verification(document)
-    return {"revision": revision, "preview_contract_version": 1, "discovery_contract_version": 1, "connection_contract_version": CONNECTION_VERSION, "hosts": hosts, "repositories": repos, "profiles": profiles,
+    return {"revision": revision, "preview_contract_version": 1, "discovery_contract_version": 1, "connection_contract_version": CONNECTION_VERSION,
+            "profile_follow_contract_version": PROFILE_FOLLOW_VERSION, "hosts": hosts, "repositories": repos, "profiles": profiles,
             "verification": {"commands": {name: list(argv) for name, argv in verification.commands.items()},
                              "timeout_s": verification.timeout_s},
             "profiles_error": profiles_error, "busy": _busy(daemon)}
@@ -291,9 +314,12 @@ def _candidate(daemon, action, target, params, *, expired=False):
         name = target.get("host")
         if set(target) != {"host"} or not isinstance(name, str) or not HOST.fullmatch(name):
             raise _error("INVALID_TARGET", "Choose a stable logical host name")
-        allowed = {"url", "fingerprint", "profile_id", "secret_ref", "import_profile_id", "writes", "orchestrate", "managed_roots", "ssh_alias", "shared_clone_worktrees", "git", "local_confirmation", "source_digest"}
+        allowed = {"url", "fingerprint", "profile_id", "secret_ref", "import_profile_id", "writes", "orchestrate", "managed_roots", "ssh_alias", "shared_clone_worktrees", "git", "local_confirmation", "source_digest", "follow_profile"}
         if set(params) - allowed:
             raise _error("INVALID_PARAMS", "Only reviewed host connection and permission fields are accepted")
+        follow = params.get("follow_profile")
+        if "follow_profile" in params and type(follow) is not bool:
+            raise _error("INVALID_PARAMS", "follow_profile must be a boolean")
         if "source_digest" in params:
             from .setup_source_discovery import validate_source
             validate_source(daemon, source, params)
@@ -334,6 +360,12 @@ def _candidate(daemon, action, target, params, *, expired=False):
                          or normalize_fingerprint(existing["fingerprint"]) != host["fingerprint"]
                          or existing.get("profile_id", "default") != host["profile_id"]):
             raise _error("HOST_IDENTITY_CHANGED", "Use a new host name when changing its endpoint, trust or profile", 409)
+        if follow is True:
+            if profile_reference(str(host.get("token_ref", ""))) is None:
+                raise _error("INVALID_PARAMS", "Only a host created from a BAT profile can follow that profile")
+            host["follow_profile"] = True
+        elif follow is False:
+            host.pop("follow_profile", None)
         for key in ("writes", "orchestrate", "shared_clone_worktrees"):
             value = params.get(key, host.get(key, False))
             if type(value) is not bool:
@@ -407,6 +439,13 @@ def _candidate(daemon, action, target, params, *, expired=False):
             raise ValueError
     except (ValueError, TypeError, KeyError, ConfigError) as error:
         raise _error("INVALID_CONFIGURATION", "The reviewed configuration is invalid: " + type(error).__name__) from None
+    if action == "setup.host" and params.get("follow_profile") is True:
+        # The same check every connection of a following host runs, at preview,
+        # admission and apply: start following only an unchanged, direct profile.
+        found = profile_source(config.host(target["host"]))
+        if found is None or found.state:
+            code = found.state if found else "PROFILE_MISSING"
+            raise _error(code, "The BAT profile does not match this host's connection; it cannot be followed now", 409)
     if action == "setup.host" and "source_digest" in params:
         validate_source(daemon, source, params)
     return config, document, encoded, revision, hashlib.sha256(encoded).hexdigest()
@@ -453,7 +492,8 @@ def preview(daemon, principal, body):
     if revision != before:
         raise _error("CONFIGURATION_CHANGED", "Configuration changed; review setup again", 409)
     name = target["host"]
-    fields = ("url", "fingerprint", "profile_id", "git", "writes", "orchestrate", "shared_clone_worktrees", "managed_roots", "ssh_alias")
+    fields = ("url", "fingerprint", "profile_id", "git", "writes", "orchestrate", "shared_clone_worktrees", "managed_roots", "ssh_alias",
+              *(("follow_profile",) if "follow_profile" in params else ()))
     def projection(doc):
         host = doc.get("hosts", {}).get(name)
         if host is None:
@@ -463,7 +503,8 @@ def preview(daemon, principal, body):
                 "ssh_alias": doc.get("managed_setup", {}).get("ssh_hosts", {}).get(name)}
     old, new = projection(original), projection(document)
     if params.get("import_profile_id"):
-        source = {"kind": "bat_profile", "reference": params["import_profile_id"], "available": True}
+        source = {"kind": "bat_profile", "reference": params["import_profile_id"], "available": True,
+                  **({"follow": params["follow_profile"]} if "follow_profile" in params else {})}
     elif params.get("secret_ref"):
         source = {"kind": "staged_secret", "reference": params["secret_ref"], "available": True}
     else:
