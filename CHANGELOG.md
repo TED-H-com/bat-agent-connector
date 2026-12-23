@@ -5,6 +5,11 @@
 - Saved conversations now reach the beginning of sessions longer than 1,000 messages on hosts
   that page their history: each background pass saves new messages and the next 1,000 older ones,
   and an unchanged session is checked without rereading its history.
+- A new journal is created faster: its tables are now written in one transaction instead of 22,
+  each of which waited for the disk. In our measurement opening a new journal took 62 ms instead of
+  199 ms, and upgrading one at the oldest supported data step 22 ms instead of 33 ms. Every test and
+  first start that creates a journal gains the difference; the stored content is unchanged. An open
+  that fails now leaves the journal as it was, and the next open completes it.
 - Two Connector processes that open a journal from an earlier release at the same moment, such
   as the central service and a `batc` command after an upgrade, now both succeed. Before, one of
   them could stop with `duplicate column name` while adding the columns the new release needs.

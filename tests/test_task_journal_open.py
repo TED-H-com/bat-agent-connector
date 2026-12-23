@@ -1,12 +1,16 @@
-"""Opening a journal: its schema work runs under the write lock."""
+"""Opening a journal: its schema work runs under the write lock, in one transaction."""
 from __future__ import annotations
 
 import multiprocessing as mp
 import shutil
 import sqlite3
+import struct
 import threading
 from contextlib import closing
 
+import pytest
+
+from bat_agent_connector import session_reading
 from bat_agent_connector.task_journal import LATEST_DATA_STEP, Journal
 
 # Columns that an open adds to a journal written by an earlier release.
@@ -38,6 +42,17 @@ def older_journal(path):
         journal.db.execute("ALTER TABLE events ADD COLUMN discord_status TEXT NOT NULL DEFAULT 'pending'")
         journal.db.execute("PRAGMA user_version=0")
     return path
+
+
+def wal_commits(path):
+    """Commit frames in the journal's WAL since it was last reset (SQLite WAL file format)."""
+    data = path.with_name(path.name + "-wal").read_bytes()
+    page_size, salts = struct.unpack(">I", data[8:12])[0], data[16:24]
+    commits, offset = 0, 32
+    while offset + 24 + page_size <= len(data) and data[offset + 8:offset + 16] == salts:
+        commits += struct.unpack(">I", data[offset + 4:offset + 8])[0] != 0
+        offset += 24 + page_size
+    return commits
 
 
 def test_column_step_sees_a_column_committed_while_it_waited(tmp_path):
@@ -117,3 +132,38 @@ def test_two_processes_open_the_same_older_journal_at_once(tmp_path):
                 assert columns(db, table).count(column) == 1
             assert "discord_status" not in columns(db, "events")
             assert db.execute("SELECT original_words FROM tasks").fetchall() == [("Keep these words",)]
+
+
+@pytest.mark.parametrize("shape", ["new", "older"])
+def test_an_open_writes_its_schema_in_one_commit(tmp_path, shape):
+    path = tmp_path / "journal.db"
+    if shape == "older":
+        older_journal(path)
+    with closing(Journal(path)):
+        assert wal_commits(path) == 1
+
+
+def test_a_failed_open_keeps_nothing_and_the_next_open_completes(tmp_path, monkeypatch):
+    path = older_journal(tmp_path / "journal.db")
+
+    def failing_last_step(journal):
+        raise OSError("Synthetic failure in the last step of an open")
+
+    journal = Journal.__new__(Journal)
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(session_reading, "schema", failing_last_step)
+            with pytest.raises(OSError, match="last step of an open"):
+                journal.__init__(path)
+        assert not journal.db.in_transaction
+    finally:
+        if hasattr(journal, "db"):
+            journal.close()
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 0
+        assert not any(column in columns(db, table) for table, column in ADDED)
+        assert "discord_status" in columns(db, "events")
+    with closing(Journal(path)) as journal:
+        assert journal.db.execute("PRAGMA user_version").fetchone()[0] == LATEST_DATA_STEP
+        assert all(column in columns(journal.db, table) for table, column in ADDED)
+        assert [tuple(row) for row in journal.db.execute("SELECT original_words FROM tasks")] == [("Keep these words",)]

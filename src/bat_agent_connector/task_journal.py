@@ -20,6 +20,7 @@ import time
 import uuid
 from contextlib import closing, contextmanager
 from contextvars import ContextVar
+from functools import cache
 from pathlib import Path
 
 from . import platform_files, pm_source_history
@@ -95,6 +96,21 @@ def _context_refs(refs: dict | None) -> dict | None:
         out["commit"] = commit.lower()
     return out or None
 
+
+@cache  # the script is a constant; split it once
+def _statements(script: str) -> tuple[str, ...]:
+    """The statements of a schema script, one per execute(): executescript() can commit a transaction."""
+    statements, statement = [], ""
+    for line in script.splitlines(keepends=True):
+        statement += line
+        if sqlite3.complete_statement(statement):
+            statements.append(statement)
+            statement = ""
+    if statement.strip():
+        raise ValueError("incomplete schema statement")
+    return tuple(statements)
+
+
 class Journal:
     def __init__(self, path: str | Path):
         self.path = Path(path)
@@ -131,9 +147,16 @@ class Journal:
         # Intent must survive a host crash before the network dispatch begins.
         self.db.execute("PRAGMA synchronous=FULL")
         self.db.execute("PRAGMA foreign_keys=ON")
-        try:
-            self.db.executescript("""
-            BEGIN IMMEDIATE;
+        # journal_mode and foreign_keys cannot change inside a transaction. Everything else an open does
+        # runs in one write transaction: each check sees what the previous holder of the lock committed,
+        # and the schema of a new journal is written with one durable commit. Every step is idempotent
+        # or gated by user_version, so a failed open leaves the journal as it was and the next open
+        # repeats it.
+        with self.tx():
+            self._install()
+
+    def _install(self):
+        for statement in _statements("""
             CREATE TABLE IF NOT EXISTS confinement_host_checks (
                 host TEXT PRIMARY KEY, evidence TEXT NOT NULL
             );
@@ -349,13 +372,8 @@ class Journal:
             CREATE TABLE IF NOT EXISTS management_applied (
                 operation_id TEXT PRIMARY KEY, result TEXT NOT NULL, applied_at REAL NOT NULL
             );
-            COMMIT;
-            """)
-        except BaseException:
-            # executescript leaves its explicit BEGIN open if schema SQL fails.
-            if self.db.in_transaction:
-                self.db.execute("ROLLBACK")
-            raise
+            """):
+            self.db.execute(statement)
         self._add_missing_columns()
         self._drop_legacy_outbox()
         if self.db.execute("PRAGMA user_version").fetchone()[0] < 1:
