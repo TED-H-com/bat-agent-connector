@@ -18,7 +18,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Literal
 
-from ._private_files import read_private
+from ._private_files import open_private
 
 BAT_SOURCE_POLICY = 1
 BAT_IDENTIFIER = "org.tonyq.better-agent-terminal"
@@ -227,9 +227,24 @@ def parse_token_store(contents: str, *, mode: TokenMode) -> TokenStore:
         return TokenStore("unsupported", "TOKEN_STORE_FORMAT", mode)
 
 
+def read_token_store_bytes(directory: Path) -> bytes:
+    """The token store's raw bytes: one rule for listing, connection and source fingerprints.
+
+    The store must be the current user's private regular file within the bound and
+    not a link itself. The folders above it are BAT's and are not checked here, unlike
+    the Connector's own private state. Raises ``OSError`` or ``ValueError``.
+    """
+    fd = open_private(directory / "remote-tokens.enc.json", os.O_RDONLY, max_bytes=STORE_BOUND)
+    with os.fdopen(fd, "rb") as stream:
+        data = stream.read(STORE_BOUND + 1)
+    if len(data) > STORE_BOUND:
+        raise ValueError("token store exceeds its size limit")
+    return data
+
+
 def read_token_store(directory: Path, *, mode: TokenMode) -> TokenStore:
     try:
-        contents = read_private(directory / "remote-tokens.enc.json", STORE_BOUND)
+        contents = read_token_store_bytes(directory).decode("utf-8")
     except (OSError, ValueError):
         return TokenStore("unavailable", "TOKEN_STORE_UNREADABLE", mode)
     return parse_token_store(contents, mode=mode)

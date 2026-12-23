@@ -13,7 +13,7 @@ import stat
 from . import platform_files
 from .config import HostConfig, normalize_fingerprint
 from .connection_source_descriptor import build_source_descriptor
-from .connection_sources import SourceUnavailable
+from .connection_sources import SourceUnavailable, read_token_store_bytes
 from .errors import ConfigError
 from .operations import OperationError
 
@@ -44,7 +44,8 @@ def _profile_snapshot(daemon, directory):
         index = stream.read(1024 * 1024 + 1)
     if len(index) > 1024 * 1024:
         raise ValueError
-    store_bytes = platform_files.read_private(directory / "remote-tokens.enc.json")  # Default bound: 1 MiB.
+    # The same reader and rule as the profile listing and the connection's token.
+    store_bytes = read_token_store_bytes(directory)
     return {"directory": _sha(json.dumps([str(directory.absolute()), str(directory.resolve())]).encode()), "index": _sha(index),
         "credential": _secret_digest(daemon, store_bytes)}
 

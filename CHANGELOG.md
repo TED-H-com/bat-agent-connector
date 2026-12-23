@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Setup can now use a Better Agent Terminal profile whose folder is reached through a linked
+  folder, such as a home folder that links to another disk. Before, setup listed the profile as
+  ready and connections could use its token, but choosing it was refused with "Select a readable
+  BAT profile". Choosing a profile now reads BAT's token file with the same checks as the list and
+  the connection, also on Windows, where choosing it also required private access rules on BAT's
+  profile folder and token file. A token file that is itself a link, readable by other users or
+  larger than 1 MiB is still refused everywhere. The Connector's own settings and state are still
+  never opened through a linked folder.
 - The Dashboard's Operations list, an operation's details on Pending and the status line of the
   operation page now explain a recorded refusal such as `CONFINEMENT_MISMATCH` or
   `PERMISSIONS_HOST_POLICY` in English and Traditional Chinese, wherever the Dashboard already has a
