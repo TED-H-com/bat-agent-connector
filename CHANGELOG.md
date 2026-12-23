@@ -10,6 +10,8 @@
   BAT registered the session in the configured profile. The read is also available
   over HTTP, daemon RPC and MCP. It leaves window focus and launch choices unchanged.
   Registrations alone cannot confirm whether an agent is running.
+- Helper processes now stop with their children on POSIX, and the Connector
+  always limits how long it waits for them.
 - The Dashboard now offers Antigravity and Grok for managed sessions. The host
   catalog explains unavailable choices, and saved drafts retain the selected
   agent. Batches and maintenance repairs still require Claude or Codex.

@@ -42,9 +42,11 @@ async def process_scope(argv, *, stdin=None, stdout=PIPE, stderr=PIPE, cwd=None)
                 if proc.stdin is not None:
                     proc.stdin.close()
             with contextlib.suppress(Exception):
-                await asyncio.wait_for(asyncio.gather(
-                    proc.wait(), drain(proc.stdout), drain(proc.stderr), return_exceptions=True,
-                ), CLEANUP_GRACE_S)
+                streams = (proc.stdout, proc.stderr)
+                if proc.returncode is None or any(s is not None and not s.at_eof() for s in streams):
+                    await asyncio.wait_for(asyncio.gather(
+                        proc.wait(), *(drain(s) for s in streams), return_exceptions=True,
+                    ), CLEANUP_GRACE_S)
         finally:
             # Process exposes no public close method. Release inherited pipe
             # handles now, before the event loop can close.
@@ -77,8 +79,6 @@ async def exchange(command, *, timeout_s, request=None, content=b"", stdout_limi
         return prefix + bytes(output)
 
     async def write(stream):
-        if request is None:
-            return
         stream.write(request)
         await stream.drain()
         # A helper can reject an upload after reading just the request.
@@ -99,53 +99,20 @@ async def exchange(command, *, timeout_s, request=None, content=b"", stdout_limi
         tasks = [
             asyncio.create_task(read(proc.stdout, stdout_limit, header=header_limit)),
             asyncio.create_task(read(proc.stderr, stderr_limit, discard=discard_stderr_excess)),
-            asyncio.create_task(write(proc.stdin)),
         ]
+        if request is not None:
+            tasks.append(asyncio.create_task(write(proc.stdin)))
         try:
-            out, err, _ = await asyncio.gather(*tasks)
-            await proc.wait()
-            return proc.returncode, out, err
-        finally:
+            out, err, *_ = await asyncio.gather(*tasks)
+        except BaseException:
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+            raise
+        await proc.wait()
+        return proc.returncode, out, err
+
     # The deadline covers spawn and I/O. Cleanup gets its own grace so it
     # cannot turn an earlier limit violation into a timeout.
     async with contextlib.AsyncExitStack() as stack:
         return await asyncio.wait_for(run(stack), timeout_s)
-
-
-async def capture(proc, limit: int = 1024 * 1024) -> tuple[bytes, bytes]:
-    async def read(stream):
-        if stream is None:
-            return b""
-        output = bytearray()
-        while chunk := await stream.read(min(65536, limit + 1 - len(output))):
-            output.extend(chunk)
-            if len(output) > limit:
-                raise ValueError("subprocess output exceeds capture limit")
-        return bytes(output)
-
-    readers = [asyncio.create_task(read(stream)) for stream in (proc.stdout, proc.stderr)]
-    try:
-        out, err = await asyncio.gather(*readers)
-        await proc.wait()
-        return out, err
-    except BaseException:
-        if proc.returncode is None:
-            with contextlib.suppress(ProcessLookupError):
-                proc.kill()
-        for reader in readers:
-            reader.cancel()
-        await asyncio.gather(*readers, return_exceptions=True)
-        async def drain(stream):
-            if stream is not None:
-                while await stream.read(65536):
-                    pass
-
-        with contextlib.suppress(asyncio.TimeoutError):
-            await asyncio.wait_for(
-                asyncio.gather(*(drain(stream) for stream in (proc.stdout, proc.stderr))), 1.0
-            )
-        await proc.wait()
-        raise

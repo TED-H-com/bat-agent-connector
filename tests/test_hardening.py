@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from bat_agent_connector import _private_files, client
-from bat_agent_connector._bounded import capture
+from bat_agent_connector._bounded import exchange, process_scope
 from bat_agent_connector.checkpoints import _run
 from bat_agent_connector.client import GZIP_MAGIC, BatClient, EventSubscription
 from bat_agent_connector.config import CLIENT_TIMEOUTS, SafetyConfig, _resolve_token_ref
@@ -147,20 +147,18 @@ async def test_reader_reports_closed():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stream", ["stdout", "stderr"])
 async def test_bounded_capture(stream):
-    proc = await asyncio.create_subprocess_exec(sys.executable, "-c",
-        f"import sys; sys.{stream}.write('x' * 1000000)",
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    argv = (sys.executable, "-c", f"import sys; sys.{stream}.write('x' * 1000000)")
     with pytest.raises(ValueError, match="capture limit"):
-        await asyncio.wait_for(capture(proc, 4096), 3)
+        async with process_scope(argv) as proc:
+            await exchange(proc, timeout_s=3, stdout_limit=4096, stderr_limit=4096)
     assert proc.returncode is not None
 
 
 @pytest.mark.asyncio
 async def test_capture_timeout():
-    proc = await asyncio.create_subprocess_exec(sys.executable, "-c", "import time; time.sleep(10)",
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     with pytest.raises(asyncio.TimeoutError):
-        await asyncio.wait_for(capture(proc), 0.05)
+        async with process_scope((sys.executable, "-c", "import time; time.sleep(10)")) as proc:
+            await exchange(proc, timeout_s=0.05)
     assert proc.returncode is not None
 
 
@@ -322,7 +320,7 @@ def test_gzip_decompression_uses_output_cap(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_capture_preserves_both_streams():
-    proc = await asyncio.create_subprocess_exec(sys.executable, "-c",
-        "import sys; sys.stdout.write('ordinary output'); sys.stderr.write('ordinary error')",
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-    assert await capture(proc, 4096) == (b"ordinary output", b"ordinary error")
+    argv = (sys.executable, "-c", "import sys; sys.stdout.write('ordinary output'); sys.stderr.write('ordinary error')")
+    assert await exchange(argv, timeout_s=5, stdout_limit=4096, stderr_limit=4096) == (
+        0, b"ordinary output", b"ordinary error",
+    )
