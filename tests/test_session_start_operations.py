@@ -767,3 +767,22 @@ async def test_send_readback_uses_visible_echo_on_invalid_history(daemon, mock, 
     assert daemon.ops.get(oid)["status"] == ("succeeded" if echo else "uncertain")
     assert mock.channels().count("claude:send-message") == 1
     assert mock.channels().count("claude:start-session") == int(start)
+
+
+@pytest.mark.parametrize('name,channel', [('carrier', 'worktree:create'), ('start', 'claude:start-session'),
+                                          ('prompt', 'claude:send-message')])
+async def test_storage_error_before_the_unsent_fact_ends_not_sent(daemon, mock, monkeypatch, name, channel):
+    import sqlite3
+
+    from bat_agent_connector.operations import OpContext
+    original = OpContext.set_refs
+    def set_refs(self, **refs):
+        if refs == {name + '_sent': False}:
+            raise sqlite3.OperationalError('fixture journal storage')
+        return original(self, **refs)
+    monkeypatch.setattr(OpContext, 'set_refs', set_refs)
+    out = await create(daemon, params={'prompt': 'once'})
+    assert out['status'] == 'failed' and out['error_code'] == 'START_NOT_SENT', (out['status'], out['steps'])
+    step = next(s for s in out['steps'] if s['status'] == 'failed')
+    assert step['error']['code'] == 'START_NOT_SENT'
+    assert channel not in mock.channels()

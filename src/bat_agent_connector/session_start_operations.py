@@ -5,6 +5,7 @@ import asyncio
 import hashlib
 import json
 import re
+import sqlite3
 import uuid
 
 from . import bac, confinement, registry, resource_policy, service, task_control
@@ -214,7 +215,11 @@ async def _identity(ctx, plan, read, *, cwd=None, branch=None):
 async def _invoke(ctx, plan, name, client, channel, params, grant, *, before_frame=None, start=False):
     # The committed false fence precedes every invoke. on_transport persists true
     # before the socket send, so crash recovery may rerun only proven unsent calls.
-    ctx.set_refs(**{name + '_sent': False})
+    try:
+        ctx.set_refs(**{name + '_sent': False})
+    except sqlite3.Error as exc:
+        # Nothing was sent, and without the stored fact a read-back could never prove it.
+        raise StepFailed('START_NOT_SENT', f'{channel} was not sent ({type(exc).__name__})') from exc
     sent = False
     audit = Audit(ctx.service.context['fleet'].config.safety)
     base = {'actor': ctx.actor, 'tool': 'api:session.start', 'host': plan['host'], 'session_id': plan['session_id']}
