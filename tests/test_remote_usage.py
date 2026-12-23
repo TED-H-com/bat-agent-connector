@@ -333,3 +333,37 @@ def test_local_binding_and_page_bytes_without_host(tmp_path, ready):  # noqa: F8
     # The serialized page is stable apart from the file identity.
     assert sha256(json.dumps(page).encode()).hexdigest() == (
         "03e18dd1d6410558075e8624fb1fd973cba9f3c24dfebe7cc2e46b6113c5fbff")
+
+
+def test_remote_command_argument_budget(remote):
+    _d, _wid, source = remote
+    argv = UsageHost({source.host: "fixture-alias"}).argv(source)
+    for index, arg in enumerate(argv):
+        size = len(arg.encode("utf-8"))
+        assert size <= 96 * 1024, f"SSH argument {index} is {size} bytes, exceeding the 96 KiB limit"
+
+
+def test_remote_command_is_self_contained(remote):
+    import shlex
+
+    from bat_agent_connector import hidden_process
+    from bat_agent_connector.usage_host_helper import validate
+
+    _d, _wid, source = remote
+    append(source.path, codex_usage())
+    command = shlex.split(UsageHost({source.host: "fixture-alias"}).argv(source)[-1])
+    assert command[:-1] == ["python3", "-I", "-S", "-B", "-c"]
+    request = json.dumps({"version": VERSION, "cursor": {}, "parser": {}}).encode()
+    result = hidden_process.run(command, input=request, capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    page = validate(json.loads(result.stdout))
+    assert page["samples"][0]["metrics"]["total"] == 120
+
+
+async def test_remote_unsupported_python_is_unreachable(remote):
+    d, wid, source = remote
+    host = d.usage_collector.remote
+    host.reply = "import sys; sys.version_info = (3, 9, 0)\n" + helper_source(source)
+    await d.usage_collector.collect_once()
+    row = read(d, wid)["rows"][0]
+    assert row["status"] == "host_unreachable" and row["metrics"] is None

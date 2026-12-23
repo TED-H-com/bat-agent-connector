@@ -15,9 +15,11 @@ def helper_source(source):
     # Load the exact shared parser/reader code into an isolated in-memory package.
     # No remote installation, import search, duplicated parser, or file writes.
     modules = ("iso_time", "usage_adapters", "usage_collector", "usage_host_helper")
-    code = "import sys, types\np=types.ModuleType('usage_bundle');p.__path__=[];sys.modules[p.__name__]=p\n"
+    code = ("import sys, types\n"
+            "if sys.version_info < (3, 10): sys.exit(1)\n"
+            "p=types.ModuleType('usage_bundle');p.__path__=[];sys.modules[p.__name__]=p\n")
     for name in modules:
-        content = Path(__file__).with_name(name + ".py").read_text()
+        content = Path(__file__).with_name(name + ".py").read_text(encoding="utf-8")
         code += (f"m=types.ModuleType('usage_bundle.{name}');m.__package__='usage_bundle';"
                  f"sys.modules[m.__name__]=m;exec(compile({content!r},'<usage-helper>','exec'),m.__dict__)\n")
     binding = {"path": str(source.path), "adapter": source.adapter, "session_id": source.session_id}

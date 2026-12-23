@@ -47,7 +47,9 @@ in-memory package; there is no second parser, remote installation or file write.
 The source grant (adapter, absolute path and original session identity) is
 embedded in this fixed helper code. Stdin accepts only version, cursor and
 allowlisted parser state; it cannot choose another path or executable. The helper
-requires Python 3.10+ and POSIX no-follow directory/file opens. Every parent and
+requires Python 3.10+ and POSIX no-follow directory/file opens. An older Python exits
+before loading the modules. Central reports `host_unreachable`, shown as
+“Unavailable” or “無法取得” in the Dashboard. Every parent and
 leaf is opened without following symlinks; only regular files are read. There is
 no glob, home scan or session discovery. Sources remain read-only grants, never
 proof of management ownership.
