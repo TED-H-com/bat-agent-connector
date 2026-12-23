@@ -47,21 +47,25 @@ HTTP 拒絕重複／未知 query keys；RPC 拒絕未知欄位或 caller 提供 
 逐頁讀取請原樣傳回 `next_offset`，勿以顯示筆數推算。遇到無法確認的頁面且
 游標不再前進時，停止翻頁並顯示缺口。不同次讀取之間若有新訊息，位置仍會移動。
 
-只有未指定 `after` 的一般分頁可直接跳到指定位置。建立閱讀索引、確認首輪使用者訊息
-或讀取未指定游標的完整回合時，從最新列開始，在預算內掃描全部 live 與封存列，
-最後才以 `offset` 切出顯示頁。超出掃描範圍的頁面可能為空，應檢查缺口與游標進度。
+未指定 `after` 的一般分頁，包括同時建立閱讀索引的讀取，直接跳到指定位置，任何 offset
+都回傳該頁；載入較早訊息持續到第 0 列與封存結尾，之後 `next_offset` 為 null。閱讀索引在
+自己的預算內另外取列，見[對話閱讀](session-reading.md)。移轉時尋找第一則使用者提示，
+從最舊頁往上讀，找到即停止。確認首輪使用者訊息或讀取未指定游標的完整回合時，仍從最新列
+開始，在預算內掃描全部 live 與封存列，最後才以 `offset` 切出顯示頁。
 
 時間游標以已讀列中最早一筆有時間的訊息判斷是否抵達邊界。缺少時間的列不會讓
 掃描提早停止，也不列入時間游標的回覆。找到指定的使用者回音即可停止搜尋。
 等待剛送出的回音時，同一毫秒仍可能有回音，需繼續往前查。
 
-單次多頁讀取最多掃描 3,000 筆，向主機要求至多 25 個較早頁面及 15 個封存頁面。
+單次多頁讀取最多掃描 3,000 筆，向主機要求至多 25 個較早頁面及 15 個封存頁面；
+閱讀索引另有同樣的 3,000 筆與 25 頁上限。
 版本失效時允許重讀一次 state，沿用剩餘預算。優先還原所讀頁的訊息，
 每則 JSON 最多 1 MiB，單次讀取共用 4 MiB 與 64 次明細請求上限。
 回傳仍受 `last_n` 最多 100 則及 `max_chars` 最多 60,000 字元限制。
 
 `reading.incomplete_reasons` 涵蓋 live 與封存缺口。未要求閱讀索引的呼叫也需要
-區分未確認的歷史與正常翻頁，因此發生問題時回傳選填的 `history_issue`。
+區分未確認的歷史與正常翻頁，因此顯示頁發生問題時回傳選填的 `history_issue`；
+閱讀索引自己的缺口只記入 `reading.incomplete_reasons`。
 `archive_budget` 表示掃描達上限，`archive_unconfirmed` 表示無法確認來源，
 `history_changed` 表示重讀後仍無法確認同一份歷史，`detail_bounded` 表示回傳訊息中
 仍有未還原的預覽。顯示字數上限截短已還原的文字時，不會觸發此原因。主機未提供剩餘字數時，預覽結尾的 `…[+0 chars]` 表示字數未知。
@@ -81,7 +85,7 @@ revoked／expired／actor 或 scopes 改變回 `FORBIDDEN`，不回舊觀察結�
 EOF／caller cancellation／deadline 均取消自己的 reader coroutine、解除 subscription、close
 自己的 Fleet 並釋放 counts。live 觀察不新增 operation／command，也不由讀取請求保存正文。
 另以冪等 metadata 表記錄[對話閱讀](session-reading.md)的原 message ID／revision；觀察不會
-標記已讀。index 掃描也受同一 wall deadline 與 archive raw budget 限制。
+標記已讀。index 取列也受同一 wall deadline 與 raw budget 限制。
 
 保存庫由 daemon 的獨立背景 collector 在有效 owner lease 下寫入，不依賴任何 client 開啟。
 retained 讀取沿用 observe、目前 host binding、完整 session identity 與 PM source 授權，

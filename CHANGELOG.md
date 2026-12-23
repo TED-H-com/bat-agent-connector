@@ -16,6 +16,8 @@
 - Claude children of batches and maintenance repairs are confirmed on hosts that advertise
   Claude turn IDs (`claudeTurnIds`) and refused before preparation elsewhere, and a child whose
   new session is not fresh now fails as not sent and frees its slot or capacity.
+- Long sessions now load earlier messages back to the first one, and their unread counts
+  and saved reading positions are no longer limited to the latest 3,000 messages.
 - Failed operations now list confirmed results by step in `completed_effects`.
   Host writes count after explicit acceptance or when a successful step accepts
   an otherwise unclassified valid reply. This list can be incomplete. A missing
