@@ -10,14 +10,19 @@ Python Connector / Task Service remains the only central authority.
 
 ## Implementation status
 
-Staged PR 2 has landed on this branch: strict `HostConfig.git`, one composite
+| Connection or action | Status |
+| --- | --- |
+| **This computer** | Connector reads an explicitly shared connection. Simple setup, the host form, discovery, review and apply support it. The application must provide the sharing control and files. |
+| Saved remote profile or pasted Connection URL | Both remain available independently of application sharing. |
+| Local Git | Sharing grants no execution permissions and makes no transport selection. |
+
+The Git transport implementation includes strict `HostConfig.git`, one composite
 per active configuration shared by operations and both fleets, cached readiness,
 legacy SSH reader identity, frozen operation/step execution bindings, and
 `setup.host` transport/confirmation admission and original-key recovery.
 Local dispatch still refuses before any subprocess: POSIX reports
 `local_git_not_enabled`; Windows reports `local_git_platform_unsupported`.
-No helper or shell-script hardening, Linux enablement, frontend change, package
-or live acceptance is included. PR 3 remains required before local Git executes.
+The connection source makes no changes to Git helpers or platform enablement.
 
 The binding records the logical host's name, endpoint digest, pin and profile, transport,
 managed-root/SSH-alias configuration digest, central server ID, and installation
@@ -72,9 +77,9 @@ in these errors. Setup adds no new action, scope or chat approval.
 
 ## Problem and recommendation
 
-A person using BAT on the same computer currently has to supply an endpoint,
-trusted certificate fingerprint and token. Local BAT profiles do not supply an
-importable connection. Checkpoint continuation and other managed Git operations
+A person running BAT and Connector on the same computer can use a connection
+shared by the application or paste its Connection URL. A local workspace
+profile alone supplies no server connection. Checkpoint continuation and other managed Git operations
 require an SSH alias even when the central and BAT share a filesystem.
 
 Add an explicit per-host Git transport, initially for a verified POSIX execution
@@ -95,9 +100,8 @@ token field, and clear the Connection URL field at once. The token stays in page
 memory until `stage_secret`, then its field is cleared; this deliberately retains
 today's remote-setup exposure on browser and desktop, including Linux and Windows.
 Native enrollment is later hardening for all setup flows, not a local prerequisite.
-An optional version-pinned plaintext server-token reader is described below; it
-is not the default. Do not remove the local-profile filter
-and assume remote fields or remote-client credentials describe a local server.
+Sharing uses only the dedicated export described below. Keep the local-profile
+filter because remote-client credentials cannot identify a local server.
 TLS discovery and its TOFU decision are optional later aids, not staged PR 1.
 Windows local Git remains explicitly unavailable until there is a separate
 reviewed implementation. Connecting and observing BAT need no Git runner.
@@ -140,7 +144,9 @@ These are mock tests, not desktop/server-mode or OS credential acceptance.
 | Overrides | `[bat] profiles_dir` wins over platform defaults; a host’s `bat_profiles_dir` overrides runtime lookup. Setup saves its selected path in that host field. No default lookup scans other accounts. The separate CLI importer retains its explicit/default argument behavior. |
 | `index.json` | Guided import accepts only `type: remote` with `remoteHost`, `remotePort`, `remoteFingerprint`, and optional `remoteProfileId` (`managed_setup.py:122–138`). CLI import has the same filter (`importer.py:32–55`). It knows a remote endpoint from these fields. There is no supported mapping from a local profile to a local server endpoint. |
 | `token_ref = "env:NAME"` | Resolve the selected environment value in central, strip it and reject empty values (`config.py:164–173`). This existing operator option is not a desktop discovery source. |
-| `token_ref = "file:PATH"` | Read a private UTF-8 token file, at most 64 KiB, strip surrounding whitespace and reject empty values (`config.py:174–181`). This is a Connector reference, not a claim that BAT writes such a file. |
+| `token_ref = "file:PATH"` | Read a private UTF-8 token file, at most 64 KiB, strip surrounding whitespace and reject empty values (`config.py:174–181`). Setup uses this existing reference for the absolute path of the shared token. |
+| `bac/local-host.json` | Read the shared loopback address and certificate pin under the [application sharing contract](#application-sharing-contract). |
+| `bac/local-host.token` | Validate the shared credential at setup. Each subsequent connection reads its current value from the file. |
 | `token_ref = "bat-profile:ID"` | Read a private `remote-tokens.enc.json` of at most 1 MiB from the selected directory. Existing `resolve_token()` and configured-host `token_available()` share the runtime resolver and use the shared parser’s legacy Python mode: object or JSON-string `data`, exact profile key, and the historical `enc` acceptance (false, absent/null or numeric zero). Only the setup profile listing and new `import_profile_id` selection use admission: exactly false, JSON-string data, exact unambiguous key and native token bounds. This does not establish where the local BAT **server** token lives. |
 | Private-file protection | `_private_files.py:8–51` rejects symlinks, nonregular files, excessive sizes, owner mismatch where `getuid` exists, and group/other access on non-Windows; checks opened-file identity too. Unix mode checks are skipped on Windows. Managed storage instead uses `platform_files` and Windows ACL/handle checks; do not call the older helper equivalent to Windows OS protection. `docs/getting-started.md:230–234` documents these distinctions. |
 
@@ -483,9 +489,65 @@ namespace. A pasted LAN address, loopback endpoint or certificate cannot supply
 that assertion. The connection-only flow does not select local Git, enable
 writes/orchestration or require an SSH alias.
 
+### Application sharing contract
+
+Directory: `<application data directory>/bac/`.
+
+**`local-host.json`** — UTF-8 JSON, one object, at most 4096 bytes, with exactly these keys:
+
+| Key | Value |
+|---|---|
+| `schema` | the integer `1` |
+| `url` | `wss://127.0.0.1:<port>` — exactly this form: decimal port 1–65535 without leading zeros, nothing after it (no slash, path, query or user information) |
+| `fingerprint` | exactly 64 characters `0-9A-F`: the SHA-256 of the server certificate (DER), upper case, no separators |
+
+**`local-host.token`** — the server's current connection token: 8–4096 printable ASCII
+characters without whitespace (`!`…`~`), optionally followed by one line feed. Nothing else.
+
+Both are regular files, owned by the person, without any access for group or others on
+POSIX systems (mode 0600), never links. The application replaces each atomically (a new file
+in the same directory, then a rename). The descriptor exists exactly while the person allows
+the sharing; the application rewrites the token file whenever the token changes and removes
+both files when the person stops sharing. The address is the loopback address by contract: a
+server that does not listen there is not published.
+
+The central never writes, repairs or removes these files, and never reads the application's
+own `server-token*` or `server-cert*` files.
+
+[Directory selection and private reads](../../src/bat_agent_connector/local_host.py)
+use the parent of a configured `[bat] profiles_dir` ending in `profiles`. Any other
+configured final name disables this source. Without that setting, a nonblank
+`BAT_TAURI_DATA_DIR` wins. Otherwise use the earlier directory when it exists
+as a directory, falling back to the identifier directory. Empty or unset XDG
+variables use the defaults shown here.
+
+| Platform | Earlier directory | Identifier directory |
+| --- | --- | --- |
+| Linux | `$XDG_CONFIG_HOME/BetterAgentTerminal` (default root `~/.config`) | `$XDG_DATA_HOME/org.tonyq.better-agent-terminal` (default root `~/.local/share`) |
+| macOS | `~/Library/Application Support/BetterAgentTerminal` | `~/Library/Application Support/org.tonyq.better-agent-terminal` |
+| Windows | `%APPDATA%/BetterAgentTerminal` | `%APPDATA%/org.tonyq.better-agent-terminal` |
+
+Without an applicable override or `APPDATA`, Windows has no default location.
+[Saved profile lookup](host-connections.md#known-incompatibilities) keeps its existing order.
+
+Only the person's account can write the private descriptor. It supplies an
+out-of-band pin, so the first TLS peer cannot select the certificate to trust.
+Connector compares the peer's DER fingerprint before any authentication frame.
+There is no trust on first use. Duplicate JSON keys, unexpected fields, unsafe
+files and malformed values are refused. Setup binds the selected directory,
+descriptor bytes and keyed token digest through publication. After publication,
+token rotation needs no setup step. The stored address and pin stay fixed.
+
+**Limits.** A port change changes host identity and requires a new host name.
+A server listening only on a Tailscale address cannot publish this loopback
+connection. Headless servers have no confirmation screen. Use the Connection URL
+for those cases. Windows and macOS runs remain unverified. Windows retains the
+existing private-file checks and relies on the account's profile directory to
+protect these files. Sharing never sets `git` or supplies `local_confirmation`.
+
 ### Screen and fallback
 
-The [simple first-run flow](managed-installation.md#implemented-first-use-journey) starts with **Review connection / 預覽連線**. It reuses one credential-bearing saved connection through central's existing profile import, asks for a choice when several exist, and falls back to the masked Connection URL path below. Review shows the source, proposed changes and effect boundary before **Apply connection / 套用連線**. Review creates no operation, saves no connection and starts no BAT/SSH probe or service. Pasted credentials may already have been privately staged; the review shows that separate effect. Manual endpoint/pin/token fields, Git, SSH, repository and verification options are collapsed under **Advanced / 進階設定**. A logical ID is suggested once (`local` for loopback spelling, otherwise `bat`, with collision suffixes); central's existing revision and target checks remain authoritative. This name does not assert same-computer ownership or enable local Git.
+The [simple first-run flow](managed-installation.md#implemented-first-use-journey) lists **This computer** first when sharing is usable and no host already uses the token file. A single available source is selected automatically. With multiple sources, choose one before discovery. With none, paste the Connection URL below. Discovery explicitly probes the pinned server before **Review connection / 預覽連線**. Review shows the source, proposed changes and effect boundary before **Apply connection / 套用連線**. Review creates no operation, saves no connection and starts no BAT/SSH probe or service. Pasted credentials may already have been privately staged; the review shows that separate effect. Manual endpoint/pin/token fields, Git, SSH, repository and verification options are collapsed under **Advanced / 進階設定**. A logical ID is suggested once (`local` for loopback spelling, otherwise `bat`, with collision suffixes); central's existing revision and target checks remain authoritative. This name does not assert same-computer ownership or enable local Git.
 
 Use one shared connection screen on browser and desktop, including Linux and
 Windows, with one dedicated password-type **BAT connection URL / BAT 連線網址**
@@ -610,17 +672,8 @@ values in the operation envelope. Certificate change before authentication
 fails before token transmission. Ambiguous candidates or unsupported ports use
 advanced setup; absence of a probe result is not proof of a stopped BAT server.
 
-An **optional later version-pinned reader** can read only a verified BAT
-v3.2.15 `server-token.enc.json` with `enc: false`, bounded JSON-string `data`
-and its `value` token, from the deliberately selected supported server data
-root. That form is supported by BAT's own reader/test, but is not a documented
-stable external export. Reject unknown versions/formats, `enc: true`, links,
-wrong owner, broad permissions and missing data roots; never read the certificate
-store/private key. BAT's best-effort permissions and ignored persistence errors
-mean even a readable token is not proof of the running server's token. Require
-the same accepted pin and authenticated verification, without retrying guessed
-or alternate credentials. The documented operator token file is another explicit
-advanced option, not a reason to crawl directories or systemd credentials.
+The application's internal credential formats are outside the sharing contract.
+Use the explicit export or the Connection URL even when those stores are readable.
 
 Automatic OS-protected access and native paste/enrollment are **later hardening
 for remote and local setup alike**. Native owns any such credential access and
@@ -818,10 +871,17 @@ general terminal transcript.
 Extend the existing registered `setup.host` action, scope `manage`; use the
 installation's original principal, `config_revision` and existing-key replay
 before admission. Do not add a chat confirmation or separate start action.
-Current authority/admission/publication/recovery are
-`managed_setup.py:52–62,372–454,591–656`.
+See [admission](../../src/bat_agent_connector/managed_setup.py#L548) and
+[publication and recovery](../../src/bat_agent_connector/managed_setup.py#L740).
 
-Proposed fields for the local route:
+For **This computer**, use `params.import_local_host: true` with no
+`import_profile_id`, `url`, `fingerprint`, `secret_ref` or `follow_profile: true`.
+[Discovery](../../src/bat_agent_connector/setup_source_discovery.py#L147) supplies
+the source digest and the server profile choice. The [review](api-v1.md) labels
+this source `bat_local_host` and stages no credential. Replacing a profile
+credential ends following. No new configuration key or data migration is required.
+
+Git transport and optional discovery fields:
 
 - `params.git`: strict enum in the later transport increment, optional for
   existing clients/hosts. The connection-only increment does not change Git
@@ -881,6 +941,7 @@ local, and old operation payloads/keys are not rewritten.
 
 | Repository rule | How this proposal preserves it |
 | --- | --- |
+| Shared application connection | Setup reads only the two private export files. A changed snapshot requires another review. A wrong certificate pin stops the connection before authentication. Token bytes and file paths stay out of the Dashboard, operation body and logs. |
 | Manual sessions/worktrees read-only | Continue using inventory/read-only BAT access for capture. Source Git uses no optional locks and refuses executable config paths; capture makes no source index/HEAD/refs/file changes. No send/resume/merge/cleanup capability is added to a manual session. |
 | Unknown resources need creation evidence | Local transport supplies no ownership evidence. Existing creation intent, receipt, controller/incarnation, marker and exact binding must agree before reuse/recovery. Matching path/name/pin or an existing local folder is insufficient. |
 | Fixed checkpoint, new resources | Keep original committed SHA and stable operation-derived clone/worktree/branch/session IDs, verify the new HEAD before the first BAT frame, then use existing confined start/send. Dirty manual bytes are excluded and unknown dirt stays unknown. |
@@ -903,7 +964,7 @@ local, and old operation payloads/keys are not rewritten.
 | Malicious local listener wins optional TOFU | The primary URL copied from BAT's trusted screen/output supplies an out-of-band pin and removes this TOFU risk. Only later discovery with no supplied pin needs explicit TOFU trust, BAT-side comparison and authentication/profile checks; no BAT auth before that trust, no silent repin. Loopback alone cannot eliminate first-use impersonation. |
 | Secret-bearing paste leaks or comes from an untrusted source | Copy only from BAT's trusted screen/operator output; accept only in the dedicated password-type field. Split immediately into bare endpoint, pin and existing token field, clear the URL at once even on errors, and never echo/store/log the raw URL/query or use it as an endpoint/link. Masking does not authenticate a substituted clipboard value; never auto-read the clipboard or treat a chat/issue URL as a trusted source. |
 | Multiple/nondefault listeners or stale metadata | Primary URL supplies an explicit endpoint/port and pin, avoiding ambiguous listener discovery. Later aids have bounded candidates and generation/revision checks, no arbitrary probing or auto-selection. Advanced setup remains the honest fallback for ambiguous profiles/resources. |
-| Unsupported/encrypted server-token format | Default to Connection URL paste with verified UI/headless instructions and existing staged token field. Optional plaintext reader is version-pinned, explicit and strict; `.enc.json` does not prove encryption. Honor OS denial, never decrypt guessed envelopes or weaken ACLs. Native enrollment hardens all setup later. |
+| Unsupported/encrypted server-token format | Default to Connection URL paste with verified UI/headless instructions and existing staged token field. Only the dedicated sharing files can supply a local server connection automatically. Honor OS denial, never decrypt guessed envelopes or weaken ACLs. Native enrollment hardens all setup later. |
 | Token visible to page scripts/extensions during paste | Explicitly accept today's guided remote-setup exposure for the first increment. Use the existing password field only until staging; clear after staging/cancel/teardown, preserve no secret drafts or localStorage, and redact diagnostics. Password masking is not isolation. Later native enrollment removes page exposure for remote and local together. |
 | Wrong server, shared/copied certificate or stale token | Primary URL uses its out-of-band pin before BAT auth; optional TOFU requires explicit trust. Preserve exact accepted endpoint/pin/profile and reference/principal bindings. BAT's fingerprint is not an incarnation ID and plaintext storage is not evidence of the running token. Verify authenticated version/profile; a failed token is not retried against another candidate. |
 | Credential fallback/persistence failure silently changes identity | BAT may use plaintext and ignores token/cert persistence errors. Optional readers enforce owner/private-file protections themselves. Reconnect pin checks remain strict; changed pin requires a fresh pin copied from trusted BAT output or an explicit optional TOFU decision, failed auth directs the user to current BAT output. Never rotate/delete BAT state or clear Connector locks as repair. |
@@ -996,10 +1057,7 @@ or live acceptance. Full suites were not run for the original design-only task.
    TLS discovery/TOFU is an optional later aid for independently known stopped
    servers (Start Server instructions) or a reviewed no-copy path when settings
    cannot be opened. Preserve its bounds, TOFU notice and existing supplied pins;
-   probe failure alone does not prove stopped BAT. Optional version-pinned
-   plaintext server-token/settings readers need their
-   own strict-format/private-file tests and supported-root/platform acceptance;
-   OS-protected credential access needs a reviewed contract and prompt behavior.
+   probe failure alone does not prove stopped BAT. OS-protected credential access needs a reviewed contract and prompt behavior.
    Separately add local artifact transport and Task verifier bindings with
    original manifests/gates/recovery; macOS/package acceptance; Windows
    Git/helper/confinement design if requested. These are named gaps, not

@@ -136,6 +136,20 @@ keeps working and evidence bound to them stays valid.
 
 ## Setup and API
 
+Discovery and reviewed `setup.host` support a saved remote profile (`bat_profile`),
+a pasted credential (`staged_secret`) or **This computer** (`bat_local_host`).
+The last uses [the application's private export](local-host.md#application-sharing-contract).
+Send only `import_local_host: true` to select it. Combining that flag with
+`import_profile_id`, `url`, `fingerprint`, `secret_ref` or `follow_profile: true`
+is refused. The server profile defaults to `default` or follows the discovery choice.
+
+Setup saves the reviewed address, pin and absolute `file:` reference. The next
+connection picks up token rotation. Replacing a profile reference ends following.
+The host row's `source` describes profile following, so file credentials retain
+`manual`. Setup's `local_host.hosts` identifies the hosts using this file even
+after sharing stops. Changing the address (including port), pin or server profile
+requires a new host name. Local Git still requires separate confirmation.
+
 - `setup.host` accepts `follow_profile` (boolean).
   - With `import_profile_id`, `true` additionally requires that the profile has no
     SSH route (`PROFILE_ROUTE_UNSUPPORTED`, 409). The entry is written as before
@@ -175,16 +189,18 @@ Field details are in [API v1](api-v1.md).
   certificate;
 - window and workspace snapshots, process or index locks, launch receipts.
 
-The central reads the application's index and token store read-only. It never
+The central reads the application's index, token store and shared export read-only. It never
 writes, locks or rewrites any file of the application.
 
 ## Known incompatibilities
 
 1. **Data directory.** A host created from a profile binds the directory it was
    read from (`bat_profiles_dir`), so following never guesses the directory again.
-   The platform default order still differs from the application's on macOS and
-   Linux when the older `BetterAgentTerminal` directory exists: the application
-   prefers it, the central does not. Aligning the default order is a later part.
+   Profile lookup keeps its existing defaults. On macOS and Linux it uses
+   `org.tonyq.better-agent-terminal` even when the earlier `BetterAgentTerminal`
+   directory exists. On Linux it also ignores `XDG_DATA_HOME`. Windows prefers
+   `BetterAgentTerminal` under `APPDATA`. Only **This computer** uses the
+   application's order, including `BAT_TAURI_DATA_DIR` and Linux XDG roots.
 2. **SSH routes.** Profiles with an SSH route cannot be followed yet. They are
    refused with `PROFILE_ROUTE_UNSUPPORTED`, and the central never dials their
    `remoteHost:remotePort`.

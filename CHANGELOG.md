@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Setup offers **This computer** when Better Agent Terminal shares its connection
+  with Connector on the same computer. Review and apply without copying a token.
+  Subsequent connections use the current shared token. If sharing stops, Setup
+  names the affected hosts and explains how to allow sharing again.
 - In a session's **Results**, choose **Check registration locations** to see where
   BAT registered the session in the configured profile. The read is also available
   over HTTP, daemon RPC and MCP. It leaves window focus and launch choices unchanged.

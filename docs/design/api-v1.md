@@ -386,18 +386,32 @@ step 2 之後；backfilled snapshot 的 occurred_at=null，原事件不改寫。
 
 | 路徑／欄位 | 已實作契約 |
 | --- | --- |
-| `GET /api/v1/managed/setup` | 原安裝 personal identity 與 `manage`；新增 `preview_contract_version:1`，其餘 setup state 保留。未宣告此版本時，新 UI 要求先更新 Connector，不自動退回舊式套用。[managed_setup.py:234](../../src/bat_agent_connector/managed_setup.py#L234)、[managed-setup.js:521](../../desktop/src/managed-setup.js#L521) |
-| `POST /api/v1/managed/setup/discover` | 明確唯讀查詢，與 preview 相同的 `manage`／personal installation 邊界，固定 route、無 query。輸入 `{revision, import_profile_id, profile_id?}` 或 `{revision, url, fingerprint, secret_ref, profile_id?}`，只能選一種來源。回傳 `{source, profiles:[{id,name}], profile_id:string或null, workspaces:[{workspace_id,name}]}`。`source` 是 [D3 固定 descriptor v1](fleet-configuration.md#d3-source-descriptor-v1固定契約)。只呼叫與 Apply 共用的 `_read_host`，pinned connect、10 秒 ping、既有 channel deadlines；discovery 共用 25 秒總期限（含收尾），每一步使用剩餘 budget，逾時回 `409 SETUP_DISCOVERY_TIMEOUT`；Apply 的 per-step timeouts 保留。profiles/workspaces 各最多 200。唯一有效 profile 可預選，多個則待選擇後再次明確查詢該 profile 的 workspaces。不建立 operation／journal、不消耗 staging、不寫設定，兩個 write gates 都關閉。 |
-| `POST /api/v1/managed/setup/preview` | 同一 route table／認證邊界，scope 為 `manage`；無 query，只接受 `{action,target,params,preconditions}`，action 必須為 `setup.host`，target 為 `{host}`，params 沿用候選 builder 的 allowlist，preconditions 只能含 `{config_revision}`。原安裝／personal identity、busy、revision、來源、型別與 parser roundtrip 均先驗；不建立 operation／step、不寫設定、不連 BAT／SSH／Git。[api_v1.py:255](../../src/bat_agent_connector/api_v1.py#L255)、[api_v1.py:1427](../../src/bat_agent_connector/api_v1.py#L1427)、[managed_setup.py:322](../../src/bat_agent_connector/managed_setup.py#L322)、[managed_setup.py:474](../../src/bat_agent_connector/managed_setup.py#L474) |
-| 成功回應 | `{preview:{contract_version:1,action,target,config_revision,after_revision,review_digest,changes,source,warnings,effects}}`。changes 是 allowlist 的 `{field,before,after}`，source 是 `{kind,reference,available}`；kind 為 `bat_profile`、`staged_secret` 或 `existing_connection`。不含原始 TOML、秘密本文或解析後的 `file:` 憑證路徑；正式形狀見 [producer golden](../../tests/fixtures/managed-setup-preview.json)。[managed_setup.py:504](../../src/bat_agent_connector/managed_setup.py#L504)、[test_managed_setup_preview_golden.py:17](../../tests/test_managed_setup_preview_golden.py#L17) |
-| `review_digest` | SHA-256 綁版本、server／principal／actor、literal action／target／params（只有不透明秘密引用）及 before／after revisions。不是操作授權或加密簽章；Apply 仍重跑原安裝／scope／來源／busy guards。來源或請求改變須重新預覽。[managed_setup.py:497](../../src/bat_agent_connector/managed_setup.py#L497)、[managed_setup.py:548](../../src/bat_agent_connector/managed_setup.py#L548) |
+| `GET /api/v1/managed/setup` | 原安裝 personal identity 與 `manage`；宣告 `preview_contract_version:1`，另有下述本機分享狀態。未宣告此版本時，新 UI 要求先更新 Connector，不自動退回舊式套用。[managed_setup.py:234](../../src/bat_agent_connector/managed_setup.py#L234)、[managed-setup.js:671](../../desktop/src/managed-setup.js#L671) |
+| `POST /api/v1/managed/setup/discover` | 明確唯讀查詢，與 preview 相同的 `manage`／personal installation 邊界，固定 route、無 query。輸入 `{revision, import_local_host:true, profile_id?}`、`{revision, import_profile_id, profile_id?}` 或 `{revision, url, fingerprint, secret_ref, profile_id?}`，只能選一種來源。回傳 `{source, profiles:[{id,name}], profile_id:string或null, workspaces:[{workspace_id,name}]}`。`source` 是 [D3 固定 descriptor v1](fleet-configuration.md#d3-source-descriptor-v1固定契約)。只呼叫與 Apply 共用的 `_read_host`，pinned connect、10 秒 ping、既有 channel deadlines；discovery 共用 25 秒總期限（含收尾），每一步使用剩餘 budget，逾時回 `409 SETUP_DISCOVERY_TIMEOUT`；Apply 的 per-step timeouts 保留。profiles/workspaces 各最多 200。唯一有效 profile 可預選，多個則待選擇後再次明確查詢該 profile 的 workspaces。不建立 operation／journal、不消耗 staging、不寫設定，兩個 write gates 都關閉。 |
+| `POST /api/v1/managed/setup/preview` | 同一 route table／認證邊界，scope 為 `manage`；無 query，只接受 `{action,target,params,preconditions}`，action 必須為 `setup.host`，target 為 `{host}`，params 沿用候選 builder 的 allowlist，preconditions 只能含 `{config_revision}`。原安裝／personal identity、busy、revision、來源、型別與 parser roundtrip 均先驗；不建立 operation／step、不寫設定、不連 BAT／SSH／Git。[api_v1.py:283](../../src/bat_agent_connector/api_v1.py#L283)、[api_v1.py:1590](../../src/bat_agent_connector/api_v1.py#L1590)、[managed_setup.py:322](../../src/bat_agent_connector/managed_setup.py#L322)、[managed_setup.py:474](../../src/bat_agent_connector/managed_setup.py#L474) |
+| 成功回應 | `{preview:{contract_version:1,action,target,config_revision,after_revision,review_digest,changes,source,warnings,effects}}`。changes 是 allowlist 的 `{field,before,after}`，source 是 `{kind,reference,available}`；kind 為 `bat_local_host`、`bat_profile`、`staged_secret` 或 `existing_connection`。不含原始 TOML、秘密本文或解析後的 `file:` 憑證路徑；正式形狀見 [producer golden](../../tests/fixtures/managed-setup-preview.json)。[managed_setup.py:504](../../src/bat_agent_connector/managed_setup.py#L504)、[test_managed_setup_preview_golden.py:17](../../tests/test_managed_setup_preview_golden.py#L17) |
+| `review_digest` | SHA-256 綁版本、server／principal／actor、action／target／params（只有不透明秘密引用）及 before／after revisions。本機分享即使省略探索，也會將來源摘要納入預覽。不是操作授權或加密簽章；Apply 仍重跑原安裝／scope／來源／busy guards。來源或請求改變須重新預覽。[managed_setup.py:497](../../src/bat_agent_connector/managed_setup.py#L497)、[managed_setup.py:548](../../src/bat_agent_connector/managed_setup.py#L548) |
 | `POST /api/v1/operations` 的 `setup.host` | 新 UI 帶原 target／params、原 `config_revision` 與 `review_digest`；不符回 `409 SETUP_REVIEW_CHANGED`，在建立 operation 與 probe 前拒絕。沿用 `manage`、既有 action／journal／step；舊客戶端僅帶 `config_revision` 仍受支援，`setup.repository`／`setup.verification` 不接受 digest。已受理的重送仍先依原 key／request hash 查回，不能改成新意圖。[managed_setup.py:548](../../src/bat_agent_connector/managed_setup.py#L548)、[operations.py:566](../../src/bat_agent_connector/operations.py#L566)、[managed_setup.py:740](../../src/bat_agent_connector/managed_setup.py#L740) |
 | `connection.reference.detach` | observe，限原 principal／installation／connection；v2 reference_detach、本機回執及相依性複查，見 [Connection reference detach](fleet-configuration.md#connection-reference-detach)。目前無本機參與者，UI 不提供此操作。 |
 | `connection.reference.apply`／`setup.connection.apply` | 既有 observe／manage scopes；target 為 installation_ref 與 optional existing connection_id，preconditions 為 expected_revision／review_digest。Create ID 由 accepted operation 決定，既有 endpoint／pin／remote profile 不重綁。setup.connection.apply 必須有產生器 native_plan；reference action 拒絕 native_plan。固定交接 JSON、雙摘要、JSON 詞彙矩陣、readback、放棄、Windows-only 發布與恢復規則見 [Durable connection operations](fleet-configuration.md#durable-connection-operations)。`GET /managed/setup` 與 capabilities 皆宣告 connection_contract_version:1。 |
-| 秘密與取消 | 已存 BAT profile 的預覽不 staging；貼上秘密可先走既有 `POST /managed/setup/secrets`，畫面必須顯示已發生的私密暫存。取消不建立 operation、不存連線、不 probe／啟動服務，未用秘密仍按既有到期清理規則處理。預覽只在記憶體；新 Apply 才保存原 request／key。已知 operation ID 恢復只 GET，尚未取得 ID 才以原 key／request 重送查回。[managed_setup.py:267](../../src/bat_agent_connector/managed_setup.py#L267)、[managed-setup.js:604](../../desktop/src/managed-setup.js#L604)、[managed-setup.js:633](../../desktop/src/managed-setup.js#L633)、[managed-setup.js:647](../../desktop/src/managed-setup.js#L647) |
+| 秘密與取消 | 應用程式分享的連線與已存 BAT profile 的預覽不 staging；貼上秘密可先走既有 `POST /managed/setup/secrets`，畫面必須顯示已發生的私密暫存。取消不建立 operation、不存連線、不 probe／啟動服務，未用秘密仍按既有到期清理規則處理。預覽只在記憶體；新 Apply 才保存原 request／key。已知 operation ID 恢復只 GET，尚未取得 ID 才以原 key／request 重送查回。[managed_setup.py:267](../../src/bat_agent_connector/managed_setup.py#L267)、[managed-setup.js:823](../../desktop/src/managed-setup.js#L823)、[managed-setup.js:836](../../desktop/src/managed-setup.js#L836)、[managed-setup.js:762](../../desktop/src/managed-setup.js#L762) |
 
 此處只實作既有 managed setup 的連線預覽；角色選擇、四檔協調與 native apply 仍依
 [Fleet 共用契約](fleet-configuration.md#加入機器共用契約) 的已定／尚未實作界線，不能視為實機驗收。
+
+[這台電腦](local-host.md#application-sharing-contract) 由 `GET /managed/setup` 宣告
+`local_host_contract_version:1` 和 `local_host:{code,url,fingerprint,hosts}`。沒有版本欄位時沿用原畫面。
+`code` 成功時為空字串。無資料目錄或無描述檔為 `LOCAL_HOST_UNAVAILABLE`，
+描述檔不合規為 `LOCAL_HOST_INVALID`，這兩種情況的位址與指紋均為 null。
+描述檔有效時兩欄均保留，即使權杖缺失或不合規（`LOCAL_HOST_TOKEN_UNREADABLE`）也一樣。
+`hosts` 列出引用目前所選權杖檔的主機名稱，停止分享後仍可辨識。回覆不含權杖或路徑。
+
+Discovery 與 `setup.host` 的 `import_local_host` 只接受布林 true，與 `import_profile_id`、`url`、
+`fingerprint`、`secret_ref` 及 `follow_profile:true` 互斥，違反時回 `422 INVALID_PARAMS`。
+預覽的 `source` 為 `{"kind":"bat_local_host","reference":"local-host","available":true}`，
+`effects.credential_staged` 為 false。從探索至寫入前，若讀取失敗，回 409 與上述讀取錯誤碼。
+可讀但目錄或任一檔案內容改變，則回 `409 SETUP_REVIEW_CHANGED`。儲存後使用既有 `file:`
+參照讀取最新權杖，位址、指紋與伺服器 profile 仍受 `HOST_IDENTITY_CHANGED` 保護。
 
 Discovery 的 capability 為 `GET /managed/setup` 的 `discovery_contract_version:1`。
 `/capabilities` 沒有 HTTP route 清單，因此不增加另一份 route advertisement。
@@ -408,7 +422,7 @@ import 來源也可以攜帶這兩欄；未帶 discovery snapshot 的舊請求�
 讀來源快照，不一致或 staging 到期時走 `SETUP_REVIEW_CHANGED`。首次 discovery 到期則為 `INVALID_SECRET`；
 不符合 admission 的 import 為 `PROFILE_UNAVAILABLE`。唯讀 discovery 的 operation refusals 帶 `admission_refused:true`，證明沒有建立 durable intent。
 Preview error 保留原 `{error:{code,message}}` 形狀，不增加此欄位；Apply admission 繼續使用既有證明。
-來源 snapshot 參數型別／格式錯誤為 `INVALID_PARAMS`；格式有效但來源已變動／不可用則為 `SETUP_REVIEW_CHANGED`。
+來源 snapshot 參數型別／格式錯誤為 `INVALID_PARAMS`；格式有效但來源已變動或既有 profile／暫存來源不可用則為 `SETUP_REVIEW_CHANGED`。
 Endpoint 在 digest 前共用同一個 canonical validator；空 query／fragment 與加尾斜線後超過 512 字元均為 `INVALID_HOST`。
 `GET /managed/setup` 與 preview 仍不執行 BAT／SSH 探測。
 

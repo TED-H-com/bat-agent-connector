@@ -27,7 +27,9 @@ Current candidate checks build older Connector cores from pinned published 0.2.1
 
 Install and open the matching package. On a new installation, choose **Provide a local workspace** or **Both** to prepare the bundled Python Connector, its private data and your personal identity. **Use existing services** joins an existing Connector without creating a local one. Existing installations retain their saved connection and identity. You do not install Python / uv, enter an actor, edit credential files or copy an API token for this path. With no BAT host configured, the initial Dashboard opens **Settings → Connection**, with **Get ready to work → 1. Connect BAT** expanded.
 
-1. Paste the connection URL copied from BAT into the masked field. It fills the connection details locally.
+In builds that support connection sharing, open Better Agent Terminal’s **Dashboard** dialog on the computer running Connector and allow sharing. Setup lists **This computer** first. If it is the only available connection, go straight to **Review connection**. If sharing stops, allow it again in the same dialog.
+
+1. If you have no shared connection or saved profile, paste the connection URL copied from BAT into the masked field. It fills the connection details locally.
 2. Check the **Host ID**, choose **Review connection**, inspect the proposed changes, then choose **Apply connection**.
 3. After success, choose **View sessions**. Human sessions remain read-only.
 
