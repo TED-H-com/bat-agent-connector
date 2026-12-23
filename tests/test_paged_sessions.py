@@ -527,3 +527,56 @@ async def test_unreadable_tool_summary_ends_with_clip_marker(mock, fleet_factory
     mock.unavailable_rows.add((SID, 0))
     page = await read(fleet_factory(), include_tools=True, max_chars=15000, max_message_chars=15000)
     assert page["messages"][0]["text"].endswith(" …[+0 chars]")
+
+
+@pytest.mark.parametrize("distance", [30, 500, 3500])
+@pytest.mark.parametrize("exact", [True, False])
+async def test_long_session_cursor_stops_at_turn(mock, fleet_factory, distance, exact):
+    live = paged(mock, 5000)
+    marker = live[-distance - 1]
+    marker.update(id=MARKER, role="user")
+    for m in live[-distance:-1]:
+        m.update(toolName="Read", input={})
+    page = await read(fleet_factory(), after=MARKER if exact else marker["timestamp"], turn_slice=True)
+    part = page["_turn_slice"]
+    assert ARCHIVE not in mock.channels()
+    if distance > 3000:
+        assert mock.channels().count(PAGE) <= 25
+        assert not part["complete"] and part["reason"] == page["history_issue"] == "archive_budget"
+        return
+    assert mock.channels().count(PAGE) == (0 if distance == 30 else 4)
+    assert part["complete"] and len(part["items"]) == distance
+    assert page["next_offset"] is None and "history_issue" not in page
+    assert page["turn_done"] and page["messages"][-1]["id"] == "r4999"
+
+
+async def test_cursor_index_still_scans_the_session(mock, fleet_factory):
+    live = paged(mock, 5000)
+    live[-2].update(id=MARKER, role="user")
+    page = await read(fleet_factory(), after=MARKER, turn_slice=True, index_reading=True)
+    assert page["_reading_index"]["incomplete_reasons"] == ["archive_budget"]
+    assert len(page["_reading_index"]["messages"]) == 3000
+    assert page["_turn_slice"]["complete"]
+    assert page["next_offset"] is None and "history_issue" not in page
+
+
+async def test_cursor_preview_only_matters_inside_the_turn(mock, fleet_factory):
+    live = paged(mock, 5000)
+    live[-2].update(id=MARKER, role="user")
+    live[-3]["attachment"] = "x" * 1200000
+    live[-1]["attachment"] = "y" * 1200000
+    page = await read(fleet_factory(), after=MARKER, turn_slice=True)
+    assert not page["_turn_slice"]["complete"]
+    assert page["_turn_slice"]["reason"] == "archive_unconfirmed"
+    assert page["history_issue"] == "detail_bounded"
+    assert page["messages"][0]["text"].endswith(" …[+0 chars]")
+
+
+async def test_cursor_in_archive_matches_unpaged_host(mock, fleet_factory):
+    paged(mock, 250)
+    mock.archives[SID] = [dict(rows(1)[0], id=MARKER, role="user")]
+    fleet = fleet_factory()
+    page = await read(fleet, after=MARKER, turn_slice=True)
+    assert mock.channels().count(PAGE) == 2 and ARCHIVE in mock.channels()
+    mock.paged_sessions.clear()
+    assert page == await read(fleet, after=MARKER, turn_slice=True)

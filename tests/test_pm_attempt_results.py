@@ -998,3 +998,23 @@ async def test_unreadable_preview_never_becomes_a_fixed_digest(start_ready, mock
     collector = start_ready["d"].result_collector
     assert await collector.collect_host("h1") == []
     assert collector.last_digest_bytes is None
+
+
+@pytest.mark.parametrize("distance", [30, 500, 3500])
+async def test_long_session_receipt_only_needs_current_turn(start_ready, mock, distance):
+    att = await _start_managed_attempt(start_ready, mock, key="recent-turn")
+    sid = att["session_id"]
+    mock.paged_sessions.add(sid)
+    items = [{"id": f"item{i}", "role": "assistant", "content": "progress"} for i in range(distance - 1)]
+    _set_turn_messages(mock, sid, att["turn_marker"], extra_items=items)
+    earlier = [{"id": f"old{i}", "role": "assistant", "content": "older"} for i in range(4999 - distance)]
+    mock.states[sid]["messages"][:0] = earlier
+    collector = start_ready["d"].result_collector
+    receipts = await collector.collect_host("h1")
+    calls = mock.channels().count("claude:remote-history")
+    if distance > 3000:
+        assert not receipts and collector.last_digest_bytes is None and calls <= 25
+    else:
+        assert len(receipts) == 1
+        assert len(json.loads(collector.last_digest_bytes)["turn_items"]) == distance
+        assert calls == (0 if distance == 30 else 4)
