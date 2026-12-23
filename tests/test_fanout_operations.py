@@ -506,10 +506,16 @@ async def test_new_runtime_identity_never_authorizes_planner_stop(daemon, mock, 
         reopened = OperationService(daemon.journal, actions=list(daemon.ops.actions.values()))
         reopened.context.update(daemon.ops.context)
         daemon.ops = reopened
+        # The task owner lookup of the stop guard reads this journal: with the closed one it would
+        # refuse the stop for a storage error, before the runtime identity is compared.
+        daemon.coordinator.journal = daemon.adapter.journal = daemon.journal
     out = await settle(daemon, oid)
     assert out['status'] == 'succeeded', out
     assert out['result']['started'][0]['prompt_sent'] is True
     assert out['result']['planner_cleanup']['stopped'] is False
+    # A loaded plan that changes at the final frame is refused inside the stop call, before its frame.
+    late = boundary == 'final_frame' and initial != 'unloaded'
+    assert out['result']['planner_cleanup']['code'] == ('FANOUT_STOP_NOT_SENT' if late else 'FANOUT_PLANNER_CHANGED')
     assert out['result']['planner_cleanup']['worktree_kept'] is True
     assert registry.get('h1', SID)['status'] == 'active'
     assert 'claude:stop-session' not in mock.channels() and 'worktree:remove' not in mock.channels()
