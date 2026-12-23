@@ -7,8 +7,8 @@ The central Python daemon **pulls** metrics over the existing restricted SSH
 host-helper transport. Each source optionally names a configured Fleet host;
 a managed installation reads its alias from `[managed_setup.ssh_hosts]`.
 The daemon also accepts aliases from `[verification.ssh_hosts]` in the task
-settings file. SSH uses `BatchMode=yes` and
-`StrictHostKeyChecking=yes`, reusing administrator provisioned keys and trusted
+settings file. SSH uses `BatchMode=yes`,
+`StrictHostKeyChecking=yes` and `ConnectTimeout=10`, reusing administrator provisioned keys and trusted
 known-host entries. There is no new secret, listener, BAT channel, account login
 flow or provider request.
 
@@ -74,7 +74,7 @@ semantics, so replay does not double count. Cursor, parser, quota and samples
 commit together under the collector lock, with owner lease and binding checks
 before commit. Schema is unchanged: no `user_version` allocation or data step.
 
-Each cycle reads one page per configured source (at most 64 sources fleet-wide,
+Each cycle reads at most one page per configured source (at most 64 sources fleet-wide,
 hence at most 64 pages per host). Existing page limits remain 2,000 lines,
 approximately 2 MiB plus one bounded 1 MiB line. Requests are at most 16 KiB.
 Only stdout carries the reply. More than 2 MiB on stdout is `invalid_reply`,
@@ -86,8 +86,12 @@ reply overflow, central kills the local SSH process. Both pipes share one
 additional two-second cleanup grace. If a proxy still holds either pipe open,
 central stops waiting for EOF and preserves the original outcome. The local
 SSH process is reaped independently of the proxy.
-No automatic retry occurs inside the cycle. A helper error retains all prior
-facts but withdraws their current projection.
+After the first `host_unreachable` in a cycle, the remaining eligible sources on
+that host inherit the same status and check time without another SSH attempt.
+Their cursors and parser state are unchanged. The next cycle tries the host
+again. Other hosts and central-local files continue normally. All other errors,
+including `invalid_reply`, affect only the individual source. A helper error
+retains prior facts but withdraws their current projection.
 
 ## Read model and UI
 

@@ -140,6 +140,7 @@ class UsageCollector:
 
     async def collect_once(self):
         async with self._lock:
+            unreachable = {}
             for source in self.config.sources:
                 if not self.journal.owner_valid():
                     return
@@ -163,6 +164,8 @@ class UsageCollector:
                     remote = self.remote
                     transport_binding = remote.binding(source.host) if source.host and remote else None
                     if source.host:
+                        if source.host in unreachable:
+                            raise UsageInvalid("host_unreachable")
                         page = await remote.read(source, cursor, parser)
                     else:
                         page = await asyncio.to_thread(read_page, source, cursor, parser)
@@ -190,6 +193,8 @@ class UsageCollector:
                                (source.source_id, binding, "{}", "{}", None, None, None, "pending"))
                     at = now()
                     if error:
+                        if source.host and error == "host_unreachable":
+                            at = unreachable.setdefault(source.host, at)
                         db.execute("UPDATE resource_usage_sources SET status=?,checked_at=? WHERE source_id=?",
                                    (error, at, source.source_id))
                         continue

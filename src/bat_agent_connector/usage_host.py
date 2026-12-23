@@ -40,7 +40,8 @@ class UsageHost:
         alias = self.binding(source.host)
         if not isinstance(alias, str) or not alias or alias.startswith("-") or any(c.isspace() for c in alias):
             raise UsageInvalid("host_unreachable")
-        return ("ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", alias,
+        return ("ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+                "-o", "ConnectTimeout=10", alias,
                 "python3 -I -S -B -c " + shlex.quote(helper_source(source)))
 
     async def read(self, source, cursor, parser):

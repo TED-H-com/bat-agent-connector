@@ -210,8 +210,9 @@ def test_remote_config_validation_and_host_scoped_duplicates(tmp_path):
 def test_ssh_is_pinned_noninteractive_fixed_helper(remote):
     _d, _wid, source = remote
     argv = UsageHost({source.host: "fixture-alias"}).argv(source)
-    assert argv[:7] == ("ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "fixture-alias", argv[6])
-    assert argv[6].startswith("python3 -I -S -B -c ")
+    assert argv[:-1] == ("ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+                        "-o", "ConnectTimeout=10", "fixture-alias")
+    assert argv[-1].startswith("python3 -I -S -B -c ")
     for alias in ("-option", "two words", ""):
         with pytest.raises(UsageInvalid, match="host_unreachable"):
             UsageHost({source.host: alias}).argv(source)
@@ -522,3 +523,57 @@ async def test_restoring_alias_resumes_withheld_history(remote):
     row = read(d, wid)["rows"][0]
     assert row["status"] == "current" and row["observations"] == 2
     assert row["metrics"]["total"]["value"] == 240
+
+
+@pytest.mark.parametrize("failure", ["host_unreachable", "invalid_reply"])
+async def test_remote_failure_scope_lasts_one_cycle(remote, failure):
+    d, wid, first = remote
+    collector = d.usage_collector
+    host = collector.remote
+    host.aliases["example-other"] = "other-alias"
+    sources = [first]
+    append(first.path, codex_usage())
+    for name, location in (("second", first.host), ("third", first.host),
+                           ("healthy", "example-other"), ("local", None)):
+        source = replace(first, source_id=name, path=first.path.with_name(name + ".jsonl"),
+                         session_id=name, host=location)
+        append(source.path, {"type": "session_meta", "payload": {"id": name}}, codex_usage())
+        sources.append(source)
+    collector.config = UsageConfig(10, tuple(sources))
+    await collector.collect_once()
+
+    def stored():
+        return {r["source_id"]: r for r in d.journal.db.execute("SELECT * FROM resource_usage_sources")}
+
+    before = stored()
+    for source in sources:
+        append(source.path, codex_usage(2))
+    attempts = []
+    original = host.read
+
+    async def fail_one(source, cursor, parser):
+        attempts.append(source.source_id)
+        if source.host == first.host and (failure == "host_unreachable" or source == first):
+            raise UsageInvalid(failure)
+        return await original(source, cursor, parser)
+
+    host.read = fail_one
+    await collector.collect_once()
+    failed = sources[:3] if failure == "host_unreachable" else [first]
+    assert attempts == ([first.source_id, "healthy"] if failure == "host_unreachable"
+                        else [first.source_id, "second", "third", "healthy"])
+    after = stored()
+    rows = {row["source_id"]: row for row in read(d, wid)["rows"]}
+    for source in sources:
+        key = source.source_id
+        if source in failed:
+            assert after[key]["status"] == rows[key]["status"] == failure
+            assert after[key]["checked_at"] > before[key]["checked_at"]
+            assert after[key]["checked_at"] == after[first.source_id]["checked_at"]
+            for field in ("cursor", "parser", "successful_at"):
+                assert after[key][field] == before[key][field]
+        else:
+            assert rows[key]["status"] == "current" and rows[key]["observations"] == 2
+    attempts.clear()
+    await collector.collect_once()
+    assert attempts.count(first.source_id) == 1
