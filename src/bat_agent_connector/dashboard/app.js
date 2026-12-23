@@ -18602,9 +18602,13 @@ function settingsAgents({ h, t, api, caps, guard, from }) {
 	};
 }
 // src/frontend-identity.js
-var frontendDigest = (value) => typeof value === "string" && value.length === 64 && /^[a-f0-9]{64}$/.test(value) ? value : null;
-var frontendBuild = Object.freeze({ frontend_digest: frontendDigest("__BATC_FRONTEND_DIGEST_PLACEHOLDER______________________________") });
+var frontendDigest, frontendBuild;
+var init_frontend_identity = __esmMin((() => {
+	frontendDigest = (value) => typeof value === "string" && value.length === 64 && /^[a-f0-9]{64}$/.test(value) ? value : null;
+	frontendBuild = Object.freeze({ frontend_digest: frontendDigest("__BATC_FRONTEND_DIGEST_PLACEHOLDER______________________________") });
+}));
 // src/version-projection.js
+init_frontend_identity();
 var version$3 = (value) => typeof value === "string" && value === value.trim() && /^\d+(?:\.\d+){1,3}(?:-(?:alpha|beta|rc|dev)\.?\d{0,4})?$/i.test(value) ? value : null;
 var commit = (value) => typeof value === "string" && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value) && [40, 64].includes(value.length) ? value : null;
 var digest$13 = frontendDigest;
@@ -30987,7 +30991,8 @@ var nativeDesktop, nativeFileSupport, nativeBriefExportSupport, browserSessionTo
 var init_transport = __esmMin((() => {
 	init_core();
 	init_i18n();
-	nativeDesktop = isTauri();
+	init_frontend_identity();
+	nativeDesktop = isTauri() && frontendBuild.frontend_digest === null;
 	nativeFileSupport = false;
 	nativeBriefExportSupport = false;
 	browserSessionToken = "managed-browser-session";
@@ -72225,7 +72230,7 @@ function sessionBatPanel({ h, t, guard, storageKey, session }) {
 	const binding = (v) => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
 	const summaryMatches = (s, value) => s?.launch_id === value.preview_id && s.dashboard === false && s.opens_bat === true && typeof s.already_running === "boolean" && typeof s.bat_may_open_local_window === "boolean" && Array.isArray(s.profiles) && s.profiles.length === 1 && s.profiles[0] === value.profile_id;
 	const persist = (value) => localStorage.setItem(storageKey, JSON.stringify(value));
-	try {
+	if (nativeDesktop) try {
 		const raw = localStorage.getItem(storageKey);
 		if (raw) {
 			const saved = JSON.parse(raw);

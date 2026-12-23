@@ -263,3 +263,20 @@ test('attempted lost reply with missing native receipt cannot become a new previ
  expect(await calls(page,'launch')).toEqual([{action:'launch',preview_id:'1'.repeat(32)}]);
  expect(await page.evaluate(()=>JSON.parse(Object.entries(localStorage).find(([k])=>k.startsWith('batc.session-bat.'))![1]).preview_id)).toBe('1'.repeat(32));
 });
+for (const stored of ['saved', 'damaged']) test(`outside Connector Desktop a ${stored} stored launch is ignored`, async ({page}) => {
+ await page.addInitScript(stored => {
+  const id = '1'.repeat(32), calls: string[] = [];
+  const value = stored === 'damaged' ? '{' : JSON.stringify({version: 1, preview_id: id, profile_id: 'profile-1',
+   configuration_binding: 'a'.repeat(64), attempted: true, summary: {launch_id: id, profiles: ['profile-1'], dashboard: false,
+    opens_bat: true, already_running: false, bat_may_open_local_window: false}});
+  const get = Storage.prototype.getItem;
+  Storage.prototype.getItem = function (key: string) {return key.startsWith('batc.session-bat.') ? value : get.call(this, key);};
+  Object.assign(window, {__nativeCalls: calls, __TAURI_INTERNALS__: {invoke: async (command: string) => {calls.push(command); throw new Error('no native host');}}});
+ }, stored);
+ await setup(page, false);
+ await expect(page.locator('.session-bat')).toHaveCount(1);
+ await expect(page.locator('.session-bat [data-bat-action]')).toHaveCount(0);
+ await openMore(page);
+ await expect(page.getByRole('menuitem', {name: 'Open in BAT', exact: true})).toBeDisabled();
+ expect(await page.evaluate(() => (window as any).__nativeCalls)).toEqual([]);
+});

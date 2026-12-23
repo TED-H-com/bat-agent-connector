@@ -1,8 +1,11 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import {locale, t} from "../i18n.js";
 import {browserCredentialRefusals} from "../credential-refusals.js";
+import {frontendBuild} from "../frontend-identity.js";
 
-export const nativeDesktop = isTauri();
+// Only a bundle that no central served (Connector Desktop's own) uses the native transport.
+// A central stamps what it serves; that bundle stays on the browser transport whatever globals its host defines.
+export const nativeDesktop = isTauri() && frontendBuild.frontend_digest === null;
 export interface ConnectorResponse { status: number; data: any }
 export type StartupRole = "client" | "provider" | "both";
 export interface StartupRoleStatus {role: StartupRole | null; generation: number; installation_ref: string | null}
