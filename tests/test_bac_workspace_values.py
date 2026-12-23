@@ -668,6 +668,7 @@ def test_bac_read_channels_and_errors():
     assert channels.BAC_READ_CHANNELS == {
         bac.WORKSPACE_READ_CHANNEL,
         bac.SESSION_LOCATE_CHANNEL,
+        bac.AGENTS_CHANNEL,
     }
     assert channels.is_write(bac.WORKSPACE_READ_CHANNEL) is False
     assert channels.is_write(bac.SESSION_LOCATE_CHANNEL) is False

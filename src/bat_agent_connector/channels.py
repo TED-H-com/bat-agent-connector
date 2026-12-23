@@ -19,7 +19,7 @@ HANDSHAKE_CHANNELS = frozenset({"bac:hello"})
 # The complete list of feature reads the client sends through its dedicated
 # methods, only on a connection that negotiated the feature; never through
 # invoke or guard_read.
-BAC_READ_CHANNELS = frozenset({"bac:workspace-read", "bac:session-locate"})
+BAC_READ_CHANNELS = frozenset({"bac:workspace-read", "bac:session-locate", "bac:agents"})
 
 # Channels that stay in the `agent:` namespace on the server (not folded to `claude:`).
 AGENT_NATIVE = frozenset(

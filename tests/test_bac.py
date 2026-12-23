@@ -106,7 +106,7 @@ async def test_one_hello_before_work_concurrent_connect_and_single_permit(host, 
         assert client.bac.build.revision == host.bac.build['revision']
         assert client.bac.build.release == host.bac.build['release']
         assert client.bac.build.dirty == host.bac.build['dirty']
-        assert client.bac.features == host.bac.features
+        assert client.bac.features == host.bac.features | {"agents": False}
         assert client.bac.limits == host.bac.limits
         await asyncio.wait_for(ordinary_paths(client, grant), 3)
         assert host.invokes[1]['id'] == 'batc-1'

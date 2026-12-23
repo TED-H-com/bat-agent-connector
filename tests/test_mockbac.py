@@ -104,7 +104,7 @@ async def test_pre_and_post_hello_refusals_are_connection_local(bac_mock):
         assert (await call(first, 'bac:hello', HELLO))['ok'] is True
         for channel in channels:
             reply = await call(first, channel, {})
-            code = 'UNKNOWN_CHANNEL' if channel == 'bac:future' else 'UNSUPPORTED_FEATURE'
+            code = 'UNKNOWN_CHANNEL' if channel in ('bac:future', 'bac:agents') else 'UNSUPPORTED_FEATURE'
             assert reply['error']['code'] == code
             assert (await call(second, channel, {}))['error']['code'] == 'NOT_OPTED_IN'
         assert (await call(first, 'bac:hello', HELLO))['ok'] is True
@@ -319,7 +319,7 @@ async def test_feature_gates_and_enable_workspace(bac_mock):
                 },
             }
 
-    bac_mock.bac.features = dict.fromkeys(bac_mock.bac.CHANNELS.values(), False)
+    bac_mock.bac.features = dict.fromkeys(bac_mock.bac.features, False)
     bac_mock.bac.enable_workspace(bac_mock)
     async with wire(bac_mock) as ws:
         hello = await call(ws, 'bac:hello', HELLO)
@@ -796,7 +796,7 @@ async def test_enable_append_and_missing_workspace_host(bac_mock):
             },
         }
 
-    bac_mock.bac.features = dict.fromkeys(bac_mock.bac.CHANNELS.values(), False)
+    bac_mock.bac.features = dict.fromkeys(bac_mock.bac.features, False)
     bac_mock.bac.enable_append(bac_mock)
     async with wire(bac_mock) as ws:
         assert await call(ws, 'bac:hello', HELLO) == {

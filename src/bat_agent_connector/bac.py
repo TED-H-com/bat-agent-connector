@@ -20,14 +20,16 @@ PROTOCOL = "bac/1"
 MINOR = 0
 HELLO_CHANNEL = "bac:hello"
 HELLO_ID = "bac-hello-1"
-FEATURES = ("workspaceRead", "workspaceAddTerminal", "sessionLocate", "gitObserve")
+FEATURES = ("workspaceRead", "workspaceAddTerminal", "sessionLocate", "gitObserve", "agents")
 WORKSPACE_READ_CHANNEL = "bac:workspace-read"
 SESSION_LOCATE_CHANNEL = "bac:session-locate"
 WORKSPACE_ADD_TERMINAL_CHANNEL = "bac:workspace-add-terminal"
+AGENTS_CHANNEL = "bac:agents"
 CHANNEL_FEATURES = MappingProxyType({
     WORKSPACE_READ_CHANNEL: "workspaceRead",
     SESSION_LOCATE_CHANNEL: "sessionLocate",
     WORKSPACE_ADD_TERMINAL_CHANNEL: "workspaceAddTerminal",
+    AGENTS_CHANNEL: "agents",
 })
 REGISTRATION_KEYS = ("id", "workspaceId", "title", "type", "cwd", "agentPreset", "model",
                      "permissionMode", "agentParams", "worktreePath", "worktreeBranch")
@@ -35,6 +37,10 @@ AGENT_PRESETS = tuple(PRESETS.values())
 REGISTRATION_BYTES = 16384
 AGENT_PARAMS_LIMIT = 32
 LOCATION_MATCHES = 100
+# What this client accepts of an answer to bac:agents. The host names no limits of its own.
+OFFERED_AGENTS = 64
+OFFERED_PRESETS = 16
+OFFERED_TEXT_BYTES = 1024
 RUNTIME_AGENT_PARAMS = frozenset({"sandboxMode", "approvalPolicy", "effortLevel"})
 # Error codes of bac:workspace-add-terminal that establish that the host changed nothing.
 # WRITE_FAILED and INTERNAL_ERROR are deliberately absent: after them, and after any code that
@@ -319,6 +325,36 @@ def parse_session_locate(
         "atomic": False,
         "locations": copied_rows,
     }
+
+
+def _offered_text(value: Any, *, empty: bool = False) -> bool:
+    return (isinstance(value, str) and (empty or bool(value)) and "\0" not in value
+            and len(value.encode("utf-8")) <= OFFERED_TEXT_BYTES)
+
+
+def parse_agents(value: Any, *, host_id: str) -> dict[str, Any]:
+    """The agents that run in their own programs on the host, with the members the contract names."""
+    if not isinstance(value, dict) or not isinstance(host_id, str) or value.get("hostId") != host_id:
+        raise ValueError("invalid_reply")
+    rows = value.get("agents")
+    if not isinstance(rows, list) or len(rows) > OFFERED_AGENTS:
+        raise ValueError("invalid_reply")
+    agents: list[dict[str, Any]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("invalid_reply")
+        presets = row.get("presets")
+        if (not _offered_text(row.get("id")) or not _offered_text(row.get("name"))
+                or not isinstance(presets, list) or len(presets) > OFFERED_PRESETS
+                or any(not _offered_text(preset) for preset in presets)
+                or type(row.get("available")) is not bool
+                or not _offered_text(row.get("signIn"), empty=True)):
+            raise ValueError("invalid_reply")
+        agents.append({"id": row["id"], "name": row["name"], "presets": list(presets),
+                       "available": row["available"], "signIn": row["signIn"]})
+    if len({agent["id"] for agent in agents}) != len(agents):
+        raise ValueError("invalid_reply")
+    return {"hostId": host_id, "agents": agents}
 
 
 def _non_empty_no_nul(value: Any) -> bool:

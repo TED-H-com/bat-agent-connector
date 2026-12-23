@@ -36,7 +36,15 @@ class MockBac:
         "bac:workspace-add-terminal": "workspaceAddTerminal",
         "bac:session-locate": "sessionLocate",
         "bac:git-observe": "gitObserve",
+        "bac:agents": "agents",
     }
+    # The agents that run in their own programs, as a host with both installed lists them.
+    AGENTS = (
+        {"id": "agy", "name": "Antigravity", "presets": ["agy-agent", "agy-agent-worktree"],
+         "available": True, "signIn": "agy login"},
+        {"id": "grok", "name": "Grok", "presets": ["grok-agent", "grok-agent-worktree"],
+         "available": True, "signIn": "grok login"},
+    )
     _TERMINAL_KEYS = {
         "id",
         "workspaceId",
@@ -61,7 +69,8 @@ class MockBac:
         self.advertisement = {"protocol": "bac/1", "minor": 0}
         self.host_id = "h_0123456789abcdef0123456789abcdef"
         self.build = {"product": "bac", "revision": "unknown", "release": "dev", "dirty": None}
-        self.features = dict.fromkeys(self.CHANNELS.values(), False)
+        # A host from before the agents feature has no such key and does not know its channel.
+        self.features = {name: False for name in self.CHANNELS.values() if name != "agents"}
         self.limits = {
             "requestBytes": 65536, "resultBytes": 524288, "registrationBytes": 16384,
             "profiles": 256, "terminals": 4096, "locationMatches": 100,
@@ -87,6 +96,12 @@ class MockBac:
         self.overlay = None
         self.append_error = None
         self.append_fault = None
+        self.agents = []
+        self.agents_error = None
+
+    def enable_agents(self, agents=None):
+        self.features["agents"] = True
+        self.agents = copy.deepcopy(list(self.AGENTS if agents is None else agents))
 
     def enable_workspace(self, mock):
         self.workspace_host = mock
@@ -200,6 +215,7 @@ class MockBac:
             "TERMINAL_EXISTS": "Terminal ID has a different registration",
             "REVISION_MISMATCH": "Workspace revision changed",
             "WRITE_FAILED": "Canonical workspace save failed; read back before retry",
+            "AGENT_REQUEST_FAILED": "The host could not do this for the agent",
         }
         return {"ok": False, "error": {"code": code, "message": messages[code],
                                        "retryable": code == "REVISION_MISMATCH", "details": details}}
@@ -257,8 +273,15 @@ class MockBac:
                 return self.error("HOST_MISMATCH", hostId=self.host_id), False
             return {"ok": True, "value": self.hello_value()}, True
         feature = self.CHANNELS.get(channel)
-        if feature is None:
+        if feature is None or feature not in self.features:
             return fail("UNKNOWN_CHANNEL")
+        if channel == "bac:agents" and self.features[feature]:
+            if params:
+                return fail("INVALID_REQUEST", field="params")
+            if self.agents_error:
+                return fail(self.agents_error)
+            return {"ok": True, "value": {"hostId": self.host_id,
+                                          "agents": copy.deepcopy(self.agents)}}, negotiated
         if not self.features[feature]:
             return fail("UNSUPPORTED_FEATURE", feature=feature)
         if self.workspace_host is None or channel == "bac:git-observe":
