@@ -45,6 +45,12 @@ const expected = {
 
 for (const locale of ['en', 'zh-TW'] as const) {
   const t = translator(locale), copy = expected[locale];
+  test(`${locale}: shared port comes from the checked host row`, () => {
+    const url = 'wss://127.0.0.1:9877/';
+    const line = hostSourceLine({kind: 'manual', url}, 1, 'wss://127.0.0.1:9876/');
+    assert.equal(hostSourceText(line, t), locale === 'en'
+      ? `Connects to BAT on this computer at ${url}.` : `透過 ${url} 連線到這台電腦上的 BAT。`);
+  });
   test(`${locale}: every source state maps to its own text`, () => {
     assert.equal(hostSourceText(hostSourceLine(source(''), 1), t), copy.following);
     assert.equal(hostSourceText(hostSourceLine(source('', false), 1), t), copy.copied);

@@ -81,7 +81,8 @@ def r_hosts(o):
                       if source["follow"] else "different address or certificate. Keeps the copied address.")
             print(f"{host['name']}: BAT profile has a {reason}")
         elif source.get("url") and source["url"] != host["url"]:
-            print(f"{host['name']}: connects to {source['url']} via the BAT profile")
+            via = "the connection shared on this computer" if source.get("kind") == "manual" else "the BAT profile"
+            print(f"{host['name']}: connects to {source['url']} via {via}")
 
 
 def r_status(o):

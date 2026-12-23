@@ -4,10 +4,17 @@ import json
 
 import pytest
 
+from bat_agent_connector import connection_sources, platform_files, service
 from bat_agent_connector import managed_setup as setup
-from bat_agent_connector import platform_files
+from bat_agent_connector.cli import r_hosts
+from bat_agent_connector.client import BatClient
+from bat_agent_connector.errors import FingerprintMismatch
 from tests import test_setup_connections as connections
+from tests.conftest import make_config
+from tests.mockbat import MockBat
 from tests.operation_helpers import settle_operations
+from tests.test_host_profile_follow import connect_once, mock_profile, write_profiles, write_tokens
+from tests.test_host_profile_follow import moved as moved
 from tests.test_local_host import publish
 from tests.test_managed_setup import create, host_params, settle
 from tests.test_managed_setup_follow import bind_profiles
@@ -70,6 +77,109 @@ async def apply(call, installed, request):
     assert operation["status"] == "succeeded", operation
     assert all(value not in json.dumps(operation) for value in call.tokens)
     return operation
+
+
+async def test_shared_port_changes_on_the_next_connection(installed, mock, moved, shared, call):
+    daemon, _, root = installed
+    request, _ = await reviewed(call, await discover(call))
+    await apply(call, installed, request)
+    path = root / "config/hosts.toml"
+    saved = path.read_bytes()
+    client = daemon.fleet.client("local")
+    async with client:
+        publish(shared, descriptor(moved), moved.token.encode())
+        await client.connect()
+        assert await client.invoke("app:get-version") == "9.9.9"
+        assert not moved.connections
+    seen = mock.connections
+    assert await connect_once(client) == "9.9.9"
+    assert mock.connections == seen and len(moved.auth_frames) == 1
+    assert path.read_bytes() == saved
+    assert (client.host.url, client.host.fingerprint) == (mock.url, mock.fingerprint)
+    assert len(daemon.ops.list()["operations"]) == 1
+
+
+async def test_shared_port_in_setup_inventory_and_cli(installed, mock, moved, shared, call, capsys):
+    request, _ = await reviewed(call, await discover(call))
+    await apply(call, installed, request)
+    publish(shared, descriptor(moved), moved.token.encode())
+    _, state = await call("GET", STATE)
+    _, inventory = await call("GET", "/api/v1/hosts")
+    rows = await service.hosts_list(installed[0].fleet, probe=False)
+    assert state["hosts"][0]["url"] == rows["hosts"][0]["url"] == mock.url
+    for document in (state, inventory, rows):
+        assert document["hosts"][0]["source"] == {"kind": "manual", "url": moved.url}
+    r_hosts(rows)
+    output = capsys.readouterr().out
+    assert moved.url in output and "BAT profile" not in output
+    assert not moved.connections
+
+
+async def test_changed_certificate_keeps_the_saved_route(mock, moved, shared):
+    other = MockBat()
+    await other.start()
+    try:
+        host = make_config(mock, url=other.url, token_ref=f"file:{shared / 'local-host.token'}").host("h1")
+        client = BatClient(host, device_id="dev-test")
+        publish(shared, {**descriptor(moved), "fingerprint": other.fingerprint}, mock.token.encode())
+        with pytest.raises(FingerprintMismatch):
+            await connect_once(client)
+        assert other.connections == 1 and not other.auth_frames and not moved.connections
+        assert connection_sources.host_source(host) == {"kind": "manual"}
+        publish(shared, descriptor(moved), mock.token.encode())
+        assert await connect_once(client) == "9.9.9"
+        assert len(moved.auth_frames) == 1
+        # Even a matching descriptor cannot authorize a different TLS peer.
+        publish(shared, {**descriptor(mock), "url": other.url.rstrip("/")}, mock.token.encode())
+        with pytest.raises(FingerprintMismatch):
+            await connect_once(BatClient(make_config(mock, token_ref=host.token_ref).host("h1"), device_id="dev-test"))
+        assert other.connections == 2 and not other.auth_frames
+    finally:
+        await other.stop()
+
+
+@pytest.mark.parametrize("problem", ["missing", "invalid", "link", "invalid_token"])
+async def test_unusable_share_keeps_the_saved_route(mock, moved, shared, problem):
+    publish(shared, descriptor(moved), mock.token.encode())
+    path = shared / "local-host.json"
+    if problem == "missing":
+        path.unlink()
+    elif problem == "invalid":
+        publish(shared, {**descriptor(moved), "schema": 2}, mock.token.encode())
+    elif problem == "link":
+        path.symlink_to(path.rename(shared / "original"))
+    else:
+        # A short credential is valid for a generic file reference only.
+        mock.token = "short"
+        publish(shared, descriptor(moved), mock.token.encode())
+    host = make_config(mock, token_ref=f"file:{shared / 'local-host.token'}").host("h1")
+    client = BatClient(host, device_id="dev-test")
+    assert await connect_once(client) == "9.9.9"
+    assert mock.connections == 1 and not moved.connections
+    assert connection_sources.host_source(host) == {"kind": "manual"}
+    publish(shared, descriptor(moved), moved.token.encode())
+    assert await connect_once(client) == "9.9.9"
+    assert mock.connections == 1 and len(moved.auth_frames) == 1
+
+
+async def test_only_the_shared_token_reference_uses_the_shared_port(mock, moved, shared):
+    publish(shared, descriptor(moved), mock.token.encode())
+    profiles = shared.parent / "profiles"
+    write_profiles(profiles, [mock_profile(mock)])
+    write_tokens(profiles, {"build-box": mock.token})
+    publish(shared.parent / "other", descriptor(moved), mock.token.encode())
+    platform_files.atomic_write(shared / "private.token", mock.token.encode())
+    for options in ({}, {"token_ref": f"file:{shared / 'private.token'}"},
+                    {"token_ref": f"file:{shared.parent / 'other/local-host.token'}"},
+                    {"token_ref": "bat-profile:build-box", "bat_profiles_dir": str(profiles), "follow_profile": True}):
+        host = make_config(mock, **options).host("h1")
+        assert await connect_once(BatClient(host, device_id="dev-test")) == "9.9.9"
+        assert connection_sources.host_source(host).get("url", host.url) == mock.url
+    assert mock.connections == 4 and not moved.connections
+    host = make_config(mock, token_ref=f"file:{shared / 'local-host.token'}",
+                       fingerprint="SHA256:" + mock.fingerprint.lower()).host("h1")
+    assert await connect_once(BatClient(host, device_id="dev-test")) == "9.9.9"
+    assert mock.connections == 4 and len(moved.auth_frames) == 1
 
 
 async def test_review_apply_rotate_and_withdraw(installed, mock, shared, call):

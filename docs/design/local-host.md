@@ -543,10 +543,12 @@ Connector compares the peer's DER fingerprint before any authentication frame.
 There is no trust on first use. Duplicate JSON keys, unexpected fields, unsafe
 files and malformed values are refused. Setup binds the selected directory,
 descriptor bytes and keyed token digest through publication. After publication,
-token rotation needs no setup step. The stored address and pin stay fixed.
+token rotation needs no setup step. Before connecting, Connector checks the
+share beside the saved `bac/local-host.token` and uses the current port if
+the files are valid and the certificate matches the accepted pin. A different
+certificate or an unusable share leaves the saved address and pin in effect.
 
-**Limits.** A port change changes host identity and requires a new host name.
-A server listening only on a Tailscale address cannot publish this loopback
+**Limits.** A server listening only on a Tailscale address cannot publish this loopback
 connection. Headless servers have no confirmation screen. Use the Connection URL
 for those cases. Windows and macOS runs remain unverified. Windows retains the
 existing private-file checks and relies on the account's profile directory to

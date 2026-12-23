@@ -1,5 +1,5 @@
-// Where a configured host's connection comes from: entered by hand, or made from a BAT
-// connection profile that it copied or follows. Shown only when the central announces
+// Where a configured host's connection comes from: entered by hand, shared on this
+// computer, or copied or followed from a BAT profile. Shown only when the central announces
 // profile_follow_contract_version 1; older centrals show nothing new.
 export const PROFILE_FOLLOW_VERSION = 1;
 export const PROFILE_SOURCE_STATES = Object.freeze(['DATA_DIRECTORY_UNAVAILABLE', 'DATA_DIRECTORY_INVALID',
@@ -12,7 +12,11 @@ export const followsProfiles = state => state?.profile_follow_contract_version =
 // consequence depends on whether the host follows it (no connection) or copied it (keeps
 // the copied values).
 export function hostSourceLine(source, version, acceptedUrl) {
-  if (version !== PROFILE_FOLLOW_VERSION || !source || source.kind !== 'bat_profile') return null;
+  if (version !== PROFILE_FOLLOW_VERSION || !source) return null;
+  if (source.kind === 'manual' && source.url) {
+    return {key: 'setup_source_local', state: '', follow: true, url: source.url, consequence: null};
+  }
+  if (source.kind !== 'bat_profile') return null;
   const name = [source.profile_name, source.profile_id].find(value => typeof value === 'string' && value.trim());
   if (!name) return null;
   const follow = source.follow === true;
@@ -60,6 +64,7 @@ const en = {
     ...sameFor(directories, 'The BAT application\'s data folder cannot be read, so the profile cannot be checked.'),
     ...sameFor(indexes, 'The BAT application\'s profile list cannot be read, so the profile cannot be checked.')},
   other: {setup_source_following: 'Follows the BAT connection profile "{name}".',
+    setup_source_local: 'Connects to BAT on this computer at {url}.',
     setup_source_moved: 'Follows the BAT connection profile "{name}" and connects to {url}.',
     setup_source_new_certificate: 'The server in the BAT profile "{name}" has a new certificate. This host stays unchanged and keeps its history. To connect with the new certificate, create a new host from this profile.',
     setup_source_create_host: 'Create a new host from this profile',
@@ -90,6 +95,7 @@ const zh = {
     ...sameFor(directories, '無法讀取 BAT 應用程式的資料資料夾，因此無法檢查設定檔。'),
     ...sameFor(indexes, '無法讀取 BAT 應用程式的設定檔清單，因此無法檢查設定檔。')},
   other: {setup_source_following: '跟隨 BAT 連線設定檔「{name}」。',
+    setup_source_local: '透過 {url} 連線到這台電腦上的 BAT。',
     setup_source_moved: '跟隨 BAT 連線設定檔「{name}」，連線至 {url}。',
     setup_source_new_certificate: 'BAT 連線設定檔「{name}」的伺服器已更換憑證。這台主機會維持原設定並保留歷程。若要用新憑證連線，請從此設定檔建立新主機。',
     setup_source_create_host: '從此設定檔建立新主機',

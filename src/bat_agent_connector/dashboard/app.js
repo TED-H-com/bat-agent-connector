@@ -656,7 +656,15 @@ var init_setup_observation_strings = __esmMin((() => {
 }));
 // src/host-source.js
 function hostSourceLine(source, version, acceptedUrl) {
-	if (version !== 1 || !source || source.kind !== "bat_profile") return null;
+	if (version !== 1 || !source) return null;
+	if (source.kind === "manual" && source.url) return {
+		key: "setup_source_local",
+		state: "",
+		follow: true,
+		url: source.url,
+		consequence: null
+	};
+	if (source.kind !== "bat_profile") return null;
 	const name = [source.profile_name, source.profile_id].find((value) => typeof value === "string" && value.trim());
 	if (!name) return null;
 	const follow = source.follow === true;
@@ -747,6 +755,7 @@ var init_host_source = __esmMin((() => {
 		},
 		other: {
 			setup_source_following: "Follows the BAT connection profile \"{name}\".",
+			setup_source_local: "Connects to BAT on this computer at {url}.",
 			setup_source_moved: "Follows the BAT connection profile \"{name}\" and connects to {url}.",
 			setup_source_new_certificate: "The server in the BAT profile \"{name}\" has a new certificate. This host stays unchanged and keeps its history. To connect with the new certificate, create a new host from this profile.",
 			setup_source_create_host: "Create a new host from this profile",
@@ -785,6 +794,7 @@ var init_host_source = __esmMin((() => {
 		},
 		other: {
 			setup_source_following: "跟隨 BAT 連線設定檔「{name}」。",
+			setup_source_local: "透過 {url} 連線到這台電腦上的 BAT。",
 			setup_source_moved: "跟隨 BAT 連線設定檔「{name}」，連線至 {url}。",
 			setup_source_new_certificate: "BAT 連線設定檔「{name}」的伺服器已更換憑證。這台主機會維持原設定並保留歷程。若要用新憑證連線，請從此設定檔建立新主機。",
 			setup_source_create_host: "從此設定檔建立新主機",
@@ -65338,12 +65348,15 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 		focusField("host");
 	}
 	function renderObservations() {
+		const addresses = [];
 		patch(connectionStatus, h("div", {
 			"data-setup-host-status": "",
 			hidden: connectionStatus.hidden
 		}, ...(snapshot.hosts || []).map((row) => {
 			const facts = setupConnectionFacts(row);
 			const source = hostSourceLine(row.source, snapshot.profile_follow_contract_version, row.url);
+			const address = row.source?.kind === "manual" && source?.url || row.url;
+			addresses.push(h("p", {}, h("strong", {}, row.name), " · ", address));
 			const offerImport = source?.follow && source.state === "PROFILE_DRIFT" && snapshot.profiles?.some((item) => item.id === row.source.profile_id);
 			return h("section", {
 				"data-setup-host-state": "",
@@ -65369,6 +65382,13 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 				}, t(`setup_observation_reason_${fact.reason || (fact.value === "ready" ? "observed" : "unknown")}`)), fact.source && typeof raw?.observed_at === "number" ? h("p", { class: "muted" }, timeLabel(t, "setup_connection_checked", { time: timeStamp(raw.observed_at) })) : null, fact.source ? h("details", {}, h("summary", {}, t("setup_observation_source")), h("p", {}, t(`setup_observation_${fact.source.kind}`), " · ", fact.source.profile_id), h("code", {}, fact.source.ref), h("p", {}, h("code", {}, fact.source.binding_version))) : null);
 			}));
 		})));
+		const hosts = addresses.length, repositories = snapshot.repositories?.length || 0;
+		summary.replaceChildren(h("p", {}, t("setup_counts", {
+			hosts,
+			repositories,
+			hostLabel: t(hosts === 1 ? "setup_count_host_one" : "setup_count_host_many"),
+			repositoryLabel: t(repositories === 1 ? "setup_count_repository_one" : "setup_count_repository_many")
+		})), ...addresses, ...snapshot.busy ? [h("p", { class: "note warn" }, t("setup_busy"))] : []);
 		paintObservations();
 	}
 	async function renewObservations() {
@@ -65465,14 +65485,7 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 			class: "mini",
 			onclick: () => fillVerification(project)
 		}, t("setup_verification_edit", { project })))));
-		const hosts = result.hosts?.length || 0, repositories = result.repositories?.length || 0;
 		renderObservations();
-		summary.replaceChildren(h("p", {}, t("setup_counts", {
-			hosts,
-			repositories,
-			hostLabel: t(hosts === 1 ? "setup_count_host_one" : "setup_count_host_many"),
-			repositoryLabel: t(repositories === 1 ? "setup_count_repository_one" : "setup_count_repository_many")
-		})), ...(result.hosts || []).map((row) => h("p", {}, h("strong", {}, row.name), " · ", row.url)), ...[result.busy ? h("p", { class: "note warn" }, t("setup_busy")) : null].filter(Boolean));
 		const local = localSource();
 		const localOptions = () => offerLocal() ? [h("option", { value: localChoice }, t("setup_local_host"))] : [];
 		localInfo.replaceChildren();
@@ -65497,7 +65510,7 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 		if (usingLocal()) connectionChoice.value = localChoice;
 		else if (offerLocal() && saved.import_profile_id) connectionChoice.value = saved.import_profile_id;
 		choiceField.hidden = usableProfiles.length + Number(offerLocal()) <= 1;
-		if (offerLocal() && !hosts && choiceField.hidden) localInfo.append(h("p", {}, t("setup_local_host")));
+		if (offerLocal() && !result.hosts?.length && choiceField.hidden) localInfo.append(h("p", {}, t("setup_local_host")));
 		profileField.hidden = !(offerLocal() || result.profiles?.length || result.profiles_error);
 		profile.hidden = profileField.hidden;
 		profilesError.hidden = !result.profiles_error;

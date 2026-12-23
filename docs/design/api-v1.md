@@ -459,7 +459,8 @@ Setup `profiles` 每列新增 `ssh_route`（布林，不含路由內容）與 `h
 `{kind:"bat_profile", profile_id, profile_name, follow, state}`，`state` 空字串代表一致。跟隨中的主機不一致時
 不開 socket；主機列 `failure_reason` 與 setup `connection_observation.facets.transport.reason` 為同一 code，
 transport 值為 `unavailable`。
-僅跟隨中且 `state:""` 的列另有 `source.url`，是下次連線採用的位址。沿用同次檢查的結果，
+「這台電腦」的分享檔有效且憑證指紋相符時，`kind` 仍為 `manual`，`source.url` 顯示下次連線採用的位址。
+跟隨 profile 且 `state:""` 的列也提供 `source.url`。沿用同次檢查的結果，
 位址須通過 setup 的 WSS 驗證，無效時為 `PROFILE_MISSING`。已建立的連線不受影響。
 跟隨時 `PROFILE_DRIFT` 只表示憑證指紋改變。僅複製時，位址或指紋變更都會標示此狀態，
 仍連到原位址。連線後先核對已接受的憑證指紋，才傳送 token。

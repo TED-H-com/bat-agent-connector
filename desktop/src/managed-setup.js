@@ -998,9 +998,12 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
     focusField('host');
   }
   function renderObservations() {
+    const addresses = [];
     patch(connectionStatus, h('div', {'data-setup-host-status': '', hidden: connectionStatus.hidden}, ...(snapshot.hosts || []).map(row => {
       const facts = setupConnectionFacts(row);
       const source = hostSourceLine(row.source, snapshot.profile_follow_contract_version, row.url);
+      const address = row.source?.kind === 'manual' && source?.url || row.url;
+      addresses.push(h('p', {}, h('strong', {}, row.name), ' · ', address));
       const offerImport = source?.follow && source.state === 'PROFILE_DRIFT' &&
         snapshot.profiles?.some(item => item.id === row.source.profile_id);
       return h('section', {'data-setup-host-state': '', 'data-host': row.name}, h('h3', {}, row.name),
@@ -1019,6 +1022,11 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
               h('code', {}, fact.source.ref), h('p', {}, h('code', {}, fact.source.binding_version))) : null);
         }));
     })));
+    const hosts = addresses.length, repositories = snapshot.repositories?.length || 0;
+    summary.replaceChildren(h("p", {}, t("setup_counts", {hosts, repositories,
+      hostLabel: t(hosts === 1 ? 'setup_count_host_one' : 'setup_count_host_many'),
+      repositoryLabel: t(repositories === 1 ? 'setup_count_repository_one' : 'setup_count_repository_many')})),
+      ...addresses, ...(snapshot.busy ? [h("p", {class: "note warn"}, t("setup_busy"))] : []));
     paintObservations();
   }
   async function renewObservations() {
@@ -1093,15 +1101,7 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
     verificationCommands.replaceChildren(...Object.entries(result.verification.commands).map(([project, argv]) =>
       h("details", {}, h("summary", {}, project), h("pre", {class: "pre"}, argv.join("\n")),
         h("button", {type: "button", class: "mini", onclick: () => fillVerification(project)}, t("setup_verification_edit", {project})))));
-    const hosts = result.hosts?.length || 0, repositories = result.repositories?.length || 0;
     renderObservations();
-    summary.replaceChildren(h("p", {}, t("setup_counts", {hosts, repositories,
-      hostLabel: t(hosts === 1 ? 'setup_count_host_one' : 'setup_count_host_many'),
-      repositoryLabel: t(repositories === 1 ? 'setup_count_repository_one' : 'setup_count_repository_many')})),
-      ...(result.hosts || []).map(row => h("p", {}, h("strong", {}, row.name), " · ",
-        row.url)),
-      ...[result.busy ? h("p", {class: "note warn"}, t("setup_busy")) : null].filter(Boolean),
-      );
     const local = localSource();
     const localOptions = () => offerLocal() ? [h('option', {value: localChoice}, t('setup_local_host'))] : [];
     localInfo.replaceChildren();
@@ -1123,7 +1123,7 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
     if (usingLocal()) connectionChoice.value = localChoice;
     else if (offerLocal() && saved.import_profile_id) connectionChoice.value = saved.import_profile_id;
     choiceField.hidden = usableProfiles.length + Number(offerLocal()) <= 1;
-    if (offerLocal() && !hosts && choiceField.hidden) localInfo.append(h('p', {}, t('setup_local_host')));
+    if (offerLocal() && !result.hosts?.length && choiceField.hidden) localInfo.append(h('p', {}, t('setup_local_host')));
     profileField.hidden = !(offerLocal() || result.profiles?.length || result.profiles_error);
     profile.hidden = profileField.hidden;
     profilesError.hidden = !result.profiles_error;

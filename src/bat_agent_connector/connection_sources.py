@@ -469,7 +469,7 @@ def profile_source(host, *, catalogs: dict | None = None) -> ProfileSource | Non
     return ProfileSource(ident, profile["name"], "", url if host.follow_profile else None)
 
 
-def host_source(host, catalogs: dict | None = None) -> dict:
+def host_source(host, catalogs: dict | None = None, *, local=None) -> dict:
     """Where a configured host's connection comes from, as shown on host rows.
 
     For a host that refers to a profile but does not follow it, ``state`` is
@@ -477,6 +477,9 @@ def host_source(host, catalogs: dict | None = None) -> dict:
     """
     source = profile_source(host, catalogs=catalogs)
     if source is None:
-        return {"kind": "manual"}
+        from .local_host import shared_host_url
+
+        url = shared_host_url(host, local)
+        return {"kind": "manual", **({"url": url} if url else {})}
     return {"kind": "bat_profile", "profile_id": source.profile_id, "profile_name": source.name,
             "follow": host.follow_profile, "state": source.state, **({"url": source.url} if source.url else {})}

@@ -29,6 +29,29 @@ for (const locale of ['en', 'zh-TW']) test.describe(`${locale} shared connection
   const name = locale === 'en' ? 'This computer' : '這台電腦';
   const review = locale === 'en' ? 'Source: Better Agent Terminal on this computer (connection shared by the application)'
     : '來源：這台電腦上的 Better Agent Terminal（由應用程式分享的連線）';
+  test('the host row and details show the shared port only while the certificate matches', async ({page}) => {
+    const state = await fixture(page, locale);
+    state.saved = true;
+    state.followVersion = 1;
+    state.configuredUrl = 'wss://127.0.0.1:9875/';
+    state.localHost.hosts = ['demo'];
+    const url = local.url + '/';
+    state.configuredSource = {kind: 'manual', url};
+    await page.goto('/dashboard/#/settings');
+    const source = page.locator('[data-setup-host-state][data-host=demo] [data-setup-host-source]');
+    const details = page.locator('[data-setup-details]');
+    await expect(source).toHaveText(locale === 'en'
+      ? `Connects to BAT on this computer at ${url}.` : `透過 ${url} 連線到這台電腦上的 BAT。`);
+    await expect(details).toContainText(url);
+    await expect(details).not.toContainText(state.configuredUrl);
+    state.localHost.fingerprint = 'B'.repeat(64);
+    state.configuredSource = {kind: 'manual'};
+    await page.reload();
+    await expect(details).toContainText(state.configuredUrl);
+    await expect(details).not.toContainText(url);
+    await expect(source).toHaveCount(0);
+  });
+
   test('one readable source goes straight to discovery, review and apply', async ({page}) => {
     const state = await fixture(page, locale);
     state.profiles = [{id: 'unavailable', name: 'Other', token_available: false}];

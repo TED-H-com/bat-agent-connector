@@ -247,7 +247,7 @@ def state(daemon, principal):
             "connection_observation": _connection_observation(daemon, name, host),
             "token_available": host.token_available(),
             "ssh_alias": document.get("managed_setup", {}).get("ssh_hosts", {}).get(name),
-            "source": host_source(host, catalogs)})
+            "source": host_source(host, catalogs, local=local)})
     repos = [{"repository": repo.repository, "bindings": [{"host": host, "workspace_id": workspace}
         for host, workspace in (repo.sync.bindings if repo.sync else ())], "allow_merge": repo.allow_merge,
         "allow_pr_update": repo.allow_pr_update, "allow_integrate": repo.integrate is not None}

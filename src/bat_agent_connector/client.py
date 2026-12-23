@@ -48,6 +48,7 @@ from .errors import (
     InvokeTimeout,
     ProfileOutOfStep,
 )
+from .local_host import shared_host_url
 from .redact import redact
 from .resource_policy import WriteGrant, check_grant
 from .safety import FrameReport, settle_frame
@@ -310,13 +311,14 @@ class BatClient:
                 await _retry_pause(min(self._backoff.next_delay(), remaining))
 
     async def _connect_locked(self) -> None:
-        url = self.host.url
         if self.host.follow_profile:
             # Dial only the route from the same read that checked the accepted pin.
             source = profile_source(self.host)
             if source is None or source.state or not source.url:
                 raise ProfileOutOfStep(self.host.name, source.state if source and source.state else "PROFILE_MISSING")
             url = source.url
+        else:
+            url = shared_host_url(self.host) or self.host.url
         token = self.host.resolve_token()
         t0 = time.monotonic()
         try:

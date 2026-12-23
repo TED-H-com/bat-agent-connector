@@ -13,8 +13,10 @@
   such as creating a worktree or pushing a branch before a later refusal.
 - Setup offers **This computer** when Better Agent Terminal shares its connection
   with Connector on the same computer. Review and apply without copying a token.
-  Subsequent connections use the current shared token. If sharing stops, Setup
-  names the affected hosts and explains how to allow sharing again.
+  Subsequent connections use the current shared token and follow port changes
+  while the certificate matches. A different certificate requires a new host.
+  If sharing stops, Setup names the affected hosts and explains how to allow
+  sharing again.
 - Relay refusals now list all supported agents, including Antigravity and Grok.
 - Starting an agent no longer reports “not offered” while the connection is still being negotiated.
 - In a session's **Results**, choose **Check registration locations** to see where

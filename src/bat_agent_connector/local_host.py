@@ -9,7 +9,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import platform_files
+from .config import HostConfig, normalize_fingerprint
+from .connection_endpoints import setup_endpoint
 from .connection_sources import BAT_IDENTIFIER, _admission_json, expand_profiles_dir
+from .errors import ConfigError
+
+_SHARED_DIR = "bac"
+_CREDENTIAL_FILE = "local-host.token"
 
 
 def select_data_directory(
@@ -73,8 +79,8 @@ def read_local_host(directory: Path | None, *, credential_digest: Callable[[byte
     """Keep the selected path and valid public metadata even on a later refusal."""
     if directory is None:
         return LocalHost("LOCAL_HOST_UNAVAILABLE", None)
-    shared = directory.absolute() / "bac"
-    path = shared / "local-host.token"
+    shared = directory.absolute() / _SHARED_DIR
+    path = shared / _CREDENTIAL_FILE
     try:
         raw = _read(shared / "local-host.json", 4096)
         value = _admission_json(raw.decode("utf-8"))
@@ -101,3 +107,22 @@ def read_local_host(directory: Path | None, *, credential_digest: Callable[[byte
         snapshot = {"directory": hashlib.sha256(bytes(shared)).hexdigest(),
                     "descriptor": hashlib.sha256(raw).hexdigest(), "credential": credential_digest(token)}
     return LocalHost("", path, url, pin, snapshot)
+
+
+def shared_host_url(host: HostConfig, local: LocalHost | None = None) -> str | None:
+    """Use only the share next to the saved token, even if the application directory changed."""
+    kind, _, value = host.token_ref.partition(":")
+    if kind != "file":
+        return None
+    path = Path(value.strip())
+    if path.name != _CREDENTIAL_FILE or path.parent.name != _SHARED_DIR:
+        return None
+    try:
+        if local is None or local.token_ref != host.token_ref:
+            local = read_local_host(path.expanduser().parent.parent)
+        if not local.code and local.fingerprint == normalize_fingerprint(host.fingerprint):
+            return setup_endpoint(local.url)
+    except (ConfigError, OSError, RuntimeError, ValueError):
+        # A failed lookup or validation leaves the saved route in effect.
+        return None
+    return None

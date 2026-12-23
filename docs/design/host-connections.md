@@ -157,10 +157,10 @@ Send only `import_local_host: true` to select it. Combining that flag with
 is refused. The server profile defaults to `default` or follows the discovery choice.
 
 Setup saves the reviewed address, pin and absolute `file:` reference. The next
-connection picks up token rotation. Replacing a profile reference ends following.
-The host row's `source` describes profile following, so file credentials retain
-`manual`. Setup's `local_host.hosts` identifies the hosts using this file even
-after sharing stops. Changing the address (including port), pin or server profile
+connection picks up token rotation and follows a shared port change while the
+certificate matches. Replacing a profile reference ends profile following.
+Setup's `local_host.hosts` identifies the hosts using this file even after sharing
+stops. Changing the saved address, pin or server profile through setup still
 requires a new host name. Local Git still requires separate confirmation.
 
 - `setup.host` accepts `follow_profile` (boolean).
@@ -189,8 +189,9 @@ requires a new host name. Local Git still requires separate confirmation.
   whose `token_ref` names the profile).
 - Setup host rows and `GET /api/v1/hosts` rows add `source`: `{"kind": "manual"}`
   or `{"kind": "bat_profile", "profile_id", "profile_name", "follow", "state"}`.
-  Only a following host with an empty state adds `source.url`, the address
-  for its next connection. The setup row's top-level `url` remains the saved one.
+  A following profile with an empty state or a valid matching share (still
+  `manual`) adds `source.url`, the address for the next connection.
+  The setup row's top-level `url` remains the saved one.
   Each request reads each profile directory once.
 - `GET /api/v1/capabilities` and the setup state announce the rule with
   `profile_follow_contract_version: 1`.
