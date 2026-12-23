@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- In a session's **Results**, choose **Check registration locations** to see where
+  BAT registered the session in the configured profile. The read is also available
+  over HTTP, daemon RPC and MCP. It leaves window focus and launch choices unchanged.
+  Registrations alone cannot confirm whether an agent is running.
 - The Dashboard now offers Antigravity and Grok for managed sessions. The host
   catalog explains unavailable choices, and saved drafts retain the selected
   agent. Batches and maintenance repairs still require Claude or Codex.

@@ -210,6 +210,21 @@ These steps describe available product actions, not a claim that full
 lifecycle live acceptance has run. Record actual operation, source, runtime and
 delivery receipts separately from offline tests and CI.
 
+### Check where BAT registered a session
+
+Open a session and choose **Results**. Expand **Registration locations in this profile**
+and choose **Check registration locations**. Expanding the section alone sends no request.
+You need observation access to the session and its sources.
+
+Check the profile and observation time. BAT reads registrations sequentially.
+A row can come from memory or a saved profile. If several rows match, all are shown
+and none is selected. An empty result applies only to this profile. An unsupported
+host or a failed check leaves registration unknown.
+
+A registration cannot confirm whether a window is open or an agent is running.
+The check leaves **Open in BAT** and its profile selection unchanged. Closing the
+section clears the result. See [Session registration locations](design/session-placement.md).
+
 ### Read saved conversations and request a PM summary
 
 Open a session's **Saved conversation** panel and choose **Read saved history** to read text already retained by this Connector. Choose a saved version and page through it; later captures do not replace the version being read. The Connector collects observed user/assistant text in the background without an open Dashboard or model call. Saved excerpts retain their original message version references. Retention and backfill are bounded; content that was never read and is no longer available at its source cannot be reconstructed.

@@ -1,5 +1,16 @@
 # Better Agent Dashboard／Connector 實作狀態
 
+## 查詢註冊位置 / Session registration locations
+
+分支已實作[工作階段註冊位置](../design/session-placement.md)的中央查詢、HTTP、RPC、MCP、
+雙語 Dashboard 與原生路徑。尚未合併、發布或安裝。驗證使用模擬主機、瀏覽器與
+原生路徑的 Rust 單元測試，尚未實機驗收。此項工作只涵蓋 P1／P2、E05／E10 的一部分。
+
+The branch adds a read-only check for an observed session in the configured profile.
+Merge, release, installation, a run in the native app and live acceptance remain pending.
+P0–P4, E00–E11, R0–R5, A01–A40 and remaining PM v1.2 requirements retain their
+separate status.
+
 ## Connector 0.2.20／Desktop 0.1.16 交付
 
 分支：`release/0.2.20-desktop-0.1.16` 的版本準備已整合。合併：#548；#533、#538、#539、#540、#543 與 #547 已先行合併。

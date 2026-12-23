@@ -7,15 +7,13 @@ connection may send (`bac:workspace-read`, `bac:session-locate` and `bac:agents`
 write, `bac:workspace-add-terminal`, which registers the GUI tab of a session
 the Connector started. Python Connector / Task Service remains the authority
 for policy, operations and scheduling. Session starts use the contract for program discovery and tab
-registration. Nothing calls the locate read yet. No API, MCP,
-RPC or CLI action, Dashboard field or schema is added; the `tab` member of a
-start result has more members when the registration went through the host
-(see below).
+registration. The `tab` member of a start result has more members when the
+registration went through the host (see below).
 
-The next presentation increment is specified in
-[Session registration locations](session-placement.md): an explicit read of
-the selected session's registrations within the configured profile. That design
-does not add a current product caller or change inventory, ownership or focus.
+[Session registration locations](session-placement.md) uses the locate read
+only on explicit request for an observed session. Central returns registrations
+in the configured profile through HTTP, RPC and MCP. Inventory, ownership and
+window focus remain unchanged.
 
 Authentication advertises only a protocol/minor pair; identity, build, features
 and limits arrive in hello. The host implementation is maintained separately in
@@ -207,7 +205,8 @@ client sends no feature frame that would receive them.
 
 A connection whose hello negotiated the feature may send the corresponding read. Only
 dedicated client methods send them. Tab registration (below) uses the
-workspace read; nothing in the product calls the locate read yet.
+workspace read. The session details panel uses the central placement reader,
+which calls `bac_session_locate` and filters by the bound profile.
 
 | Method | Channel and params | Feature | Validated result members |
 | --- | --- | --- | --- |
