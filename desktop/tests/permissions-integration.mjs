@@ -53,7 +53,7 @@ try {
   await form.getByRole("button", {name: "Start another change"}).click();
   await expect(form.getByRole("combobox")).toHaveValue("default");
   await events.post(form.getByRole("button", {name: "Apply permissions", exact: true}));
-  await expect(form).toContainText("Claude is streaming", {timeout: 30000});
+  await expect(form).toContainText("PERMISSIONS_STREAMING", {timeout: 30000});
   const refused = await id(form);
   await control({action: "verify", operation_id: refused, session_id: fixture.claude,
     status: "failed", error_code: "PERMISSIONS_STREAMING", frames: 0, operations: 1});
