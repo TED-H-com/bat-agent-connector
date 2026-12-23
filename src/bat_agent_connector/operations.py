@@ -362,9 +362,7 @@ class OpContext:
             try:
                 return await self._step(name, fn, request=request, reconcile=reconcile, receipt_only=receipt_only)
             except (Wait, asyncio.CancelledError):
-                # These exits have no step result transaction. Journal errors
-                # still propagate through the existing settlement path.
-                self.service._record_audit_warnings(self.operation_id)
+                self.service._flush_interrupted_step(self.operation_id, name)
                 raise
 
     async def _step(self, name: str, fn: Callable[[], Awaitable[dict]], *, request: dict | None = None,
@@ -760,6 +758,24 @@ class OperationService:
         merged = json.loads(row["effects"]) if row is not None and row["effects"] else []
         merged += [effect for effect in names if effect not in merged]
         return _canonical(merged[:EFFECT_LIMIT])
+
+    def _flush_interrupted_step(self, operation_id: str, name: str) -> None:
+        """Keep explicit completions alongside warnings without settling the step."""
+        from .safety import effect_names
+
+        pending = _audit_warnings.get()
+        if pending and effect_names(pending[4]):
+            # If recording effects fails, fall back to the existing warning path.
+            # A failure there still propagates as it did before.
+            with contextlib.suppress(sqlite3.Error, OSError, ValueError):
+                with self.journal.tx():
+                    effects = self._step_effects(operation_id, name)
+                    if effects:
+                        self.db.execute("UPDATE operation_steps SET effects=? WHERE operation_id=? AND name=?",
+                                        (effects, operation_id, name))
+                    self._record_audit_warnings(operation_id)
+                return
+        self._record_audit_warnings(operation_id)
 
     def _record_audit_warnings(self, operation_id: str) -> None:
         pending = _audit_warnings.get()

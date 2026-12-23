@@ -801,3 +801,95 @@ async def test_resume_without_a_confirmed_reply_does_not_count(daemon, mock, rep
     assert out["status"] == "succeeded", out
     assert step_effects(daemon.ops, out["operation_id"]) == {"send": ["claude:send-message"]}
     await daemon.fleet.close()
+
+
+@pytest.mark.parametrize("cancel", [False, True], ids=["wait", "cancel"])
+@pytest.mark.parametrize("warning", [False, True])
+async def test_interruption_keeps_only_explicit_effects_and_merges_on_recovery(tmp_path, mock, cancel, warning):
+    from bat_agent_connector import safety
+    from bat_agent_connector.operations import RERUN, OpContext, Wait
+    from tests.test_bac_append import client_for
+
+    journal, ops = synthetic_service(tmp_path / "interrupted.db", None)
+    try:
+        op, _ = ops.create(SYNTHETIC, action="fixture", idempotency_key="interrupted")
+        oid = op["operation_id"]
+        ctx = OpContext(ops, ops._row(oid))
+        ctx.set_refs(send_sent=False)
+        channel = "claude:send-message"
+        mock.handlers[channel] = lambda params: {"accepted": True}
+        audit_path = tmp_path / "audit.jsonl"
+        if warning:
+            audit_path.mkdir()
+        audit = safety.Audit(safety.SafetyConfig(), audit_path)
+
+        async with client_for(mock) as client:
+            async def interrupt():
+                safety.report_effect("git:push")
+                await client._invoke_checked(channel, {}, None)
+                audit.record_after_effect(channel=channel, effect_sent=True, effect_outcome="accepted", phase="result")
+                await client._invoke_checked("workspace:save", {"data": "{}"}, None)
+                if cancel:
+                    raise asyncio.CancelledError
+                raise Wait("waiting_external", "waiting for next step")
+
+            statements = []
+            journal.db.set_trace_callback(statements.append)
+            with pytest.raises(asyncio.CancelledError if cancel else Wait):
+                await ctx.step("send", interrupt)
+            journal.db.set_trace_callback(None)
+
+        assert bool(ops.get(oid)["external_refs"].get("audit_results")) is warning
+        assert step_effects(ops, oid) == {"send": ["git:push", channel]}
+        assert ops.get(oid)["steps"][0]["status"] == "started"
+        if warning:
+            updates = [i for i, sql in enumerate(statements) if sql.startswith(("UPDATE operation_steps SET effects",
+                                                                              "UPDATE operations SET external_refs"))]
+            assert len(updates) == 2
+            assert "COMMIT" not in statements[updates[0]:updates[1]]
+
+        async def complete():
+            safety.report_effect("git:push")
+            safety.report_effect("artifact:publish")
+            return {}
+        await ctx.step("send", complete, reconcile=lambda _: asyncio.sleep(0, result=RERUN))
+        assert step_effects(ops, oid) == {"send": ["git:push", channel, "artifact:publish"]}
+    finally:
+        journal.close()
+
+
+@pytest.mark.parametrize("cancel", [False, True], ids=["wait", "cancel"])
+async def test_effect_write_failure_cannot_replace_interruption(tmp_path, cancel):
+    import sqlite3
+
+    from bat_agent_connector import safety
+    from bat_agent_connector.operations import OpContext, Wait
+
+    journal, ops = synthetic_service(tmp_path / "interrupted.db", None)
+    try:
+        op, _ = ops.create(SYNTHETIC, action="fixture", idempotency_key="interrupted")
+        oid = op["operation_id"]
+        ctx = OpContext(ops, ops._row(oid))
+        ctx.set_refs(send_sent=False)
+        denied = []
+
+        def authorize(action, table, column, database, source):
+            if action == sqlite3.SQLITE_UPDATE and table == "operation_steps" and column == "effects":
+                denied.append(column)
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        async def interrupt():
+            safety.report_effect("git:push")
+            journal.db.set_authorizer(authorize)
+            if cancel:
+                raise asyncio.CancelledError
+            raise Wait("waiting_external", "waiting for next step")
+
+        with pytest.raises(asyncio.CancelledError if cancel else Wait):
+            await ctx.step("send", interrupt)
+        assert denied == ["effects"]
+        assert not journal.db.in_transaction
+        assert step_effects(ops, oid) == {"send": None}
+    finally:
+        journal.close()
