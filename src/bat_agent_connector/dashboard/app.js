@@ -653,12 +653,29 @@ var init_setup_observation_strings = __esmMin((() => {
 	};
 }));
 // src/host-source.js
-function hostSourceLine(source, version) {
+function hostSourceLine(source, version, acceptedUrl) {
 	if (version !== 1 || !source || source.kind !== "bat_profile") return null;
 	const name = [source.profile_name, source.profile_id].find((value) => typeof value === "string" && value.trim());
 	if (!name) return null;
 	const follow = source.follow === true;
 	const state = typeof source.state === "string" ? source.state : "";
+	if (follow && state === "PROFILE_DRIFT") return {
+		key: "setup_source_new_certificate",
+		name,
+		state,
+		follow,
+		consequence: null
+	};
+	if (follow && !state && source.url && acceptedUrl) try {
+		if (new URL(source.url).href !== new URL(acceptedUrl).href) return {
+			key: "setup_source_moved",
+			name,
+			state,
+			follow,
+			url: source.url,
+			consequence: null
+		};
+	} catch {}
 	if (!state) return {
 		key: follow ? "setup_source_following" : "setup_source_copied",
 		name,
@@ -676,7 +693,10 @@ function hostSourceLine(source, version) {
 }
 function hostSourceText(line, t) {
 	if (!line) return "";
-	const first = t(line.key, { name: line.name });
+	const first = t(line.key, {
+		name: line.name,
+		url: line.url
+	});
 	if (!line.consequence) return first;
 	return `${first}${first.endsWith("。") ? "" : " "}${t(line.consequence)}`;
 }
@@ -710,14 +730,14 @@ var init_host_source = __esmMin((() => {
 			...sameFor(indexes, "The BAT application's profile list cannot be read, so the profile \"{name}\" cannot be checked.")
 		},
 		reason: {
-			PROFILE_DRIFT: "Not connecting: the BAT connection profile now has a different address or certificate.",
+			PROFILE_DRIFT: "Not connecting because the BAT profile has a different certificate.",
 			PROFILE_MISSING: "Not connecting: the BAT connection profile is no longer available or is incomplete.",
 			PROFILE_ROUTE_UNSUPPORTED: "Not connecting: the BAT connection profile uses an SSH route, which cannot be followed yet.",
 			...sameFor(directories, "Not connecting: the BAT application's data folder cannot be read."),
 			...sameFor(indexes, "Not connecting: the BAT application's profile list cannot be read.")
 		},
 		refusal: {
-			PROFILE_DRIFT: "The BAT connection profile no longer has this host's address or certificate, so the host cannot follow it.",
+			PROFILE_DRIFT: "The BAT profile has a different certificate. Use a new host name to connect.",
 			PROFILE_MISSING: "The BAT connection profile is no longer available or is incomplete, so the host cannot follow it.",
 			PROFILE_ROUTE_UNSUPPORTED: "The BAT connection profile uses an SSH route, which cannot be followed yet.",
 			...sameFor(directories, "The BAT application's data folder cannot be read, so the profile cannot be checked."),
@@ -725,12 +745,15 @@ var init_host_source = __esmMin((() => {
 		},
 		other: {
 			setup_source_following: "Follows the BAT connection profile \"{name}\".",
+			setup_source_moved: "Follows the BAT connection profile \"{name}\" and connects to {url}.",
+			setup_source_new_certificate: "The server in the BAT profile \"{name}\" has a new certificate. This host stays unchanged and keeps its history. To connect with the new certificate, create a new host from this profile.",
+			setup_source_create_host: "Create a new host from this profile",
 			setup_source_copied: "Made from the BAT connection profile \"{name}\"; its address and certificate were copied.",
 			setup_source_state_unknown: "The BAT connection profile \"{name}\" cannot be checked.",
 			setup_source_consequence_following: "This host does not connect until the profile matches again or you import it again.",
 			setup_source_consequence_copied: "This host keeps the copied address and certificate.",
 			setup_follow_profile: "Follow the BAT connection profile",
-			setup_follow_profile_hint: "Connect only while the profile keeps this address and certificate.",
+			setup_follow_profile_hint: "Use the current address in the profile while the certificate matches.",
 			setup_follow_profile_route: "This profile reaches BAT through an SSH route, which cannot be followed yet.",
 			setup_follow_on: "Following",
 			setup_follow_off: "Not following"
@@ -745,14 +768,14 @@ var init_host_source = __esmMin((() => {
 			...sameFor(indexes, "無法讀取 BAT 應用程式的設定檔清單，因此無法檢查設定檔「{name}」。")
 		},
 		reason: {
-			PROFILE_DRIFT: "未連線：BAT 連線設定檔的位址或憑證指紋已變更。",
+			PROFILE_DRIFT: "未連線，因為 BAT 連線設定檔的憑證指紋已變更。",
 			PROFILE_MISSING: "未連線：BAT 連線設定檔已不存在或資料不完整。",
 			PROFILE_ROUTE_UNSUPPORTED: "未連線：BAT 連線設定檔使用 SSH 路由，目前還無法跟隨。",
 			...sameFor(directories, "未連線：無法讀取 BAT 應用程式的資料資料夾。"),
 			...sameFor(indexes, "未連線：無法讀取 BAT 應用程式的設定檔清單。")
 		},
 		refusal: {
-			PROFILE_DRIFT: "BAT 連線設定檔已不是這台主機的位址或憑證指紋，因此無法跟隨。",
+			PROFILE_DRIFT: "BAT 連線設定檔的憑證指紋已變更。請使用新的主機名稱連線。",
 			PROFILE_MISSING: "BAT 連線設定檔已不存在或資料不完整，因此無法跟隨。",
 			PROFILE_ROUTE_UNSUPPORTED: "BAT 連線設定檔使用 SSH 路由，目前還無法跟隨。",
 			...sameFor(directories, "無法讀取 BAT 應用程式的資料資料夾，因此無法檢查設定檔。"),
@@ -760,12 +783,15 @@ var init_host_source = __esmMin((() => {
 		},
 		other: {
 			setup_source_following: "跟隨 BAT 連線設定檔「{name}」。",
+			setup_source_moved: "跟隨 BAT 連線設定檔「{name}」，連線至 {url}。",
+			setup_source_new_certificate: "BAT 連線設定檔「{name}」的伺服器已更換憑證。這台主機會維持原設定並保留歷程。若要用新憑證連線，請從此設定檔建立新主機。",
+			setup_source_create_host: "從此設定檔建立新主機",
 			setup_source_copied: "由 BAT 連線設定檔「{name}」建立，已複製其位址與憑證指紋。",
 			setup_source_state_unknown: "無法檢查 BAT 連線設定檔「{name}」。",
 			setup_source_consequence_following: "在設定檔恢復一致或重新匯入之前，這台主機不會連線。",
 			setup_source_consequence_copied: "這台主機保留已複製的位址與憑證指紋。",
 			setup_follow_profile: "跟隨 BAT 連線設定檔",
-			setup_follow_profile_hint: "只在設定檔仍是這個位址與憑證指紋時連線。",
+			setup_follow_profile_hint: "憑證指紋相符時，使用設定檔目前的位址連線。",
 			setup_follow_profile_route: "這個設定檔經由 SSH 路由連到 BAT，目前還無法跟隨。",
 			setup_follow_on: "跟隨",
 			setup_follow_off: "不跟隨"
@@ -64792,8 +64818,8 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 		hostForm.querySelector("button[type=submit]").disabled ||= !supported || reviewing || discovering || needsDiscovery();
 		automaticButton.textContent = t(discoverySupported && !discovery?.profile_id ? "setup_discover" : "setup_review_connection");
 		automaticButton.disabled = !!locked || !allowed("host") || !supported || reviewing || discovering;
-		discoveredProfile.disabled = !!locked || discovering;
-		for (const button of discoveredWorkspaces.querySelectorAll("button")) button.disabled = !!locked || discovering;
+		for (const button of connectionStatus.querySelectorAll("[data-setup-new-host]")) button.disabled = automaticButton.disabled;
+		for (const field of [discoveredProfile, ...discoveredWorkspaces.querySelectorAll("button")]) field.disabled = !!locked || discovering;
 		automaticButton.hidden = !!review;
 		for (const field of copyForm.querySelectorAll("input,button")) field.disabled = !!locked || !allowed("host");
 		copyForm.querySelector("button").disabled ||= !supported || reviewing || discovering;
@@ -65265,13 +65291,40 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 		}
 		paintAutomaticStatus();
 	}
+	function newHostFromProfile(event) {
+		if (!alive() || automaticButton.disabled) return;
+		const id = event.currentTarget.dataset.setupNewHost;
+		if (!snapshot.profiles?.some((row) => row.id === id)) return;
+		for (const name of [
+			"host",
+			...manualFields,
+			"profile_id",
+			"ssh_alias",
+			"managed_roots",
+			"writes",
+			"orchestrate",
+			"shared_clone_worktrees"
+		]) {
+			const field = fields.get(name);
+			if (field.type === "checkbox") field.checked = false;
+			else field.value = "";
+			delete saved[name];
+			fieldError(name, null);
+		}
+		fieldHint("bat_secret", t("setup_token_hint"));
+		profile.value = id;
+		profile.dispatchEvent(new Event("change"));
+		manual.open = true;
+		focusField("host");
+	}
 	function renderObservations() {
 		patch(connectionStatus, h("div", {
 			"data-setup-host-status": "",
 			hidden: connectionStatus.hidden
 		}, ...(snapshot.hosts || []).map((row) => {
 			const facts = setupConnectionFacts(row);
-			const source = hostSourceLine(row.source, snapshot.profile_follow_contract_version);
+			const source = hostSourceLine(row.source, snapshot.profile_follow_contract_version, row.url);
+			const offerImport = source?.follow && source.state === "PROFILE_DRIFT" && snapshot.profiles?.some((item) => item.id === row.source.profile_id);
 			return h("section", {
 				"data-setup-host-state": "",
 				"data-host": row.name
@@ -65279,7 +65332,13 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 				class: source.state ? "note warn" : "muted",
 				"data-setup-host-source": source.follow ? "following" : "copied",
 				"data-state": source.state
-			}, hostSourceText(source, t)) : null, ...connectionFacets.map((name) => {
+			}, hostSourceText(source, t)) : null, offerImport ? h("button", {
+				type: "button",
+				class: "secondary",
+				"data-setup-new-host": row.source.profile_id,
+				disabled: automaticButton.disabled,
+				onclick: newHostFromProfile
+			}, t("setup_source_create_host")) : null, ...connectionFacets.map((name) => {
 				const fact = facts[name], raw = row.connection_observation?.version === 1 ? row.connection_observation.facets?.[name] : null;
 				return h("div", {
 					"data-setup-facet": name,

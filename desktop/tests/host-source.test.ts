@@ -16,6 +16,8 @@ const host = JSON.parse(readFileSync(new URL('../../tests/fixtures/managed-setup
 
 const expected = {
   en: {
+    changed: 'The server in the BAT profile "Build box" has a new certificate. This host stays unchanged and keeps its history. To connect with the new certificate, create a new host from this profile.',
+    moved: 'Follows the BAT connection profile "Build box" and connects to wss://demo.example:9877/.',
     following: 'Follows the BAT connection profile "Build box".',
     copied: 'Made from the BAT connection profile "Build box"; its address and certificate were copied.',
     PROFILE_DRIFT: 'The BAT connection profile "Build box" now has a different address or certificate.',
@@ -27,6 +29,8 @@ const expected = {
     keep: 'This host keeps the copied address and certificate.',
   },
   'zh-TW': {
+    changed: 'BAT 連線設定檔「Build box」的伺服器已更換憑證。這台主機會維持原設定並保留歷程。若要用新憑證連線，請從此設定檔建立新主機。',
+    moved: '跟隨 BAT 連線設定檔「Build box」，連線至 wss://demo.example:9877/。',
     following: '跟隨 BAT 連線設定檔「Build box」。',
     copied: '由 BAT 連線設定檔「Build box」建立，已複製其位址與憑證指紋。',
     PROFILE_DRIFT: 'BAT 連線設定檔「Build box」的位址或憑證指紋已變更。',
@@ -47,7 +51,7 @@ for (const locale of ['en', 'zh-TW'] as const) {
     for (const state of PROFILE_SOURCE_STATES) {
       const family = state.startsWith('DATA_DIRECTORY_') ? 'DATA_DIRECTORY' : state.startsWith('PROFILE_INDEX_') ? 'PROFILE_INDEX' : state;
       const gap = locale === 'en' ? ' ' : '';
-      assert.equal(hostSourceText(hostSourceLine(source(state), 1), t), `${(copy as any)[family]}${gap}${copy.stop}`, state);
+      assert.equal(hostSourceText(hostSourceLine(source(state), 1), t), state === 'PROFILE_DRIFT' ? copy.changed : `${(copy as any)[family]}${gap}${copy.stop}`, state);
       assert.equal(hostSourceText(hostSourceLine(source(state, false), 1), t), `${(copy as any)[family]}${gap}${copy.keep}`, state);
       for (const key of [`setup_observation_reason_${state}`, `error_code_${state}`]) {
         const text = t(key);
@@ -55,6 +59,18 @@ for (const locale of ['en', 'zh-TW'] as const) {
       }
     }
   });
+  for (const follow of [true, false]) for (const differs of [true, false]) {
+    test(`${locale}: ${follow ? 'following' : 'copied'} profile with ${differs ? 'a new' : 'the same'} address`, () => {
+      const url = 'wss://demo.example:9877/';
+      const accepted = differs ? 'wss://demo.example:9876/' : 'wss://DEMO.example:9877';
+      for (const state of ['', ...PROFILE_SOURCE_STATES]) {
+        const row = source(state, follow);
+        const ordinary = hostSourceText(hostSourceLine(row, 1), t);
+        assert.equal(hostSourceText(hostSourceLine({...row, url}, 1, accepted), t),
+          follow && !state && differs ? copy.moved : ordinary, state);
+      }
+    });
+  }
   test(`${locale}: the follow control and review texts exist`, () => {
     for (const key of ['setup_follow_profile', 'setup_follow_profile_hint', 'setup_follow_profile_route', 'setup_follow_on', 'setup_follow_off']) assert.ok(t(key));
   });

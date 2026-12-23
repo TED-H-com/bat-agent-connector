@@ -20,19 +20,19 @@ function hostRow(name: string, source: any, transportReason: string | null = nul
 }
 
 const copy = {
-  en: {following: 'Follows the BAT connection profile "Demo profile".',
-    copied: 'Made from the BAT connection profile "Demo profile"; its address and certificate were copied.',
-    drifted: 'The BAT connection profile "Build box" now has a different address or certificate. This host does not connect until the profile matches again or you import it again.',
-    driftReason: 'Not connecting: the BAT connection profile now has a different address or certificate.',
+  en: {copied: 'Made from the BAT connection profile "Demo profile"; its address and certificate were copied.',
+    changed: 'The server in the BAT profile "Build box" has a new certificate. This host stays unchanged and keeps its history. To connect with the new certificate, create a new host from this profile.',
+    driftReason: 'Not connecting because the BAT profile has a different certificate.',
+    moved: 'Follows the BAT connection profile "Demo profile" and connects to wss://demo.example:9877/.', create: 'Create a new host from this profile',
     follow: 'Follow the BAT connection profile', route: 'This profile reaches BAT through an SSH route, which cannot be followed yet.',
-    refused: 'The BAT connection profile no longer has this host\'s address or certificate, so the host cannot follow it.',
+    refusal: 'The BAT profile has a different certificate. Use a new host name to connect.',
     review: 'Review connection', on: 'Following', off: 'Not following'},
-  'zh-TW': {following: '跟隨 BAT 連線設定檔「Demo profile」。',
-    copied: '由 BAT 連線設定檔「Demo profile」建立，已複製其位址與憑證指紋。',
-    drifted: 'BAT 連線設定檔「Build box」的位址或憑證指紋已變更。在設定檔恢復一致或重新匯入之前，這台主機不會連線。',
-    driftReason: '未連線：BAT 連線設定檔的位址或憑證指紋已變更。',
+  'zh-TW': {copied: '由 BAT 連線設定檔「Demo profile」建立，已複製其位址與憑證指紋。',
+    changed: 'BAT 連線設定檔「Build box」的伺服器已更換憑證。這台主機會維持原設定並保留歷程。若要用新憑證連線，請從此設定檔建立新主機。',
+    driftReason: '未連線，因為 BAT 連線設定檔的憑證指紋已變更。',
+    moved: '跟隨 BAT 連線設定檔「Demo profile」，連線至 wss://demo.example:9877/。', create: '從此設定檔建立新主機',
     follow: '跟隨 BAT 連線設定檔', route: '這個設定檔經由 SSH 路由連到 BAT，目前還無法跟隨。',
-    refused: 'BAT 連線設定檔已不是這台主機的位址或憑證指紋，因此無法跟隨。',
+    refusal: 'BAT 連線設定檔的憑證指紋已變更。請使用新的主機名稱連線。',
     review: '預覽連線', on: '跟隨', off: '不跟隨'},
 } as const;
 
@@ -59,13 +59,13 @@ for (const locale of ['en', 'zh-TW'] as const) test.describe(`${locale} host con
   test.use({viewport: {width: 1280, height: 800}});
 
   test('host rows say where each connection comes from', async ({page}, info) => {
-    const state = await existingHost(page, locale, profileSource(true));
+    const state = await existingHost(page, locale, {...profileSource(true), url: 'wss://demo.example:9877/'});
     state.extraHosts = [hostRow('build', profileSource(true, 'PROFILE_DRIFT', 'build-box', 'Build box'), 'PROFILE_DRIFT'),
       hostRow('manual', {kind: 'manual'}), hostRow('copied', profileSource(false))];
     await page.goto('/dashboard/#/settings');
     const row = (name: string) => page.locator(`[data-setup-host-state][data-host="${name}"]`);
-    await expect(row('demo').locator('[data-setup-host-source]')).toHaveText(text.following);
-    await expect(row('build').locator('[data-setup-host-source]')).toHaveText(text.drifted);
+    await expect(row('demo').locator('[data-setup-host-source]')).toHaveText(text.moved);
+    await expect(row('build').locator('[data-setup-host-source]')).toHaveText(text.changed);
     await expect(row('build').locator('[data-setup-host-source]')).toHaveAttribute('data-state', 'PROFILE_DRIFT');
     await expect(row('build').locator('[data-setup-facet=transport] [data-setup-fact-reason]')).toHaveText(text.driftReason);
     await expect(row('copied').locator('[data-setup-host-source]')).toHaveText(text.copied);
@@ -75,6 +75,52 @@ for (const locale of ['en', 'zh-TW'] as const) test.describe(`${locale} host con
       const first = node.querySelector('[data-host="demo"]') as HTMLElement;
       first.style.scrollMarginTop = '220px'; first.scrollIntoView({block: 'start'});});
     await page.screenshot({path: info.outputPath(`host-sources-${locale}.png`)});
+  });
+
+  test('a changed certificate opens a new host import for that profile without accepting it', async ({page}) => {
+    const state = await existingHost(page, locale, profileSource(true, 'PROFILE_DRIFT'));
+    state.profiles![0].fingerprint = 'b'.repeat(64);
+    state.profiles!.unshift({...state.profiles![0], id: 'other', name: 'Other'});
+    state.extraHosts = [hostRow('copy', profileSource(false, 'PROFILE_DRIFT'))];
+    await page.goto('/dashboard/#/settings');
+    const entry = page.getByRole('button', {name: text.create, exact: true});
+    await expect(entry).toHaveCount(1);
+    await page.locator('[data-setup-host-state][data-host="demo"]').getByRole('button', {name: text.create}).click();
+    const host = page.locator('[data-setup-field=host]');
+    await expect(host).toBeFocused();
+    await expect(host).toHaveValue('');
+    await expect(page.locator('[data-setup-profile] select')).toHaveValue('profile-demo');
+    await expect(page.locator('[data-setup-field=fingerprint]')).toHaveValue('b'.repeat(64));
+    await expect(page.locator('[data-setup-follow] input')).not.toBeChecked();
+    expect(state.staged).toEqual([]);
+    expect(state.discoveries).toEqual([]);
+    expect(state.previews).toEqual([]);
+    await host.fill('another');
+    await page.locator('[data-setup-discover]').click();
+    await page.locator('[data-setup-host]').getByRole('button', {name: text.review, exact: true}).click();
+    await expect(page.locator('[data-setup-review]')).toBeVisible();
+    expect(state.discoveries[0].body.import_profile_id).toBe('profile-demo');
+    expect(state.previews[0].body).toMatchObject({action: 'setup.host', target: {host: 'another'},
+      params: {import_profile_id: 'profile-demo'}});
+    expect(state.posts).toEqual([]);
+  });
+
+  test('a listed profile without a token still opens a fresh form without old credentials or access', async ({page}) => {
+    const state = await existingHost(page, locale, profileSource(true, 'PROFILE_DRIFT'));
+    state.profiles![0].token_available = false;
+    await openHostForm(page, state);
+    await page.locator('[data-setup-field=bat_secret]').fill('synthetic-bat-secret');
+    const access = page.locator('[data-setup-host] details').filter({has: page.locator('[data-setup-field=ssh_alias]')});
+    await access.locator('summary').click();
+    await access.locator('input[type=checkbox]').first().check();
+    await access.locator('[data-setup-field=ssh_alias]').fill('previous');
+    const entry = page.getByRole('button', {name: text.create, exact: true});
+    await expect(entry).toHaveCount(1);
+    await entry.click();
+    await expect(page.locator('[data-setup-profile] select')).toHaveValue('profile-demo');
+    for (const field of ['host', 'bat_secret', 'ssh_alias']) await expect(page.locator(`[data-setup-field=${field}]`)).toHaveValue('');
+    await expect(access.locator('input[type=checkbox]').first()).not.toBeChecked();
+    expect([...state.posts, ...state.staged, ...state.discoveries, ...state.previews]).toEqual([]);
   });
 
   test('the follow choice is sent only when changed and the review lists it', async ({page}, info) => {
@@ -154,7 +200,7 @@ for (const locale of ['en', 'zh-TW'] as const) test.describe(`${locale} host con
     await openHostForm(page, state);
     await page.locator('[data-setup-follow] input').check();
     await page.locator('[data-setup-host]').getByRole('button', {name: text.review, exact: true}).click();
-    await expect(page.locator('[data-error-summary]')).toHaveText(text.refused);
+    await expect(page.locator('[data-error-summary]')).toHaveText(text.refusal);
     expect(state.previews[0].body.params.follow_profile).toBe(true);
     expect(state.posts).toEqual([]);
   });

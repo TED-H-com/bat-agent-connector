@@ -681,8 +681,8 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
     hostForm.querySelector('button[type=submit]').disabled ||= !supported || reviewing || discovering || needsDiscovery();
     automaticButton.textContent = t(discoverySupported && !discovery?.profile_id ? 'setup_discover' : 'setup_review_connection');
     automaticButton.disabled = !!locked || !allowed('host') || !supported || reviewing || discovering;
-    discoveredProfile.disabled = !!locked || discovering;
-    for (const button of discoveredWorkspaces.querySelectorAll('button')) button.disabled = !!locked || discovering;
+    for (const button of connectionStatus.querySelectorAll('[data-setup-new-host]')) button.disabled = automaticButton.disabled;
+    for (const field of [discoveredProfile, ...discoveredWorkspaces.querySelectorAll('button')]) field.disabled = !!locked || discovering;
     automaticButton.hidden = !!review;
     for (const field of copyForm.querySelectorAll('input,button')) field.disabled = !!locked || !allowed('host');
     copyForm.querySelector('button').disabled ||= !supported || reviewing || discovering;
@@ -979,13 +979,35 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
     }
     paintAutomaticStatus();
   }
+  function newHostFromProfile(event) {
+    if (!alive() || automaticButton.disabled) return;
+    const id = event.currentTarget.dataset.setupNewHost;
+    if (!snapshot.profiles?.some(row => row.id === id)) return;
+    // Start a fresh import without carrying over credentials or access from another host.
+    for (const name of ['host', ...manualFields, 'profile_id', 'ssh_alias', 'managed_roots', 'writes', 'orchestrate', 'shared_clone_worktrees']) {
+      const field = fields.get(name);
+      if (field.type === 'checkbox') field.checked = false;
+      else field.value = '';
+      delete saved[name];
+      fieldError(name, null);
+    }
+    fieldHint('bat_secret', t('setup_token_hint'));
+    profile.value = id;
+    profile.dispatchEvent(new Event('change'));
+    manual.open = true;
+    focusField('host');
+  }
   function renderObservations() {
     patch(connectionStatus, h('div', {'data-setup-host-status': '', hidden: connectionStatus.hidden}, ...(snapshot.hosts || []).map(row => {
       const facts = setupConnectionFacts(row);
-      const source = hostSourceLine(row.source, snapshot.profile_follow_contract_version);
+      const source = hostSourceLine(row.source, snapshot.profile_follow_contract_version, row.url);
+      const offerImport = source?.follow && source.state === 'PROFILE_DRIFT' &&
+        snapshot.profiles?.some(item => item.id === row.source.profile_id);
       return h('section', {'data-setup-host-state': '', 'data-host': row.name}, h('h3', {}, row.name),
         source ? h('p', {class: source.state ? 'note warn' : 'muted', 'data-setup-host-source': source.follow ? 'following' : 'copied',
           'data-state': source.state}, hostSourceText(source, t)) : null,
+        offerImport ? h('button', {type: 'button', class: 'secondary', 'data-setup-new-host': row.source.profile_id,
+          disabled: automaticButton.disabled, onclick: newHostFromProfile}, t('setup_source_create_host')) : null,
         ...connectionFacets.map(name => {
           const fact = facts[name], raw = row.connection_observation?.version === 1 ? row.connection_observation.facets?.[name] : null;
           return h('div', {'data-setup-facet': name, 'data-host': row.name},
