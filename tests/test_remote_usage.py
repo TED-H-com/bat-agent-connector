@@ -415,3 +415,48 @@ async def test_remote_stderr_drain_obeys_deadline(remote, monkeypatch):
         await asyncio.wait_for(host.read(source, {}, {}), 5)
     assert child.returncode is not None
     assert child.stdout.at_eof() and child.stderr.at_eof()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="uses Linux child subreaping to wait for the orphan")
+@pytest.mark.parametrize(("inherit_stdout", "oversized"), [(False, False), (True, False), (True, True)])
+async def test_remote_inherited_pipes_cannot_hold_up_cleanup(remote, tmp_path, inherit_stdout, oversized):
+    import asyncio
+    import ctypes
+    import os
+    import signal
+
+    d, _wid, source = remote
+    host = d.usage_collector.remote
+    host.timeout_s = 1
+    pid_file = tmp_path / "relay.pid"
+    host.reply = f"""
+import subprocess, sys, time
+from pathlib import Path
+relay = subprocess.Popen([sys.executable, '-I', '-S', '-B', '-c', 'import time; time.sleep(60)'],
+                         stdout=None if {inherit_stdout} else subprocess.DEVNULL)
+Path({str(pid_file)!r}).write_text(str(relay.pid))
+if {oversized}:
+    sys.stdout.buffer.write(b'x' * {REPLY_BYTES + 1})
+    sys.stdout.buffer.flush()
+time.sleep(60)
+"""
+    # Adopt the relay when its parent is killed, even in containers without an init reaper.
+    prctl = ctypes.CDLL(None).prctl
+    set_subreaper, get_subreaper = 36, 37
+    previous = ctypes.c_int()
+    assert prctl(get_subreaper, ctypes.byref(previous), 0, 0, 0) == 0
+    assert prctl(set_subreaper, 1, 0, 0, 0) == 0
+    try:
+        with pytest.raises(UsageInvalid, match="invalid_reply" if oversized else "host_unreachable"):
+            await asyncio.wait_for(host.read(source, {}, {}), 10)
+        pid = int(pid_file.read_text())
+        assert os.waitpid(pid, os.WNOHANG) == (0, 0)
+    finally:
+        try:
+            if pid_file.exists():
+                pid = int(pid_file.read_text())
+                os.kill(pid, signal.SIGKILL)
+                while os.waitpid(pid, os.WNOHANG) == (0, 0):
+                    await asyncio.sleep(0.01)
+        finally:
+            assert prctl(set_subreaper, previous.value, 0, 0, 0) == 0

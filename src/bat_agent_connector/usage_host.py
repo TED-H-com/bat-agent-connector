@@ -4,11 +4,14 @@ from __future__ import annotations
 import asyncio
 import json
 import shlex
+from contextlib import suppress
 from pathlib import Path
 
 from . import hidden_process
 from .usage_adapters import UsageInvalid
 from .usage_host_helper import ERRORS, REPLY_BYTES, REQUEST_BYTES, VERSION, validate
+
+CLEANUP_GRACE_S = 2
 
 
 def helper_source(source):
@@ -45,10 +48,8 @@ class UsageHost:
         request = json.dumps({"version": VERSION, "cursor": cursor, "parser": parser}).encode()
         if len(request) > REQUEST_BYTES:
             raise UsageInvalid("invalid_reply")
+        process = None
         try:
-            process = await hidden_process.create_subprocess_exec(*self.argv(source), stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-
             async def bounded(stream, limit, *, discard_excess=False):
                 out = bytearray()
                 while chunk := await stream.read(65536):
@@ -59,6 +60,9 @@ class UsageHost:
                 return bytes(out)
 
             async def exchange():
+                nonlocal process
+                process = await hidden_process.create_subprocess_exec(*self.argv(source), stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
                 process.stdin.write(request)
                 await process.stdin.drain()
                 process.stdin.close()
@@ -77,14 +81,22 @@ class UsageHost:
 
             try:
                 out = await asyncio.wait_for(exchange(), self.timeout_s)
-            finally:
+            except BaseException:
+                if process is None:
+                    raise
                 if process.returncode is None:
-                    process.kill()
-                # A cancelled reader can leave a full pipe paused past process exit.
-                for stream in (process.stdout, process.stderr):
-                    if not stream.at_eof():
-                        await bounded(stream, 0, discard_excess=True)
-                await process.wait()
+                    with suppress(ProcessLookupError):
+                        process.kill()
+                # asyncio reaps the child independently, but wait() can also wait
+                # for EOF on pipes held by a surviving SSH proxy.
+                with suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(asyncio.gather(
+                        process.wait(),
+                        bounded(process.stdout, 0, discard_excess=True),
+                        bounded(process.stderr, 0, discard_excess=True),
+                        return_exceptions=True,
+                    ), CLEANUP_GRACE_S)
+                raise
             try:
                 result = json.loads(out)
                 if isinstance(result, dict) and set(result) == {"version", "error"}:

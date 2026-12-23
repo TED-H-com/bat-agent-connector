@@ -77,8 +77,11 @@ Only stdout carries the reply. More than 2 MiB on stdout is `invalid_reply`,
 including any trailing whitespace. Central buffers at most the first 8 KiB
 of stderr for diagnostics and drains and discards the rest without logging it.
 Both streams share the same 30-second exchange deadline. A long login banner
-on stderr does not invalidate a reply. Timeout or cancellation kills and joins
-the local SSH process.
+on stderr does not invalidate a reply. On timeout, cancellation or
+reply overflow, central kills the local SSH process. Both pipes share one
+additional two-second cleanup grace. If a proxy still holds either pipe open,
+central stops waiting for EOF and preserves the original outcome. The local
+SSH process is reaped independently of the proxy.
 No automatic retry occurs inside the cycle. A helper error retains all prior
 facts but withdraws their current projection.
 
