@@ -48,6 +48,24 @@ def _ids(rows: list) -> set[str] | None:
 
 
 @dataclass
+class Span:
+    """A contiguous range of host rows already indexed under one page key."""
+    key: str
+    start: int
+    end: int
+
+
+@dataclass
+class Indexed:
+    """Host rows the reading index may record in this read, by absolute row index."""
+    rows: dict[int, dict] = field(default_factory=dict)
+    base: tuple[int, int] | None = None
+    issue: str | None = None
+    remaining: int = 0
+    full: bool = False
+
+
+@dataclass
 class History:
     state: dict | None = None
     rows: list[dict] = field(default_factory=list)
@@ -57,6 +75,11 @@ class History:
     windowed: bool = False
     issue: str | None = None
     remaining: int = ROW_LIMIT
+    total: int = 0
+    head: int = 0
+    seen: dict[int, dict] = field(default_factory=dict)
+    tried: set[int] = field(default_factory=set)
+    index: Indexed | None = None
 
     def tail(self, size):
         """Keep the page signal even when a snapshot narrows BAT's window."""
@@ -118,20 +141,35 @@ async def _detail(client, sid, key, index, row, budget):
     return None
 
 
+def _marker(marker) -> bool:
+    return (isinstance(marker, dict)
+            and isinstance(marker.get("key"), str) and bool(marker["key"].strip()) and len(marker["key"]) <= 512
+            and type(marker.get("before")) is int and type(marker.get("total")) is int
+            and 0 <= marker["before"] < marker["total"] < 2**64)
+
+
+def _page(page, before, count) -> bool:
+    return (isinstance(page, dict) and type(page.get("start")) is int
+            and type(page.get("end")) is int and page["end"] == before
+            and 0 <= page["start"] < before
+            and page.get("hasMore") is (page["start"] > 0)
+            and isinstance(page.get("messages"), list)
+            and len(page["messages"]) == before - page["start"] <= count)
+
+
 async def _pages(client, sid, history, need, offset, limit, budget):
     rows = history.rows
     marker = rows[0].pop("remotePage", None)
     ids = _ids(rows)
-    if (not isinstance(marker, dict) or ids is None or len(rows) > PAGE_ROWS
-            or not isinstance(marker.get("key"), str) or not marker["key"].strip() or len(marker["key"]) > 512
-            or type(marker.get("before")) is not int or type(marker.get("total")) is not int
-            or not 0 <= marker["before"] < marker["total"] < 2**64
+    if (not _marker(marker) or ids is None or len(rows) > PAGE_ROWS
             or marker["before"] + len(rows) != marker["total"]
             or any("remotePage" in m for m in rows)):
         history.issue = "archive_unconfirmed"
         return
     history.key = marker["key"]
-    history.before = marker["before"]
+    history.before = history.head = marker["before"]
+    history.total = marker["total"]
+    history.seen.update(zip(range(history.before, history.total), rows, strict=True))
     history.windowed = history.before > 0
     # Seek directly on deep reads. Retain the original absolute position for
     # indexing and detail requests, even when the newest rows were skipped.
@@ -159,12 +197,7 @@ async def _pages(client, sid, history, need, offset, limit, budget):
         page = await client.invoke("claude:remote-history", {
             "sessionId": sid, "key": history.key, "before": history.before, "limit": count,
         })
-        if (not isinstance(page, dict) or type(page.get("start")) is not int
-                or type(page.get("end")) is not int or page["end"] != history.before
-                or not 0 <= page["start"] < history.before
-                or page.get("hasMore") is not (page["start"] > 0)
-                or not isinstance(page.get("messages"), list)
-                or not len(page["messages"]) == history.before - page["start"] <= count):
+        if not _page(page, history.before, count):
             history.issue = "archive_unconfirmed"
             return
         older = page["messages"]
@@ -174,8 +207,100 @@ async def _pages(client, sid, history, need, offset, limit, budget):
             return
         ids.update(new_ids)
         rows[:0] = older
+        history.seen.update(zip(range(page["start"], history.before), older, strict=True))
         history.before = page["start"]
         budget.rows -= len(older)
+
+
+class _Unconfirmed(Exception):
+    """A page or row that cannot be confirmed for this page key."""
+
+
+def _keep(rows, ids, index, row):
+    mid = row.get("id") if isinstance(row, dict) else None
+    if not isinstance(mid, str) or ids.setdefault(mid, index) != index:
+        raise _Unconfirmed
+    rows[index] = row
+
+
+async def _fill(client, sid, key, start, end, known, rows, ids, budget) -> bool:
+    """Collect host rows [start, end) newest first, reusing rows this read already holds.
+
+    A reused row needs no request but still counts against the row budget, so the
+    rows collected do not depend on which window the caller displayed.
+    Returns False when the page or row budget ends first.
+    """
+    while end > start:
+        index = end - 1
+        if index in rows:
+            end = index
+            continue
+        if budget.rows <= 0:
+            return False
+        if index in known:
+            _keep(rows, ids, index, known[index])
+            budget.rows -= 1
+            end = index
+            continue
+        if not budget.pages:
+            return False
+        floor = index
+        while floor > start and end - floor < PAGE_ROWS and floor - 1 not in known and floor - 1 not in rows:
+            floor -= 1
+        count = min(budget.rows, end - floor)
+        budget.pages -= 1
+        page = await client.invoke("claude:remote-history", {
+            "sessionId": sid, "key": key, "before": end, "limit": count,
+        })
+        if (not _page(page, end, count) or _ids(page["messages"]) is None
+                or any("remotePage" in m for m in page["messages"])):
+            raise _Unconfirmed
+        for i, row in zip(range(page["start"], end), page["messages"], strict=True):
+            _keep(rows, ids, i, row)
+        budget.rows -= len(page["messages"])
+        end = page["start"]
+    return True
+
+
+async def _index(client, sid, history, span, budget, detail_budget):
+    """Collect rows for the reading index without rereading its span.
+
+    On the span's page key: rows newer than the span, then one bounded batch below it
+    toward row 0. Otherwise today's bounded scan from the newest row starts a new span.
+    """
+    key, total, head = history.key, history.total, history.head
+    known = dict(history.seen)
+    known.update(zip(range(history.before, history.before + len(history.rows)), history.rows, strict=True))
+    out = history.index = Indexed()
+    ids: dict[str, int] = {}
+    if (span is not None and span.key == key and 0 <= span.start <= span.end <= total
+            and total - span.end <= budget.rows):
+        out.base = (span.start, span.end)
+    try:
+        if out.base is None:
+            await _fill(client, sid, key, max(0, total - ROW_LIMIT), total, known, out.rows, ids, budget)
+        elif await _fill(client, sid, key, min(out.base[1], head), total, known, out.rows, ids, budget):
+            await _fill(client, sid, key, 0, out.base[0], known, out.rows, ids, budget)
+    except _Unconfirmed:
+        out.issue = "archive_unconfirmed"
+    except BatError as exc:
+        if isinstance(exc, InvokeError) and _CHANGED in str(exc):
+            raise
+        out.issue = "archive_unconfirmed"
+    out.remaining = max(0, budget.rows)
+    out.full = out.remaining >= ROW_LIMIT - (total - head)
+    for index in sorted(out.rows, reverse=True):
+        row = out.rows[index]
+        if not preview(row) or is_tool(row) or index in history.tried:
+            continue
+        try:
+            full = await _detail(client, sid, key, index, row, detail_budget)
+        except BatError as exc:
+            if isinstance(exc, InvokeError) and _CHANGED in str(exc):
+                raise
+            full = None
+        if full is not None:
+            out.rows[index] = full
 
 
 async def read(
@@ -183,9 +308,15 @@ async def read(
     need: Callable[[History], bool] = lambda h: True,
     details: Callable[[History], Iterable[dict]] = lambda h: reversed(h.rows),
     offset: int = 0, limit: int = ROW_LIMIT,
+    index: bool = False, span: Span | None = None,
 ) -> History:
-    """Read one version. Only a stale cursor permits one fresh state request."""
+    """Read one version. Only a stale cursor permits one fresh state request.
+
+    With ``index``, also collect the rows the reading index lacks on a paged host,
+    within a separate page and row budget (see ``_index``).
+    """
     budget = _Budget(rows=limit)
+    index_budget = _Budget()
     for attempt in range(2):
         try:
             state = await client.invoke("claude:get-session-state", {"sessionId": sid})
@@ -220,6 +351,7 @@ async def read(
                         pos = positions.pop(id(row), None)
                         if pos is None:
                             continue
+                        history.tried.add(history.before + pos)
                         try:
                             full = await _detail(client, sid, history.key, history.before + pos, row, budget)
                         except BatError as exc:
@@ -228,6 +360,8 @@ async def read(
                             full = None
                         if full is not None:
                             rows[pos] = full
+            if index and history.key and history.windowed and history.issue in (None, "archive_budget"):
+                await _index(client, sid, history, span, index_budget, budget)
         except BatError as exc:
             if isinstance(exc, InvokeError) and _CHANGED in str(exc):
                 if not attempt:

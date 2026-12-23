@@ -2,6 +2,12 @@
 
 Only IDs and content digests are retained, never a second transcript. A receipt is
 for one displayed revision; it cannot mark skipped messages or future edits read.
+
+On a host that pages its history, the index also remembers the host's page key, the
+contiguous span of host rows it has indexed and each message's host row. Rows keep their
+numbers for the life of a page key, so a later read only adds rows outside the span.
+These live in separate tables: an earlier release writes the original tables with
+positional inserts, which an added column would break.
 """
 from __future__ import annotations
 
@@ -40,6 +46,18 @@ def schema(journal):
             message_id TEXT NOT NULL, revision TEXT NOT NULL, offset INTEGER NOT NULL,
             version INTEGER NOT NULL, saved_at REAL NOT NULL,
             PRIMARY KEY(principal_id,host,session_id))""")
+        # Host rows [span_start, span_end) are indexed under page_key. archive is NULL until
+        # the legacy archive before row 0 was read under this key.
+        journal.db.execute("""CREATE TABLE IF NOT EXISTS session_reading_spans (
+            host TEXT NOT NULL, session_id TEXT NOT NULL, page_key TEXT NOT NULL,
+            span_start INTEGER NOT NULL, span_end INTEGER NOT NULL, archive TEXT,
+            id_gap INTEGER NOT NULL, PRIMARY KEY(host,session_id))""")
+        # Legacy archive rows precede row 0 and are numbered -1, -2, ... from the newest.
+        journal.db.execute("""CREATE TABLE IF NOT EXISTS session_message_rows (
+            host TEXT NOT NULL, session_id TEXT NOT NULL, message_id TEXT NOT NULL,
+            host_row INTEGER NOT NULL, PRIMARY KEY(host,session_id,message_id))""")
+        journal.db.execute("""CREATE INDEX IF NOT EXISTS session_message_rows_by_row
+            ON session_message_rows(host,session_id,host_row)""")
 
 
 def index_messages(messages, *, complete, include_tools=False, archive_reason=None,
@@ -89,6 +107,156 @@ def index_messages(messages, *, complete, include_tools=False, archive_reason=No
     return result
 
 
+def runs(indices):
+    """Contiguous [start, end) ranges of the given row numbers."""
+    out: list[list[int]] = []
+    for index in sorted(indices):
+        if out and index == out[-1][1]:
+            out[-1][1] = index + 1
+        else:
+            out.append([index, index + 1])
+    return [(a, b) for a, b in out]
+
+
+def merge_span(base, ranges, total):
+    """The indexed span after adding ranges: the run holding the old span, else the newest run."""
+    base = tuple(base) if base and base[0] < base[1] else None
+    merged: list[tuple[int, int]] = []
+    for a, b in sorted([tuple(r) for r in ranges if r[0] < r[1]] + ([base] if base else [])):
+        if merged and a <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+        else:
+            merged.append((a, b))
+    if base:
+        return next(run for run in merged if run[0] <= base[0] < run[1])
+    return next((run for run in merged if run[1] == total), max(merged, key=lambda run: run[1], default=None))
+
+
+def span_status(span, total, archive, id_gap, issue):
+    """Counts are exact once the span covers every host row and the archive before row 0."""
+    if span == (0, total) and archive == "complete" and not id_gap and not issue:
+        return True, []
+    if issue:
+        reason = "archive_budget" if issue == "archive_budget" else "archive_unconfirmed"
+    elif span is None or span[1] < total:
+        reason = "archive_unconfirmed"
+    elif span[0] > 0 or archive is None:
+        reason = "archive_budget"
+    else:
+        reason = archive if archive != "complete" else None
+    reasons = [reason] if reason else []
+    if id_gap:
+        reasons.append("message_ids")
+    return False, reasons
+
+
+def stored_span(journal, host, sid):
+    row = journal.db.execute("""SELECT page_key,span_start,span_end,archive,id_gap FROM session_reading_spans
+        WHERE host=? AND session_id=?""", (host, sid)).fetchone()
+    if not row:
+        return None
+    return {"key": row["page_key"], "start": row["span_start"], "end": row["span_end"],
+            "archive": row["archive"], "id_gap": bool(row["id_gap"])}
+
+
+def _upsert(db, host, sid, message, total=None):
+    db.execute("""INSERT INTO session_message_index(host,session_id,message_id,revision,page_offset,active)
+        VALUES(?,?,?,?,?,1) ON CONFLICT(host,session_id,message_id) DO UPDATE SET
+        revision=excluded.revision,page_offset=excluded.page_offset,active=1""",
+        (host, sid, message["id"], message["revision"], message["page_offset"]))
+    if total is not None:
+        db.execute("""INSERT INTO session_message_rows(host,session_id,message_id,host_row) VALUES(?,?,?,?)
+            ON CONFLICT(host,session_id,message_id) DO UPDATE SET host_row=excluded.host_row""",
+            (host, sid, message["id"], total - 1 - message["page_offset"]))
+
+
+def _offsets(db, host, sid, total):
+    # Keep page_offset's meaning, the distance from the newest row at the last observation,
+    # for an earlier release reading this journal. Rows of an earlier key have no position.
+    db.execute("""UPDATE session_message_index SET page_offset=COALESCE(? - 1 - (SELECT r.host_row
+        FROM session_message_rows r WHERE r.host=session_message_index.host
+        AND r.session_id=session_message_index.session_id AND r.message_id=session_message_index.message_id), -1)
+        WHERE host=? AND session_id=?""", (total, host, sid))
+
+
+def _record_span(db, host, sid, snapshot, current):
+    """Merge one paged read into the stored span. Returns the reading state it leaves."""
+    span = snapshot["span"]
+    key, total = span["key"], span["total"]
+    entries = snapshot["messages"] + snapshot.get("window", [])
+    stored = db.execute("SELECT * FROM session_reading_spans WHERE host=? AND session_id=?", (host, sid)).fetchone()
+    same = bool(stored and stored["page_key"] == key and stored["span_end"] <= total)
+    state = {"complete": bool(snapshot["complete"]), "incomplete_reasons": list(snapshot["incomplete_reasons"]),
+             "total": total, "recorded": same}
+    ranges = [tuple(r) for r in span["ranges"]]
+    if not current:
+        return state
+    if not ranges and not (same and span["base"] is not None):
+        # The index read nothing contiguous; keep what the stored span knows.
+        for message in entries:
+            _upsert(db, host, sid, message, total if same else None)
+        if same:
+            _offsets(db, host, sid, total)
+        return state
+    if same:
+        # More new rows than one read may take restart the span from the newest row.
+        # Row numbers of this key stay valid, so recorded rows are kept.
+        base = (stored["span_start"], stored["span_end"]) if span["base"] is not None else None
+        archive, id_gap = stored["archive"], stored["id_gap"]
+    else:
+        # A new page key renumbers the history. Earlier row numbers no longer apply.
+        db.execute("DELETE FROM session_message_rows WHERE host=? AND session_id=?", (host, sid))
+        base, archive, id_gap = None, None, 0
+    if span["archive_read"]:
+        archive = span["archive"]
+    id_gap = bool(id_gap or snapshot.get("unindexed_count"))
+    # A message recorded inside a range read now, but not seen there now, has gone.
+    seen = {total - 1 - m["page_offset"]: m["id"] for m in entries}
+    ids = {m["id"] for m in entries}
+    processed = ranges + ([(-span["archive_rows"], 0)] if span["archive_read"] else [])
+    for a, b in processed:
+        for row in db.execute("""SELECT message_id,host_row FROM session_message_rows
+                WHERE host=? AND session_id=? AND host_row>=? AND host_row<?""", (host, sid, a, b)).fetchall():
+            if seen.get(row["host_row"]) != row["message_id"]:
+                db.execute("DELETE FROM session_message_rows WHERE host=? AND session_id=? AND message_id=?",
+                           (host, sid, row["message_id"]))
+                if row["message_id"] not in ids:
+                    db.execute("UPDATE session_message_index SET active=0 WHERE host=? AND session_id=? AND message_id=?",
+                               (host, sid, row["message_id"]))
+    for message in entries:
+        number = total - 1 - message["page_offset"]
+        old = db.execute("SELECT host_row FROM session_message_rows WHERE host=? AND session_id=? AND message_id=?",
+                         (host, sid, message["id"])).fetchone()
+        if old is not None and old[0] != number:
+            if number < 0 <= old[0]:
+                continue  # The archive copy of a live row.
+            if number >= 0 and old[0] >= 0:
+                id_gap = True  # One ID at two host rows.
+        _upsert(db, host, sid, message, total)
+    new = merge_span(base, ranges, total)
+    db.execute("""INSERT INTO session_reading_spans VALUES(?,?,?,?,?,?,?)
+        ON CONFLICT(host,session_id) DO UPDATE SET page_key=excluded.page_key,span_start=excluded.span_start,
+        span_end=excluded.span_end,archive=excluded.archive,id_gap=excluded.id_gap""",
+        (host, sid, key, new[0], new[1], archive, int(id_gap)))
+    _offsets(db, host, sid, total)
+    complete, reasons = span_status(new, total, archive, id_gap, span["issue"])
+    if complete:
+        db.execute("""UPDATE session_message_index SET active=0 WHERE host=? AND session_id=? AND NOT EXISTS(
+            SELECT 1 FROM session_message_rows r WHERE r.host=session_message_index.host
+            AND r.session_id=session_message_index.session_id AND r.message_id=session_message_index.message_id)""",
+            (host, sid))
+    return {"complete": complete, "incomplete_reasons": reasons, "total": total, "recorded": True}
+
+
+def _span_offset(db, host, sid, state, message_id):
+    if not state or not state["recorded"]:
+        return None
+    row = db.execute("""SELECT r.host_row FROM session_message_rows r JOIN session_message_index i
+        ON i.host=r.host AND i.session_id=r.session_id AND i.message_id=r.message_id AND i.active=1
+        WHERE r.host=? AND r.session_id=? AND r.message_id=?""", (host, sid, message_id)).fetchone()
+    return state["total"] - 1 - row[0] if row else None
+
+
 def reading(journal, principal, host, sid):
     db = journal.db
     pid = dashboard_sync.identity(journal, principal)["principal_id"]
@@ -119,30 +287,36 @@ def observe(journal, principal, response, *, generation=None):
     snapshot = response.pop("_reading_index", None)
     host, sid = response["host"], response["session_id"]
     pid = dashboard_sync.identity(journal, principal)["principal_id"]
+    paged = None
     if snapshot is not None:
         generation = begin_observation(journal) if generation is None else generation
         with journal.tx():
             previous = journal.db.execute("SELECT generation FROM session_reading_status WHERE host=? AND session_id=?", (host, sid)).fetchone()
             current = not previous or generation > previous["generation"]
-            if current and snapshot["complete"]:
-                journal.db.execute("UPDATE session_message_index SET active=0 WHERE host=? AND session_id=?", (host, sid))
-            # Offsets from a previous partial scan are no longer safe for restoration.
-            elif current:
-                journal.db.execute("UPDATE session_message_index SET page_offset=-1 WHERE host=? AND session_id=?", (host, sid))
-            for message in snapshot["messages"]:
-                values = (host, sid, message["id"], message["revision"])
-                journal.db.execute("INSERT OR IGNORE INTO session_message_versions VALUES(?,?,?,?)", values)
-                if not current:
-                    continue
-                journal.db.execute("""INSERT INTO session_message_index VALUES(?,?,?,?,?,1)
-                    ON CONFLICT(host,session_id,message_id) DO UPDATE SET
-                    revision=excluded.revision,page_offset=excluded.page_offset,active=1""", (*values, message["page_offset"]))
+            for message in snapshot["messages"] + snapshot.get("window", []):
+                journal.db.execute("INSERT OR IGNORE INTO session_message_versions VALUES(?,?,?,?)",
+                                   (host, sid, message["id"], message["revision"]))
+            if "span" in snapshot:
+                paged = _record_span(journal.db, host, sid, snapshot, current)
+                complete = paged["complete"]
+            else:
+                complete = snapshot["complete"]
+                if current and complete:
+                    # A whole-session read leaves no page key to extend from.
+                    journal.db.execute("DELETE FROM session_reading_spans WHERE host=? AND session_id=?", (host, sid))
+                    journal.db.execute("DELETE FROM session_message_rows WHERE host=? AND session_id=?", (host, sid))
+                    journal.db.execute("UPDATE session_message_index SET active=0 WHERE host=? AND session_id=?", (host, sid))
+                # Offsets from a previous partial scan are no longer safe for restoration.
+                elif current:
+                    journal.db.execute("UPDATE session_message_index SET page_offset=-1 WHERE host=? AND session_id=?", (host, sid))
+                for message in snapshot["messages"] if current else ():
+                    _upsert(journal.db, host, sid, message)
             if current:
                 journal.db.execute("""INSERT INTO session_reading_status VALUES(?,?,?,?,?)
                     ON CONFLICT(host,session_id) DO UPDATE SET complete=excluded.complete,
                     observed_at=excluded.observed_at,generation=excluded.generation""",
-                    (host, sid, int(snapshot["complete"]), time.time(), generation))
-        indexed = {message["id"]: message for message in snapshot["messages"]}
+                    (host, sid, int(complete), time.time(), generation))
+        indexed = {message["id"]: message for message in snapshot["messages"] + snapshot.get("window", [])}
         for message in response["messages"]:
             mid = message.get("id")
             source = indexed.get(mid) if isinstance(mid, str) else None
@@ -154,7 +328,8 @@ def observe(journal, principal, response, *, generation=None):
                                       "can_mark": message.get("text") == source["text"]}
     response["reading"] = reading(journal, principal, host, sid)
     if snapshot is not None:
-        response["reading"]["incomplete_reasons"] = list(snapshot.get("incomplete_reasons") or [])
+        reasons = paged["incomplete_reasons"] if paged else snapshot.get("incomplete_reasons")
+        response["reading"]["incomplete_reasons"] = list(reasons or [])
         if snapshot.get("unindexed_count"):
             response["reading"]["unindexed_count"] = int(snapshot["unindexed_count"])
     if snapshot is not None and response["reading"]["position"]:
@@ -162,7 +337,9 @@ def observe(journal, principal, response, *, generation=None):
         source = indexed.get(position["message_id"])
         # The page offset belongs to this response's include_tools mode, even
         # if a newer concurrent observer used a different transcript filter.
-        position["page_offset"] = source["page_offset"] if source else None
+        # On a paged host it follows from the message's host row and this read's total.
+        position["page_offset"] = source["page_offset"] if source else _span_offset(
+            journal.db, host, sid, paged, position["message_id"])
     return response
 
 

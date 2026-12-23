@@ -254,9 +254,12 @@ class SessionObservation:
             if placement:
                 work = asyncio.create_task(placement.read())
             elif method == "session_read":
-                from .session_reading import begin_observation
+                from .session_reading import begin_observation, stored_span
                 read_generation = begin_observation(self.daemon.journal)
-                work = asyncio.create_task(service.session_read(fleet, **params, index_reading=True))
+                journal = self.daemon.journal
+                work = asyncio.create_task(service.session_read(
+                    fleet, **params, index_reading=True,
+                    reading_span=lambda sid, host=host: stored_span(journal, host, sid)))
             else:
                 work = asyncio.create_task(service.session_wait(fleet, **params))
             hangup = asyncio.create_task(reader.read(1)) if reader is not None else None

@@ -674,6 +674,78 @@ async def _find_turn_marker(
             "marker_source": "pending_echo"}
 
 
+async def _index_archive(c: BatClient, sid: str, raw_budget: int, live_ids: set) -> tuple[list, int, str | None]:
+    """Read the host's legacy archive once, newest first, as a whole-session scan reads it."""
+    found: list[tuple[int, dict]] = []
+    offset = 0
+    for _ in range(ARCHIVE_REQUESTS):
+        if raw_budget <= 0:
+            break
+        chunk = min(ARCHIVE_PAGE_ROWS, raw_budget)
+        try:
+            r = await c.invoke("claude:load-archived", {"sessionId": sid, "offset": offset, "limit": chunk})
+        except BatError:
+            return found, offset, "archive_unconfirmed"
+        if not isinstance(r, dict):
+            return found, offset, "archive_unconfirmed"
+        msgs = [m for m in r.get("messages") or [] if isinstance(m, dict)]
+        if len(msgs) > chunk:
+            return found, offset, "archive_unconfirmed"
+        # Archive rows precede host row 0: the newest is row -1. An overlap keeps its slot.
+        found.extend((-(offset + i + 1), m) for i, m in enumerate(reversed(msgs)) if m.get("id") not in live_ids)
+        offset += len(msgs)
+        raw_budget -= len(msgs)
+        if not msgs or not r.get("hasMore"):
+            return found, offset, None if r.get("hasMore") is False else "archive_unconfirmed"
+    return found, offset, "archive_budget"
+
+
+async def _span_index(c: BatClient, sid: str, history: live_history.History, stored: dict | None,
+                      page: list[dict], positions: dict) -> dict:
+    """Reading index rows of one read on a paged host, anchored to its page key.
+
+    Records host row numbers so a later read extends the indexed span instead of
+    rereading it. Display rows are recorded too, so a shown message can be marked read.
+    """
+    from .session_reading import index_messages, merge_span, runs, span_status
+
+    total, key = history.total, history.key
+    # Rows collected before a second stale cursor belong to a version the host replaced.
+    collected = history.index if history.issue != "history_changed" else None
+    span: dict[str, Any] = {"key": key, "total": total, "base": None, "ranges": [], "archive_read": False,
+                            "archive": None, "archive_rows": 0, "issue": history.issue}
+    rows: dict[int, dict] = {}
+    if collected is not None:
+        rows = collected.rows
+        span.update(base=list(collected.base) if collected.base else None, issue=collected.issue,
+                    ranges=[list(r) for r in runs(i for i, row in rows.items()
+                                                  if is_tool(row) or not live_history.preview(row))])
+    # On the same page key the archive state and ID check stay valid even if the span restarts.
+    same = bool(stored and collected and stored["key"] == key and stored["end"] <= total)
+    archive = stored["archive"] if same else None
+    candidate = merge_span(collected.base if collected else None, span["ranges"], total)
+    found: list[tuple[int, dict]] = []
+    if collected and candidate and candidate[0] == 0 and archive in (None, "archive_unconfirmed"):
+        found, read_rows, reason = await _index_archive(
+            c, sid, collected.remaining, {row.get("id") for row in rows.values()})
+        # A short remaining budget is retried on a later read with a whole budget.
+        archive = "complete" if reason is None else (
+            None if reason == "archive_budget" and not collected.full else reason)
+        span.update(archive_read=True, archive=archive, archive_rows=read_rows)
+    chronological = [row for _, row in sorted(found, key=lambda item: item[0])] + [rows[i] for i in sorted(rows)]
+    sources = {id(row): total - 1 - number for number, row in found}
+    sources.update((id(row), total - 1 - number) for number, row in rows.items())
+    result = index_messages(chronological, complete=False, source_positions=sources)
+    shown = index_messages(list(reversed(page)), complete=False, source_positions=positions)["messages"]
+    id_gap = bool((stored["id_gap"] if same else False) or result.get("unindexed_count"))
+    complete, reasons = span_status(candidate, total, archive, id_gap, span["issue"])
+    snapshot = {"messages": result["messages"], "window": shown, "complete": complete,
+                "incomplete_reasons": reasons, "span": span}
+    if result.get("unindexed_count"):
+        snapshot["unindexed_count"] = result["unindexed_count"]
+    return snapshot
+
+
 async def session_read(
     fleet: Fleet,
     host: str,
@@ -688,6 +760,7 @@ async def session_read(
     *,
     turn_slice: bool = False,
     review_users: bool = False,
+    reading_span: Callable[[str], dict | None] | None = None,
 ) -> dict:
     last_n = max(1, min(MAX_LAST_N, int(last_n)))
     offset = max(0, int(offset))
@@ -700,7 +773,9 @@ async def session_read(
     exact = isinstance(after, str) and (after.startswith("batc-") or turn is not None)
     after_ms = None if exact else marker_ms(after)
     has_cursor = after not in (None, "")
-    seek = not (has_cursor or index_reading or review_users or turn_slice)
+    # A reading index read still seeks its display window on a paged host. The
+    # index collects its own rows within a separate budget (live_history._index).
+    seek = not (has_cursor or review_users or turn_slice)
     kind = agent_kind(t.get("agentPreset"))
     meta = await _meta(c, sid)
 
@@ -717,9 +792,13 @@ async def session_read(
         oldest = _oldest_timed_ms(rows)
         return after_ms is not None and oldest is not None and oldest <= after_ms
 
+    def legacy_index(history):
+        # Without host paging, the index reads the whole session as before.
+        return index_reading and not (history.key and history.windowed)
+
     def need_live(history):
-        # Reading positions and first-turn proof both require the entire session.
-        if review_users or index_reading:
+        # First-turn proof requires the entire session.
+        if review_users:
             return True
         if has_cursor:
             return not reached_cursor(history.rows)
@@ -731,7 +810,7 @@ async def session_read(
         if review_users:
             return filter(_is_user, history.rows)
         if turn_slice:
-            if has_cursor and not index_reading:
+            if has_cursor and not legacy_index(history):
                 cursor = _cursor(after, history.rows, exact_id=exact)
                 if cursor["echo_found"]:
                     return reversed(_messages_after(history.rows, cursor))
@@ -740,13 +819,16 @@ async def session_read(
             page = islice((m for m in requested(history) if visible_row(m)), last_n)
         else:
             page = islice((m for m in reversed(history.rows) if visible_row(m)), offset, offset + last_n)
-        if index_reading:
+        if legacy_index(history):
             return chain(page, (m for m in reversed(history.rows) if not is_tool(m)))
         return page
 
+    stored = reading_span(sid) if index_reading and reading_span else None
+    span = live_history.Span(stored["key"], stored["start"], stored["end"]) if stored else None
     history = live_history.History()
     if _state_safe(kind, meta):
-        history = await live_history.read(c, sid, need=need_live, details=details, offset=offset if seek else 0)
+        history = await live_history.read(c, sid, need=need_live, details=details, offset=offset if seek else 0,
+                                          index=index_reading, span=span)
     state, live = history.state, history.rows
     live_ids = {m.get("id") for m in live if isinstance(m.get("id"), (str, int, float, type(None)))}
     page_offset = offset - history.skipped
@@ -773,7 +855,7 @@ async def session_read(
     def need_archive() -> bool:
         if history.issue or history.before:
             return False
-        if index_reading or (review_users and history.key) or (turn_slice and history.windowed and not has_cursor):
+        if legacy_index(history) or (review_users and history.key) or (turn_slice and history.windowed and not has_cursor):
             return not archive_complete
         if exact or (history.key and has_cursor):
             return not reached_cursor(reversed(newest_first))
@@ -922,7 +1004,9 @@ async def session_read(
             since["streaming_text_tail_hidden"] = True  # the live tail may still be the previous turn
             pending = None  # a blocked prompt may also belong to the previous turn
     reading_index = {}
-    if index_reading:
+    if index_reading and not legacy_index(history):
+        reading_index["_reading_index"] = await _span_index(c, sid, history, stored, page, positions)
+    elif index_reading:
         from .session_reading import index_messages
         reading_index["_reading_index"] = index_messages(
             chronological, complete=archive_complete and not history.incomplete and not arch_start,

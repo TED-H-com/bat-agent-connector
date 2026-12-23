@@ -29,6 +29,10 @@ PLAN = '```bat-fanout\n[{"title":"part","prompt":"build"}]\n```'
 VERDICT = '{"verdict":"pass","candidate_commit":"abc","tree_hash":"def","findings":[]}'
 
 
+def unwindowed(index):
+    return {k: v for k, v in index.items() if k != "window"}
+
+
 def rows(n):
     return [{"id": f"r{i}", "timestamp": BASE + i, "role": "assistant", "content": f"reply {i}"}
             for i in range(n)]
@@ -142,8 +146,11 @@ async def test_budget_and_deep_offset(mock, fleet_factory):
     last = await read(fleet, offset=4999)
     assert [m["id"] for m in last["messages"]] == ["past", MARKER]
     assert last["next_offset"] is None
+    # An index read displays the same deep window; the index collects its own rows.
     indexed = await read(fleet, offset=4999, index_reading=True)
-    assert indexed["_reading_index"] == index and indexed["history_issue"] == "archive_budget"
+    assert [m["id"] for m in indexed["messages"]] == ["past", MARKER] and "history_issue" not in indexed
+    assert [m["id"] for m in indexed["_reading_index"]["window"]] == [MARKER, "past"]
+    assert unwindowed(indexed["_reading_index"]) == unwindowed(index)
 
 
 @pytest.mark.parametrize("bad", [
@@ -333,8 +340,9 @@ async def test_archive_continues_beyond_scan_budget(mock, fleet_factory):
     page = await read(fleet, offset=3149, last_n=4)
     assert [m["id"] for m in page["messages"]] == ["oldr97", "oldr98", "oldr99", "oldr100"]
     indexed = await read(fleet, offset=3149, last_n=4, index_reading=True)
-    assert indexed["history_issue"] == "archive_budget"
+    assert [m["id"] for m in indexed["messages"]] == ["oldr97", "oldr98", "oldr99", "oldr100"]
     assert not indexed["_reading_index"]["complete"]
+    assert indexed["_reading_index"]["incomplete_reasons"] == ["archive_budget"]
 
 
 async def test_cursor_does_not_repeat_after_last_reply(mock, fleet_factory):
@@ -413,7 +421,8 @@ async def test_live_and_archive_share_the_raw_scan_limit(mock, fleet_factory):
     page = await read(fleet, index_reading=True, offset=2998)
     assert len(page["_reading_index"]["messages"]) <= 3000
     assert page["_reading_index"]["incomplete_reasons"] == ["archive_budget"]
-    assert page["_reading_index"] == full["_reading_index"]
+    # Only the displayed window differs; the index rows do not depend on the offset.
+    assert unwindowed(page["_reading_index"]) == unwindowed(full["_reading_index"])
     page = await read(fleet, offset=2998)
     assert page["next_offset"] == 3018
     earlier = await read(fleet, offset=page["next_offset"])
@@ -462,7 +471,7 @@ async def test_short_archive_pages_respect_request_limit(mock, fleet_factory):
     }
     page = await read(fleet_factory(), index_reading=True)
     assert mock.channels().count(ARCHIVE) <= 15
-    assert page["history_issue"] == "archive_budget"
+    assert page["_reading_index"]["incomplete_reasons"] == ["archive_budget"]
     assert not page["_reading_index"]["complete"]
 
 
