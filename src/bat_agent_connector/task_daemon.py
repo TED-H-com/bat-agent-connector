@@ -1127,28 +1127,32 @@ class TaskDaemon:
 
     async def _worker(self):
         while True:
-            self.journal.db.execute("UPDATE daemon_owner SET heartbeat_at=? WHERE singleton=1 AND owner_id=?",
-                                    (time.time(), self._owner_id))
-            if self.journal.owner_valid():
-                try:
-                    from . import pm_maintenance_checks
-                    pm_maintenance_checks.tick(self.ops)
-                except Exception as exc:  # a malformed record must not stop task coordination
-                    logging.warning("maintenance scheduling error: %s", type(exc).__name__)
-                try:
-                    from . import pm_maintenance_repairs
-                    pm_maintenance_repairs.tick(self.ops)
-                except Exception as exc:
-                    logging.warning("maintenance repair scheduling error: %s", type(exc).__name__)
-            for task in self.journal.list_active() + self.journal.list_cleanup_pending():
-                tid = task["task_id"]
-                if time.monotonic() < self._cleanup_retry_after.get(tid, 0):
-                    continue
-                active = self._active_ticks.get(tid)
-                if active is None or active.done():
-                    tick = asyncio.create_task(self._tick_task(tid))
-                    self._active_ticks[tid] = tick
-                    tick.add_done_callback(lambda done, k=tid: self._tick_finished(k, done))
+            try:
+                self.journal.db.execute(
+                    "UPDATE daemon_owner SET heartbeat_at=? WHERE singleton=1 AND owner_id=?",
+                    (time.time(), self._owner_id))
+                if self.journal.owner_valid():
+                    try:
+                        from . import pm_maintenance_checks
+                        pm_maintenance_checks.tick(self.ops)
+                    except Exception as exc:  # a malformed record must not stop task coordination
+                        logging.warning("maintenance scheduling error: %s", type(exc).__name__)
+                    try:
+                        from . import pm_maintenance_repairs
+                        pm_maintenance_repairs.tick(self.ops)
+                    except Exception as exc:
+                        logging.warning("maintenance repair scheduling error: %s", type(exc).__name__)
+                for task in self.journal.list_active() + self.journal.list_cleanup_pending():
+                    tid = task["task_id"]
+                    if time.monotonic() < self._cleanup_retry_after.get(tid, 0):
+                        continue
+                    active = self._active_ticks.get(tid)
+                    if active is None or active.done():
+                        tick = asyncio.create_task(self._tick_task(tid))
+                        self._active_ticks[tid] = tick
+                        tick.add_done_callback(lambda done, k=tid: self._tick_finished(k, done))
+            except Exception as exc:  # noqa: BLE001 - a busy or full journal must not end coordination
+                logging.warning("task worker pass error: %s", type(exc).__name__)
             await asyncio.sleep(2)
 
     def _tick_finished(self, task_id: str, tick: asyncio.Task) -> None:

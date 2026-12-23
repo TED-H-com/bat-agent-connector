@@ -12,6 +12,13 @@
   that was slow to stop kept running when the run was cancelled during its five-second shutdown
   wait. The Goose version check now stops its process when it is cancelled and reads at most
   64 KiB.
+- Task coordination and scheduled GitHub board synchronization now continue after one failed
+  pass. Before, a single journal error in the task worker, such as a busy or full disk, ended task
+  coordination with nothing logged while the API stayed up and tasks stayed where they were, and an
+  unexpected error ended scheduled board synchronization the same way. The failure is now logged
+  with its error type and the next pass runs after the usual pause. A failed scheduled host
+  inventory refresh is now logged with the host and the error type, and stopping the service now
+  waits for running host refreshes to end.
 - **Stop background service** and Connector upgrades can now stop the owned service after it
   has worked on a task. Before, once the service had run any task, every stop was refused as busy
   ("current work is still running") for as long as that service process ran, even when every task

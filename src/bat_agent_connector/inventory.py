@@ -440,12 +440,16 @@ class Inventory:
                 for host in self.config.hosts:
                     task = running.get(host)
                     if (task is None or task.done()) and self._next_at.get(host, 0) <= now:
+                        if task is not None and not task.cancelled() and task.exception() is not None:
+                            logging.warning("inventory refresh for %s failed: %s", host,
+                                            type(task.exception()).__name__)
                         running[host] = asyncio.create_task(self._refresh_scheduled(host),
                                                             name=f"inventory-{host}")
                 await asyncio.sleep(1.0)
         finally:
             for task in running.values():
                 task.cancel()
+            await asyncio.gather(*running.values(), return_exceptions=True)
 
     async def close(self) -> None:
         await self.fleet.close()

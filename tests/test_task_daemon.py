@@ -1,4 +1,5 @@
 import asyncio
+import sqlite3
 from types import SimpleNamespace
 
 import pytest
@@ -234,3 +235,38 @@ async def test_escaped_tick_failure_is_logged_once_and_leaves_active_ticks(manag
     records = [r for r in caplog.records if "RuntimeError" in r.getMessage()]
     assert len(records) == 1 and task["task_id"][:8] in records[0].getMessage()
     assert "private tick detail" not in caplog.text
+
+
+async def test_worker_survives_one_failed_pass(managed, monkeypatch, caplog):
+    d, _, _ = managed
+    pauses, proceed = paused_sleep(monkeypatch, task_daemon)
+    task = d.journal.submit(project="p", host="h1", workspace="w", original_words="keep going",
+                            idempotency_key="worker-pass-failure")
+    listed, failures = d.journal.list_active, []
+
+    def list_active():
+        if not failures:
+            failures.append(True)
+            raise sqlite3.OperationalError("database is locked: private journal detail")
+        return listed()
+
+    monkeypatch.setattr(d.journal, "list_active", list_active)
+    ticks = asyncio.Queue()
+
+    async def tick(task_id):
+        ticks.put_nowait(task_id)
+
+    monkeypatch.setattr(d, "_tick_task", tick)
+    worker = asyncio.create_task(d._worker())
+    try:
+        assert await next_pause(pauses, worker, "the pause after the failed pass") == 2
+        assert failures and ticks.empty()
+        assert "OperationalError" in caplog.text
+        proceed.put_nowait(None)
+        assert await next_pause(pauses, worker, "the pause after the next pass") == 2
+        assert await within(ticks.get(), "the queued task's tick") == task["task_id"]
+    finally:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+    assert worker.cancelled()
+    assert "private journal detail" not in caplog.text

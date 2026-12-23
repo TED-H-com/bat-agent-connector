@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import random
 import re
 import time
@@ -454,6 +455,9 @@ async def tick(ops):
 
 async def loop(ops):
     while True:
-        if ops.journal.owner_valid():
-            await tick(ops)
+        try:
+            if ops.journal.owner_valid():
+                await tick(ops)
+        except Exception as exc:  # noqa: BLE001 - one failed pass must not end scheduled synchronization
+            logging.warning('scheduled board sync error: %s', type(exc).__name__)
         await asyncio.sleep(30)
