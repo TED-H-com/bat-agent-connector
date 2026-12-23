@@ -1,0 +1,202 @@
+# Host connections: the application profile is the connection
+
+This page is the reference for how the central reaches a BAT host when the same
+person also uses the terminal application. It describes the first part, which is
+implemented on the server side, and lists the later parts in order. It is a
+design contract, not a statement that anything is installed or tested on a real
+host.
+
+## The model
+
+The terminal application's remote profile (`profiles/index.json` plus the
+application's token store) is the host connection. Its address, certificate pin,
+token, SSH route and display name are kept there and nowhere else as an authority.
+The central does not keep a second list that a person edits. A central host that
+was created from an application profile records which profile it came from
+(`token_ref = "bat-profile:<id>"` and `bat_profiles_dir`) and the address, pin and
+remote profile it accepted (`url`, `fingerprint`, `profile_id`). With
+`follow_profile = true` it connects only while the application profile still has
+the accepted address and pin. When the profile changes, the central refuses to
+connect and says why; it never copies the new values silently.
+
+### One authority per fact
+
+| Fact | Authority | Where it is kept |
+| --- | --- | --- |
+| Identity of the connection | the application | profile `id` |
+| Address | the application | profile `remoteHost`, `remotePort` |
+| Certificate pin | the application | profile `remoteFingerprint` |
+| Token | the application | the application's token store, looked up by profile id |
+| Route | the application | profile `sshTarget` |
+| Display name | the application | profile `name` |
+| Autostart | the application | `activeProfileIds` |
+| Accepted identity for history and evidence | the central | host `url`, `fingerprint`, `profile_id` under one host name |
+| Work policy (writes, orchestrate, managed roots, confinement, Git transport, timeouts) | the central | host table in `hosts.toml` |
+| Remote profile the central works in | the central | host `profile_id` |
+| Host identity `hostId` | the host | observed only, see [host contracts](host-contracts.md#identity-and-authorization-boundaries) |
+
+The remote profile the central works in is the central's own choice. Setup can
+already select a remote profile other than the application's `remoteProfileId`
+through source discovery, so it is never compared with the application.
+
+## The follow rule
+
+### Configuration
+
+One optional boolean key in a host table:
+
+```toml
+[hosts.build-box]
+url = "wss://build-box.example:9876/"
+fingerprint = "AA:BB:...:FF"
+token_ref = "bat-profile:build-box"
+bat_profiles_dir = "/path/to/application/profiles"
+profile_id = "default"
+follow_profile = true
+```
+
+- The default is `false`. A host without the key parses exactly as before.
+- A value that is not a boolean is a configuration error.
+- `follow_profile = true` requires a `token_ref` of kind `bat-profile`; any other
+  kind is a configuration error that names the host and the rule.
+- The profile directory is the host's `bat_profiles_dir`, or `[bat].profiles_dir`
+  when the host has none, or the platform default when neither is set. This is the
+  same directory the token reference already reads.
+
+### The check
+
+Before every connection of a following host, and before its token is resolved, the
+central reads the application's profile list from that directory with the
+existing bounded, read-only listing reader. One function
+(`connection_sources.profile_source`) answers with the profile id, its name when
+readable, and one state:
+
+| State | Meaning |
+| --- | --- |
+| `""` | the profile is listed, complete, has no SSH route, and its endpoint URL and pin equal the accepted ones |
+| `DATA_DIRECTORY_UNAVAILABLE`, `DATA_DIRECTORY_INVALID`, `DATA_DIRECTORY_UNREADABLE` | the directory cannot be selected or read (the existing reader codes, unchanged) |
+| `PROFILE_INDEX_UNAVAILABLE`, `PROFILE_INDEX_INVALID` | the index cannot be read or parsed (the existing reader codes, unchanged) |
+| `PROFILE_MISSING` | the list is readable and has no complete remote profile with that id |
+| `PROFILE_ROUTE_UNSUPPORTED` | the profile has a non-empty `sshTarget` |
+| `PROFILE_DRIFT` | the endpoint URL or the pin differs from the accepted values |
+
+- The profile id is matched exactly, as the token lookup matches it.
+- URLs are compared after the existing setup endpoint normalization (one trailing
+  slash); pins after the existing fingerprint normalization (64 uppercase hex
+  digits, colons and a `SHA256:` prefix removed). Host names are compared as
+  written, so a change of letter case counts as drift.
+- An entry that is present but incomplete, ambiguous or local is reported as
+  `PROFILE_MISSING`: the listing reader records skipped entries only by position,
+  so it cannot say which id was incomplete.
+- A route is checked before the address. With `sshTarget` set, `remoteHost` and
+  `remotePort` describe the server as seen from the SSH server, not from here.
+  The reader reports only whether a route is present, never its value. A route
+  counts as present when `sshTarget` is a string with non-space characters or any
+  other non-null value.
+- The remote profile id (`remoteProfileId`) is not compared.
+
+Parsing a 200-profile index with the listing's strict JSON rules takes several
+milliseconds, so the parsed list is kept per index file and reused only while the
+file's identity (device, inode, size, modification and change time in nanoseconds)
+is unchanged. Each check still selects the directory and reads the file's metadata;
+any edit by the application replaces or rewrites the file and is seen by the next
+check. The cache holds at most a few directories and never holds tokens.
+
+### What is never dialled
+
+When the state is not empty, the client raises `ProfileOutOfStep`, a kind of the
+existing `ConnectionLost` error, with the host name and the state code. No socket
+is opened and the token is not read. Every BAT connection of the central goes
+through the same client method, so this covers the API and MCP reads, the CLI,
+Inventory refreshes, and setup's connection test on apply. A caller that waits
+for a lost connection keeps retrying within the host's reconnect grace, as for any
+failed connect; each retry repeats the check and opens nothing.
+
+Inventory records the state code itself as the host's `failure_reason`, and the
+setup connection envelope reports it as the reason of the `transport` facet with
+the value `unavailable`. A refused host is therefore recognisable by its code and
+not only as unreachable.
+
+A host that does not follow behaves exactly as before in every path. For such a
+host that still refers to a profile, the same state is shown as information only.
+
+### Older Connectors
+
+An older Connector ignores host keys it does not know. It reads `url`,
+`fingerprint` and `token_ref` as before and connects without the check. Because
+the accepted values stay in the file, every reader of `url` and `fingerprint`
+keeps working and evidence bound to them stays valid.
+
+## Setup and API
+
+- `setup.host` accepts `follow_profile` (boolean).
+  - With `import_profile_id`, `true` additionally requires that the profile has no
+    SSH route (`PROFILE_ROUTE_UNSUPPORTED`, 409). The entry is written as before
+    plus the key.
+  - Without `import_profile_id`, on an existing host whose `token_ref` is
+    `bat-profile:<id>`: `true` requires the state `""`, otherwise 409 with the state
+    code; `false` removes the key.
+  - `true` on any other host is `INVALID_PARAMS`.
+  - Without the parameter nothing changes; a no-op leaves the document
+    byte-identical.
+  - The reviewed preview lists the change of `follow_profile`; the review digest
+    covers the parameter.
+- Setup profile rows add `ssh_route` (boolean) and `hosts` (central host names
+  whose `token_ref` names the profile).
+- Setup host rows and `GET /api/v1/hosts` rows add `source`: `{"kind": "manual"}`
+  or `{"kind": "bat_profile", "profile_id", "profile_name", "follow", "state"}`.
+  Each request reads each profile directory once.
+- `GET /api/v1/capabilities` and the setup state announce the rule with
+  `profile_follow_contract_version: 1`.
+- `batc import-bat --follow` writes `follow_profile = true` for each emitted host
+  and skips a profile with an SSH route, with a note on standard error.
+
+Field details are in [API v1](api-v1.md).
+
+## What is never copied
+
+- tokens, the application's keyring entries and the host's own server token or
+  certificate;
+- window and workspace snapshots, process or index locks, launch receipts.
+
+The central reads the application's index and token store read-only. It never
+writes, locks or rewrites any file of the application.
+
+## Known incompatibilities
+
+1. **Data directory.** A host created from a profile binds the directory it was
+   read from (`bat_profiles_dir`), so following never guesses the directory again.
+   The platform default order still differs from the application's on macOS and
+   Linux when the older `BetterAgentTerminal` directory exists: the application
+   prefers it, the central does not. Aligning the default order is a later part.
+2. **SSH routes.** Profiles with an SSH route cannot be followed yet. They are
+   refused with `PROFILE_ROUTE_UNSUPPORTED`, and the central never dials their
+   `remoteHost:remotePort`.
+3. **Encrypted token store.** An encrypted token store is not decrypted here. The
+   existing `TOKEN_STORE_ENCRYPTED` code and its guidance stay as they are.
+
+## Later parts, in order
+
+1. **The application's profile screen shows and starts Dashboard use.** A profile
+   shows whether the central uses it and offers to use it through the same
+   reviewed setup operation; this needs the Dashboard window inside the
+   application.
+2. **The application passes its data directory to the local central.** The
+   application starts its local central with its resolved directory, and the
+   central's default order is aligned with the application's.
+3. **SSH routes through the application's own tunnel.** The central asks the
+   application for a forwarded local endpoint for a profile with a route and dials
+   it with the same pin; `PROFILE_ROUTE_UNSUPPORTED` goes away.
+4. **One shared connection per host.** The central's traffic to a host and the
+   application's windows share one connection or one route, depending on the
+   owner's decision below.
+5. **Accepting a changed address without losing history.** A reviewed operation
+   accepts a profile's new address and re-binds the evidence that is keyed to the
+   old address.
+
+## Decisions that belong to the owner
+
+- The program identifier and its effect on the application's data directory.
+- Signing of the desktop programs.
+- Whether the central may keep reading the application's token file directly.
+- The meaning of "one shared connection": a shared session or a shared route.

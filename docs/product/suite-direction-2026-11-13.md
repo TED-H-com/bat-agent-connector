@@ -12,6 +12,7 @@
    純錯誤修正仍可回饋。分支位於 `TED-H-com/better-agent-terminal`。
 2. **使用者只安裝一個程式。** Dashboard 內嵌在 BAT 桌面介面中；BAT 連線設定（profile）與
    Fleet 連線是同一件事；Dashboard 與 BAT 開發介面可互相跳轉；兩者走同一條連線。
+   連線模型、中央跟隨應用程式 profile 的規則與後續分段見[主機連線](../design/host-connections.md)。
 3. **保留上游手機 app。** 上游 app 對我們的主機照常運作，不重做。本產品新增的功能在手機上
    以行動版網頁提供。
 4. **與上游保持相容，同時加入我們的功能**（規則見下節）。持續合併上游發行版。
