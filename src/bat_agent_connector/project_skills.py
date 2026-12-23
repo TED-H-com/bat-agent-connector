@@ -15,9 +15,8 @@ import shlex
 import time
 from pathlib import Path
 
-from bat_agent_connector import hidden_process
-
 from . import catalog_sources, service, work_items
+from ._bounded import exchange
 from .operations import ActionDef, OperationError
 
 HELPER = Path(__file__).with_name("skills_host_helper.py").read_text()
@@ -37,27 +36,17 @@ class SkillHost:
                 "python3 -I -S -B -c " + shlex.quote(HELPER))
 
     async def scan(self, host, workspace):
-        process = await hidden_process.create_subprocess_exec(*self.argv(host), stdin=asyncio.subprocess.PIPE,
-                                                       stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
-        async def exchange():
-            process.stdin.write(json.dumps({"workspace": workspace}).encode() + b"\n")
-            await process.stdin.drain()
-            process.stdin.close()
-            raw = bytearray()
-            while chunk := await process.stdout.read(8192):
-                raw.extend(chunk)
-                if len(raw) > 262144:
-                    raise ValueError("skill_inventory_unavailable")
-            await process.wait()
-            if process.returncode:
-                raise ValueError("skill_inventory_unavailable")
-            return json.loads(raw)
+        argv = self.argv(host)
+        request = json.dumps({"workspace": workspace}).encode() + b"\n"
         try:
-            return await asyncio.wait_for(exchange(), 15)
-        finally:
-            if process.returncode is None:
-                process.kill()
-                await process.wait()
+            code, raw, _ = await exchange(
+                argv, timeout_s=15, request=request, stdout_limit=262144, stderr_limit=None,
+            )
+        except ValueError:
+            raise ValueError("skill_inventory_unavailable") from None
+        if code:
+            raise ValueError("skill_inventory_unavailable")
+        return json.loads(raw)
 
 
 def install(ops):
