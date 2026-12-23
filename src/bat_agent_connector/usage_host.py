@@ -50,12 +50,13 @@ class UsageHost:
             process = await hidden_process.create_subprocess_exec(*self.argv(source), stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
 
-            async def bounded(stream, limit):
+            async def bounded(stream, limit, *, discard_excess=False):
                 out = bytearray()
                 while chunk := await stream.read(65536):
-                    out.extend(chunk)
-                    if len(out) > limit:
+                    remaining = limit - len(out)
+                    if len(chunk) > remaining and not discard_excess:
                         raise UsageInvalid("invalid_reply")
+                    out.extend(chunk[:remaining])
                 return bytes(out)
 
             async def exchange():
@@ -63,7 +64,7 @@ class UsageHost:
                 await process.stdin.drain()
                 process.stdin.close()
                 readers = [asyncio.create_task(bounded(process.stdout, REPLY_BYTES)),
-                           asyncio.create_task(bounded(process.stderr, 8192))]
+                           asyncio.create_task(bounded(process.stderr, 8192, discard_excess=True))]
                 try:
                     out, _ = await asyncio.gather(*readers)
                 finally:

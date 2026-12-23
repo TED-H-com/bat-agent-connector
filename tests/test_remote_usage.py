@@ -367,3 +367,37 @@ async def test_remote_unsupported_python_is_unreachable(remote):
     await d.usage_collector.collect_once()
     row = read(d, wid)["rows"][0]
     assert row["status"] == "host_unreachable" and row["metrics"] is None
+
+
+async def test_remote_banner_does_not_count_toward_reply(remote):
+    d, _wid, source = remote
+    append(source.path, codex_usage())
+    host = d.usage_collector.remote
+    host.reply = "import sys; sys.stderr.buffer.write(b'x' * 1048576)\n" + helper_source(source)
+    page = await host.read(source, {}, {})
+    assert page["samples"][0]["metrics"]["total"] == 120
+
+
+async def test_remote_stdout_limit_includes_json_whitespace(remote):
+    d, _wid, source = remote
+    host = d.usage_collector.remote
+    page = await host.read(source, {}, {})
+    reply = json.dumps(page).encode()
+    for length in (REPLY_BYTES, REPLY_BYTES + 1):
+        host.reply = (f"import sys; sys.stdin.buffer.read(); sys.stdout.buffer.write({reply!r}.ljust({length}))")
+        if length == REPLY_BYTES:
+            assert await host.read(source, {}, {}) == page
+        else:
+            with pytest.raises(UsageInvalid, match="invalid_reply"):
+                await host.read(source, {}, {})
+
+
+async def test_remote_stderr_drain_obeys_deadline(remote):
+    import asyncio
+
+    d, _wid, source = remote
+    host = d.usage_collector.remote
+    host.reply = "import sys\nwhile True: sys.stderr.buffer.write(b'x' * 65536)"
+    host.timeout_s = 0.5
+    with pytest.raises(UsageInvalid, match="host_unreachable"):
+        await asyncio.wait_for(host.read(source, {}, {}), 5)

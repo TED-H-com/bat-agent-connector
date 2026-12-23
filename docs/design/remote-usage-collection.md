@@ -72,9 +72,13 @@ before commit. Schema is unchanged: no `user_version` allocation or data step.
 
 Each cycle reads one page per configured source (at most 64 sources fleet-wide,
 hence at most 64 pages per host). Existing page limits remain 2,000 lines,
-approximately 2 MiB plus one bounded 1 MiB line. Requests are at most 16 KiB,
-replies at most 2 MiB and discarded stderr at most 8 KiB; each SSH exchange has
-a 30-second deadline. Timeout/cancellation kills and joins its local SSH process.
+approximately 2 MiB plus one bounded 1 MiB line. Requests are at most 16 KiB.
+Only stdout carries the reply. More than 2 MiB on stdout is `invalid_reply`,
+including any trailing whitespace. Central buffers at most the first 8 KiB
+of stderr for diagnostics and drains and discards the rest without logging it.
+Both streams share the same 30-second exchange deadline. A long login banner
+on stderr does not invalidate a reply. Timeout or cancellation kills and joins
+the local SSH process.
 No automatic retry occurs inside the cycle. A helper error retains all prior
 facts but withdraws their current projection.
 
