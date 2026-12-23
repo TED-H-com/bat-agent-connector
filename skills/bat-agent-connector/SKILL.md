@@ -41,6 +41,9 @@ may still expose direct Fleet tools that do not enforce API principal scopes.
    a short or empty page is not the end. Look up the original operation this way after a lost reply;
    replay only the identical request with the original key and actor to recover its receipt. Never use a new key,
    restart a session, or clear a claim to resolve an uncertain result. Preserve reserved IDs and external refs.
+   On failure, check `completed_effects` for changes already made, including within the failed step.
+   Starting again with a new key may repeat them. An absent field does not prove that nothing happened.
+   Keep the original ID and key and inspect the saved operation before deciding what to do.
    An operation that succeeded with `external_refs.audit_results` / `AUDIT_RESULT_WRITE_FAILED` is still
    the original accepted effect. Do not send it again. Read the warning and repair the audit storage.
    The Connector explicitly checks the effect's transport signal at each audit site; a recovery fence

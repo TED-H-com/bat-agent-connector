@@ -28,6 +28,18 @@ def step_effects(ops, operation_id):
     return {row["name"]: json.loads(row["effects"]) if row["effects"] is not None else None for row in rows}
 
 
+def assert_unchanged(ops, oid):
+    """Pin both JSON projections against the stored operation and the original public step fields."""
+    row = ops._row(oid)
+    assert "completed_effects" not in row
+    assert json.dumps(ops.get(oid, steps=False)) == json.dumps(row)
+    steps = ops.db.execute("""SELECT seq,name,status,external_ref,error,started_at,finished_at
+                              FROM operation_steps WHERE operation_id=? ORDER BY seq""", (oid,))
+    row["steps"] = [{**dict(step), "error": json.loads(step["error"]) if step["error"] else None}
+                    for step in steps]
+    assert json.dumps(ops.get(oid)) == json.dumps(row)
+
+
 def resume_first(mock, *, streaming_after=False):
     """The session is not loaded, so the send step first resumes it on the host."""
     mock.metas[api.MANUAL] = None
@@ -45,13 +57,14 @@ async def direct_send(d, key="effects-send"):
     return d.ops.get(op["operation_id"])
 
 
-async def test_resume_then_message_refused_by_the_connector(daemon, mock):
+async def test_resume_then_message_refused_by_the_connector(daemon, mock, monkeypatch, capsys):
     adopt(api.MANUAL)
     resume_first(mock, streaming_after=True)
     out = await direct_send(daemon)
     assert (out["status"], out["error_code"]) == ("failed", "REFUSED"), out
     assert [f["channel"] for f in api.write_frames(mock)] == ["claude:client-resume"]
     assert step_effects(daemon.ops, out["operation_id"]) == {"send": ["claude:client-resume"]}
+    await check_readers(daemon, out, "send", "claude:client-resume", monkeypatch, capsys)
     await daemon.fleet.close()
 
 
@@ -64,10 +77,11 @@ async def test_resume_then_message_refused_by_the_host_in_its_reply(daemon, mock
     assert (out["status"], out["error_code"]) == ("needs_attention", "NOT_ACCEPTED"), out
     assert [f["channel"] for f in api.write_frames(mock)] == ["claude:client-resume", "claude:send-message"]
     assert step_effects(daemon.ops, out["operation_id"]) == {"send": ["claude:client-resume"]}
+    assert_unchanged(daemon.ops, out["operation_id"])
     await daemon.fleet.close()
 
 
-async def test_worktree_created_then_start_refused(daemon, mock, monkeypatch):
+async def test_worktree_created_then_start_refused(daemon, mock, monkeypatch, capsys):
     async def refuse(*args, **kwargs):
         raise confinement.ConfinementRefused("HOST_ACCOUNT_UNVERIFIED", "pre-frame", sent=False)
 
@@ -77,10 +91,11 @@ async def test_worktree_created_then_start_refused(daemon, mock, monkeypatch):
     assert "claude:start-session" not in mock.channels()
     effects = {name: value for name, value in step_effects(daemon.ops, out["operation_id"]).items() if value}
     assert effects == {"worktree.create": ["worktree:create"]}
+    await check_readers(daemon, out, "worktree.create", "worktree:create", monkeypatch, capsys)
     await daemon.fleet.close()
 
 
-async def test_codex_first_permission_frame_then_second_refused(daemon, mock, monkeypatch):
+async def test_codex_first_permission_frame_then_second_refused(daemon, mock, monkeypatch, capsys):
     adopt(CODEX, agent_preset="codex-agent")
     client = daemon.fleet.client("h1")
     original = client.invoke
@@ -99,6 +114,7 @@ async def test_codex_first_permission_frame_then_second_refused(daemon, mock, mo
     assert [f["channel"] for f in api.write_frames(mock)] == ["claude:set-codex-sandbox-mode"]
     effects = {name: value for name, value in step_effects(daemon.ops, out["operation_id"]).items() if value}
     assert effects == {"permissions.sandbox": ["claude:set-codex-sandbox-mode"]}
+    await check_readers(daemon, out, "permissions.sandbox", "claude:set-codex-sandbox-mode", monkeypatch, capsys)
     await daemon.fleet.close()
 
 
@@ -109,6 +125,7 @@ async def test_first_effect_step_refused_records_nothing(daemon, mock):
     assert (out["status"], out["error_code"]) == ("failed", "REFUSED"), out
     assert api.write_frames(mock) == []
     assert step_effects(daemon.ops, out["operation_id"]) == {"send": None}
+    assert_unchanged(daemon.ops, out["operation_id"])
     await daemon.fleet.close()
 
 
@@ -118,6 +135,7 @@ async def test_succeeded_send_records_its_frame(daemon, mock):
     out = await direct_send(daemon)
     assert out["status"] == "succeeded", out
     assert step_effects(daemon.ops, out["operation_id"]) == {"send": ["claude:send-message"]}
+    assert_unchanged(daemon.ops, out["operation_id"])
     await daemon.fleet.close()
 
 
@@ -138,6 +156,7 @@ async def test_uncertain_send_keeps_the_resume_it_observed(daemon, mock, monkeyp
     out = await direct_send(daemon)
     assert out["status"] == "uncertain", out
     assert step_effects(daemon.ops, out["operation_id"]) == {"send": ["claude:client-resume"]}
+    assert_unchanged(daemon.ops, out["operation_id"])
     await daemon.fleet.close()
 
 
@@ -167,6 +186,7 @@ async def test_restart_after_the_worktree_keeps_its_row(daemon, mock, monkeypatc
         assert mock.channels().count("worktree:create") == 1
         effects = {name: value for name, value in step_effects(restarted.ops, out["operation_id"]).items() if value}
         assert effects == {"worktree.create": ["worktree:create"]}
+        assert out["completed_effects"] == [{"step": "worktree.create", "effects": ["worktree:create"]}]
 
 
 async def test_worktree_settled_by_its_read_back_then_start_refused(daemon, mock, monkeypatch):
@@ -196,6 +216,7 @@ async def test_worktree_settled_by_its_read_back_then_start_refused(daemon, mock
     assert mock.channels().count("worktree:create") == 1
     effects = {name: value for name, value in step_effects(daemon.ops, out["operation_id"]).items() if value}
     assert effects == {"worktree.create": ["reconciled"]}
+    assert out["completed_effects"] == [{"step": "worktree.create", "effects": ["reconciled"]}]
     await daemon.fleet.close()
 
 
@@ -365,7 +386,13 @@ def test_an_older_journal_gains_the_column_once_and_keeps_its_rows(tmp_path):
     first = shape()
     assert [column[1] for column in first[1]][-1] == "effects"
     assert first[2] == version and first[3] == [("op_older", 1, "send", "failed", "{}", None, None, None, now, None, None)]
-    Journal(path).close()
+    from bat_agent_connector.operations import OperationService
+
+    journal = Journal(path)
+    try:
+        assert_unchanged(OperationService(journal), "op_older")
+    finally:
+        journal.close()
     assert shape() == first
 
 
@@ -523,6 +550,157 @@ async def test_profile_refusal_respects_only_this_steps_sent_fact(tmp_path, mock
         journal.close()
 
 
+async def test_cancelled_after_worktree_keeps_its_original_shape(daemon, mock, monkeypatch):
+    client = daemon.fleet.client("h1")
+    invoke = client.invoke
+
+    async def cancel(channel, *args, **kwargs):
+        if channel == "claude:start-session":
+            daemon.ops.cancel(starts.START, daemon.ops.list()["operations"][0]["operation_id"])
+        return await invoke(channel, *args, **kwargs)
+
+    monkeypatch.setattr(client, "invoke", cancel)
+    out = await starts.create(daemon)
+    assert out["status"] == "cancelled"
+    assert step_effects(daemon.ops, out["operation_id"])["worktree.create"] == ["worktree:create"]
+    assert_unchanged(daemon.ops, out["operation_id"])
+    await daemon.fleet.close()
+
+
+async def check_readers(d, op, step, effect, monkeypatch, capsys, scopes=("observe",)):
+    from bat_agent_connector import cli
+    from bat_agent_connector.mcp_server import build_server
+
+    oid = op["operation_id"]
+    expected = [{"step": step, "effects": [effect]}]
+    token = api.token(d, op["actor"], *sorted(scopes))
+    server = await asyncio.start_server(d._handle, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    monkeypatch.setenv("BATC_TASK_URL", f"http://127.0.0.1:{port}/rpc")
+    monkeypatch.setenv("BATC_API_TOKEN", token)
+    mcp, fleet = build_server(d.fleet.config, principal_only=True, read_only=True)
+
+    def check(body, listing):
+        row = next(x for x in body["operations"] if x["operation_id"] == oid) if listing else body["operation"]
+        assert (row["status"], row["error_code"], row["status_reason"]) == ("failed", op["error_code"], op["status_reason"])
+        assert row["completed_effects"] == expected
+        assert all("effects" not in s for s in row.get("steps", []))
+
+    def warning(text):
+        assert f"{step} ({effect})" in text
+        assert "may repeat" in text and "重複" in text
+
+    try:
+        for listing in (False, True):
+            path = "/api/v1/operations" + ("" if listing else "/" + oid)
+            status, body = await api.http(port, "GET", path, tok=token)
+            assert status == 200
+            check(body, listing)
+            capsys.readouterr()
+            assert await asyncio.to_thread(cli.main, ["op"] if listing else ["op", oid]) == 0
+            printed = capsys.readouterr()
+            payload = json.loads(printed.out)
+            assert printed.out == json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+            check(payload, listing)
+            warning(printed.err)
+            result = await mcp.call_tool("operations_list" if listing else "operation_get",
+                                         {} if listing else {"operation_id": oid})
+            check(result.structured_content, listing)
+            check(json.loads(result.content[0].text), listing)
+            warning(result.content[-1].text)
+    finally:
+        server.close()
+        await server.wait_closed()
+        await fleet.close()
+    assert op["completed_effects"] == expected
+    events = d.journal.api_events(0, 200, resource_id=oid)["events"]
+    assert events and "completed_effects" not in json.dumps(events)
+
+
+async def test_replay_keeps_completed_effects_without_resending(served, mock, monkeypatch):
+    from bat_agent_connector.mcp_server import build_server
+
+    d, port = served
+
+    async def refuse(*args, **kwargs):
+        raise confinement.ConfinementRefused("HOST_ACCOUNT_UNVERIFIED", "pre-frame", sent=False)
+
+    monkeypatch.setattr(confinement, "guard_start_frame", refuse)
+    op = await starts.create(d)
+    request = {"action": "session.start", "target": op["target"], "params": {}, "idempotency_key": "start-1"}
+    token = api.token(d, starts.START.actor, "start", "observe")
+    expected = [{"step": "worktree.create", "effects": ["worktree:create"]}]
+    status, body = await api.http(port, "POST", "/api/v1/operations", tok=token, body=request)
+    assert status == 200 and not body["created"]
+    assert body["operation"]["completed_effects"] == expected
+    monkeypatch.setenv("BATC_TASK_URL", f"http://127.0.0.1:{port}/rpc")
+    monkeypatch.setenv("BATC_API_TOKEN", token)
+    mcp, fleet = build_server(d.fleet.config, principal_only=True)
+    try:
+        result = await mcp.call_tool("operation_submit", {**request, "confirm": True, "wait_s": 0})
+        assert result.structured_content["operation"]["completed_effects"] == expected
+        assert "may repeat" in result.content[-1].text and "重複" in result.content[-1].text
+        descriptions = {tool.name: tool.description for tool in await mcp.list_tools()}
+        for name in ("operation_submit", "operation_cancel", "operation_resume", "operation_get", "operations_list"):
+            assert all(word in descriptions[name] for word in ("completed_effects", "repeat", "重複"))
+    finally:
+        await fleet.close()
+    assert mock.channels().count("worktree:create") == 1
+
+
+def test_effects_use_one_query_per_visible_page(tmp_path, monkeypatch):
+    import time
+
+    from bat_agent_connector import pm_access
+    from bat_agent_connector.operations import OperationError
+
+    journal, ops = synthetic_service(tmp_path / "page.db", None)
+    db = journal.db
+    ids = [f"op_{i:032x}" for i in range(201)]
+    try:
+        with journal.tx():
+            for i, oid in enumerate(ids):
+                status = "failed" if i % 4 == 0 else "succeeded"
+                db.execute("""INSERT INTO operations(operation_id,actor,entry,idem_key,request_hash,action,target,
+                    params,preconditions,status,created_at,updated_at)
+                    VALUES(?, 'fixture','http',?,'h','fixture','{}','{}','{}',?,1,1)""", (oid, oid, status))
+                db.execute("""INSERT INTO operation_steps(operation_id,seq,name,status,request,started_at,effects)
+                    VALUES(?,1,'prompt',?,'{}',1,'["claude:client-resume"]')""", (oid, status))
+        statements = []
+        db.set_trace_callback(statements.append)
+        started = time.perf_counter()
+        page = ops.list(limit=200)
+        elapsed = time.perf_counter() - started
+        db.set_trace_callback(None)
+        assert [op["operation_id"] for op in page["operations"]] == ids[:0:-1]
+        assert (page["next_before"], page["next_before_id"]) == (1, ids[1])
+        more = ops.list(limit=200, before=page["next_before"], before_id=page["next_before_id"])
+        assert [op["operation_id"] for op in more["operations"]] == [ids[0]]
+        reads = [sql for sql in statements if "operation_steps" in sql]
+        assert len(reads) == 1 and len(statements) == 2
+        count = len(db.execute(reads[0]).fetchall())
+        print(f"page=200 failed=50 queries={len(statements)} effect_queries={len(reads)} "
+              f"effect_rows={count} elapsed_ms={elapsed * 1000:.3f}")
+        assert count == 50
+        for op in page["operations"]:
+            if op["status"] == "failed":
+                assert op["completed_effects"] == [{"step": "prompt", "effects": ["claude:client-resume"]}]
+            else:
+                assert "completed_effects" not in op
+        monkeypatch.setattr(pm_access, "visible", lambda db, principal, op: op["operation_id"] != ids[-1])
+        statements.clear()
+        db.set_trace_callback(statements.append)
+        visible = ops.list(limit=200, principal=PERSON)
+        db.set_trace_callback(None)
+        assert [op["operation_id"] for op in visible["operations"]] == ids[-2:0:-1]
+        assert all(ids[-1] not in sql for sql in statements if "operation_steps" in sql)
+        assert visible["next_before_id"] == ids[1]
+        with pytest.raises(OperationError, match="not found"):
+            ops.get(ids[-1], principal=PERSON)
+    finally:
+        journal.close()
+
+
 async def test_lost_read_before_send_leaves_no_unknown_write(daemon, mock, profile_host, monkeypatch):
     from bat_agent_connector import service
 
@@ -535,3 +713,70 @@ async def test_lost_read_before_send_leaves_no_unknown_write(daemon, mock, profi
     out = await direct_send(daemon)
     assert_send_outcome(out, "failed", "PROFILE_DRIFT")
     assert mock.connections == 1 and not api.write_frames(mock)
+
+
+async def test_effects_include_the_failed_step_in_sequence(tmp_path):
+    from bat_agent_connector.operations import StepFailed
+    from bat_agent_connector.safety import report_effect
+
+    async def run(ctx):
+        async def prepare():
+            report_effect("git:update-ref")
+            report_effect("git:worktree-add")
+            return {}
+
+        async def prompt():
+            report_effect("claude:client-resume")
+            raise StepFailed("REFUSED", "message refused")
+
+        await ctx.step("source", prepare)
+        return await ctx.step("prompt", prompt)
+
+    journal, ops = synthetic_service(tmp_path / "order.db", run)
+    try:
+        op, _ = ops.create(SYNTHETIC, action="fixture", idempotency_key="order")
+        await settle_operations(ops)
+        row = ops.get(op["operation_id"], steps=False)
+        assert row["completed_effects"] == [
+            {"step": "source", "effects": ["git:update-ref", "git:worktree-add"]},
+            {"step": "prompt", "effects": ["claude:client-resume"]}]
+    finally:
+        journal.close()
+
+
+async def test_legacy_failure_text_keeps_cli_json_and_mcp_error(served, mock, monkeypatch, capsys):
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from bat_agent_connector import cli
+    from bat_agent_connector.mcp_server import build_server
+
+    d, port = served
+
+    async def refuse(*args, **kwargs):
+        raise confinement.ConfinementRefused("HOST_ACCOUNT_UNVERIFIED", "pre-frame", sent=False)
+
+    monkeypatch.setattr(confinement, "guard_start_frame", refuse)
+    monkeypatch.setenv("BATC_TASK_URL", f"http://127.0.0.1:{port}/rpc")
+    monkeypatch.setenv("BATC_API_TOKEN", api.token(d, starts.START.actor, "start"))
+    monkeypatch.setattr(cli, "load_config", lambda *args, **kwargs: d.fleet.config)
+    args = ["start", "h1", "demo-project", "--confirm", "--key", "same"]
+    assert await asyncio.to_thread(cli.main, args) == 1
+    output = capsys.readouterr()
+    body = json.loads(output.out)
+    assert body["operation_error_code"] == "HOST_ACCOUNT_UNVERIFIED"
+    assert "may repeat" in output.err and "重複" in output.err
+    assert "may repeat" not in output.out
+    assert output.out == json.dumps({
+        "host": "h1", "session_id": body["session_id"], "started": None, "prompt_sent": False,
+        "operation_id": body["operation_id"], "operation_status": "failed",
+        "operation_error_code": "HOST_ACCOUNT_UNVERIFIED", "operation_status_reason": body["operation_status_reason"],
+        "idempotency_key": "same", "idempotency_enabled": True}, indent=2, ensure_ascii=False) + "\n"
+    mcp, fleet = build_server(d.fleet.config, principal_only=True)
+    try:
+        with pytest.raises(ToolError) as failed:
+            await mcp.call_tool("session_start", {"host": "h1", "workspace": "demo-project",
+                                                 "confirm": True, "idempotency_key": "same"})
+        assert "may repeat" in str(failed.value) and "重複" in str(failed.value)
+        assert mock.channels().count("worktree:create") == 1
+    finally:
+        await fleet.close()

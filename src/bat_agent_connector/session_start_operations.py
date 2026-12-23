@@ -20,6 +20,7 @@ from .operations import (
     NeedsAttention,
     OperationError,
     StepFailed,
+    legacy_operation_fields,
 )
 from .orchestrate import registry_permission_fields, tab_is_registered
 from .safety import Audit, audit_error_outcome, audit_reply_outcome
@@ -592,6 +593,4 @@ async def legacy(ops, principal, request, *, entry):
     return {'host': request['host'], 'session_id': refs.get('session_id'), 'started': False if refused else None,
             'prompt_sent': prompt_sent,
             **(refs.get('start_result') or {}), **(op.get('result') or {}),
-            'operation_id': op['operation_id'], 'operation_status': op['status'],
-            'operation_error_code': op['error_code'], 'operation_status_reason': op['status_reason'],
-            'idempotency_key': op['idempotency_key'], 'idempotency_enabled': op['idempotency_enabled']}
+            **legacy_operation_fields(op)}

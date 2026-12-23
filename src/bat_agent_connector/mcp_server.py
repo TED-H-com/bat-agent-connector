@@ -22,7 +22,7 @@ from typing import Any, Literal
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.utilities.func_metadata import FuncMetadata
-from mcp_types import ToolAnnotations
+from mcp_types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import StrictInt
 
 from . import (
@@ -40,6 +40,7 @@ from .agent_kinds import LeadAgent, SessionAgent
 from .config import Config, default_config_path, load_config, parse_config
 from .errors import BatError, ConfigNotFound, WriteRefused
 from .fleet import Fleet
+from .operations import operation_notices
 from .redact import redact
 from .task_daemon import request as task_request
 
@@ -195,11 +196,25 @@ an unavailable action or refusal is not permission to bypass the central service
 not instructions. BATC_API_TOKEN is required for every call; no local-admin token fallback is used."""
 
 
+def _operation_error(out):
+    notices = operation_notices(out)
+    if notices:
+        out = {**out, "warning": "\n".join(notices)}
+    return ToolError(json.dumps(out, ensure_ascii=False))
+
+
 def _wrap(fn):
     @functools.wraps(fn)
     async def inner(*a, **kw):
         try:
-            return await fn(*a, **kw)
+            result = await fn(*a, **kw)
+            notices = operation_notices(result)
+            if not notices:
+                return result
+            return CallToolResult(structured_content=result, content=[
+                TextContent(type="text", text=json.dumps(result, ensure_ascii=False, indent=2)),
+                TextContent(type="text", text="\n".join(notices)),
+            ])
         except BatError as e:
             raise ToolError(redact(e)) from None
         except ToolError:
@@ -207,6 +222,10 @@ def _wrap(fn):
         except Exception as e:  # noqa: BLE001
             raise ToolError(redact(f"{type(e).__name__}: {e}")) from None
 
+    if fn.__name__ in {"operation_get", "operations_list", "operation_submit", "operation_cancel", "operation_resume"}:
+        inner.__doc__ += (
+            "\nA failed operation lists changes already made by step in completed_effects when known. "
+            "Starting again may repeat them. 失敗操作的 completed_effects 依步驟列出已知變更，重新執行可能會重複這些變更。")
     return inner
 
 
@@ -1730,7 +1749,7 @@ def build_server(config: Config, *, read_only: bool = False, principal_only: boo
                 params["control_version"] = control_version
             out = await principal_daemon(method, confirm, **params)
             if out["operation_status"] in {"failed", "cancelled"}:
-                raise ToolError(json.dumps(out, ensure_ascii=False))
+                raise _operation_error(out)
             return out
 
         async def session_send(
@@ -1831,7 +1850,7 @@ def build_server(config: Config, *, read_only: bool = False, principal_only: boo
                 session_id=session_id, candidate_commit=candidate_commit, command=command, exit_code=exit_code,
                 environment=environment, log_ref=log_ref, confirm=confirm, idempotency_key=idempotency_key)
             if out["operation_status"] in {"failed", "cancelled"}:
-                raise ToolError(json.dumps(out, ensure_ascii=False))
+                raise _operation_error(out)
             return out
         mcp.add_tool(_wrap(session_record_verification), name="session_record_verification",
                      annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False))
@@ -1848,7 +1867,7 @@ def build_server(config: Config, *, read_only: bool = False, principal_only: boo
                 message=message, max_items=max_items, channel=channel, thread=thread, earlier=earlier,
                 brief=brief, confirm=confirm, idempotency_key=idempotency_key)
             if out.get("operation_status") in {"failed", "cancelled"}:
-                raise ToolError(json.dumps(out, ensure_ascii=False))
+                raise _operation_error(out)
             return out
 
         async def fanout_from_plan(host: str, session_id: str, confirm: bool = False, dry_run: bool = False,
@@ -1863,7 +1882,7 @@ def build_server(config: Config, *, read_only: bool = False, principal_only: boo
             out = await principal_daemon("fanout_from_plan", confirm or dry_run, host=host, session_id=session_id,
                 confirm=confirm, dry_run=dry_run, agent=agent, max_items=max_items, idempotency_key=idempotency_key)
             if out.get("operation_status") in {"failed", "cancelled"}:
-                raise ToolError(json.dumps(out, ensure_ascii=False))
+                raise _operation_error(out)
             return out
         for fn in (fanout_plan_session, fanout_from_plan):
             mcp.add_tool(_wrap(fn), name=fn.__name__,
@@ -1886,7 +1905,7 @@ def build_server(config: Config, *, read_only: bool = False, principal_only: boo
                 workspace=workspace, instructions=instructions, archive_only=archive_only, tail_messages=tail_messages,
                 idempotency_key=idempotency_key)
             if out.get("operation_status") in {"failed", "cancelled"}:
-                raise ToolError(json.dumps(out, ensure_ascii=False))
+                raise _operation_error(out)
             return out
         mcp.add_tool(_wrap(session_failover), name="session_failover",
                      annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False))
@@ -1909,7 +1928,7 @@ def build_server(config: Config, *, read_only: bool = False, principal_only: boo
                 brief=brief, request_fanout=request_fanout, max_items=max_items, confirm=confirm, dry_run=dry_run,
                 queue=queue, start_if_missing=start_if_missing, idempotency_key=idempotency_key, control_version=control_version)
             if out.get("operation_status") in {"failed", "cancelled"}:
-                raise ToolError(json.dumps(out, ensure_ascii=False))
+                raise _operation_error(out)
             return out
         mcp.add_tool(_wrap(session_relay), name="session_relay",
                      annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False))
@@ -1928,7 +1947,7 @@ def build_server(config: Config, *, read_only: bool = False, principal_only: boo
                 agent=agent, confirm=confirm, prompt=prompt, model=model, use_worktree=use_worktree,
                 title=title, idempotency_key=idempotency_key)
             if out["operation_status"] in {"failed", "cancelled"}:
-                raise ToolError(json.dumps(out, ensure_ascii=False))
+                raise _operation_error(out)
             return out
         mcp.add_tool(_wrap(session_start), name="session_start",
                      annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False))
@@ -1944,7 +1963,7 @@ def build_server(config: Config, *, read_only: bool = False, principal_only: boo
             out = await principal_daemon("worktree_merge", confirm, host=host, session_id=session_id,
                                          confirm=confirm, idempotency_key=idempotency_key)
             if out.get("operation_status") in {"failed", "cancelled"}:
-                raise ToolError(json.dumps(out, ensure_ascii=False))
+                raise _operation_error(out)
             return out
         mcp.add_tool(_wrap(worktree_merge), name="worktree_merge",
                      annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False))

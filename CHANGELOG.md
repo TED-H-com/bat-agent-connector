@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Failed operations now list known changes by step in `completed_effects`.
+  The Dashboard, CLI and MCP warn when starting again could repeat a change,
+  such as creating a worktree or pushing a branch before a later refusal.
 - Setup offers **This computer** when Better Agent Terminal shares its connection
   with Connector on the same computer. Review and apply without copying a token.
   Subsequent connections use the current shared token. If sharing stops, Setup

@@ -12,7 +12,15 @@ import hashlib
 from . import registry, resource_policy, service, session_permissions, task_control
 from .api_auth import Principal
 from .errors import ConnectionLost, InvokeTimeout, TaskControlRefused
-from .operations import ActionDef, NeedsAttention, OpContext, OperationError, OperationService, StepFailed
+from .operations import (
+    ActionDef,
+    NeedsAttention,
+    OpContext,
+    OperationError,
+    OperationService,
+    StepFailed,
+    legacy_operation_fields,
+)
 
 
 def _fleet(ops: OperationService):
@@ -395,10 +403,7 @@ async def legacy_session_control(ops: OperationService, principal: Principal, me
     else:
         result = {"mode": effective.get("mode", "soft"), "channel": None, "result": None, "note": None}
     return {"host": target["host"], "session_id": target["session_id"], **result, **(op.get("result") or {}),
-            "operation_id": op["operation_id"], "operation_status": op["status"],
-            "operation_error_code": op["error_code"], "operation_status_reason": op["status_reason"],
-            "idempotency_key": op["idempotency_key"],
-            "idempotency_enabled": op["idempotency_enabled"]}
+            **legacy_operation_fields(op)}
 
 
 SESSION_TARGET = ("host", "session_id")

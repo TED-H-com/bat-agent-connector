@@ -11,7 +11,7 @@ metadata:
   generator_version: "1"
   adapter: "hermes"
   canonical_source: "skills/bat-agent-connector/SKILL.md"
-  canonical_sha256: "579245209a0955cb37006cf20751d0a607349e66111310bec934f2f5f8c0a9a8"
+  canonical_sha256: "3c01830322a9542a2bbd7b571ba053f3856d84f2b9850abd37a10b4be2f6782b"
   hermes:
     tags: [bat, better-agent-terminal, claude-code, codex, antigravity, grok, mcp, supervision, worktree, orchestration]
     category: autonomous-ai-agents
@@ -64,6 +64,9 @@ may still expose direct Fleet tools that do not enforce API principal scopes.
    a short or empty page is not the end. Look up the original operation this way after a lost reply;
    replay only the identical request with the original key and actor to recover its receipt. Never use a new key,
    restart a session, or clear a claim to resolve an uncertain result. Preserve reserved IDs and external refs.
+   On failure, check `completed_effects` for changes already made, including within the failed step.
+   Starting again with a new key may repeat them. An absent field does not prove that nothing happened.
+   Keep the original ID and key and inspect the saved operation before deciding what to do.
    An operation that succeeded with `external_refs.audit_results` / `AUDIT_RESULT_WRITE_FAILED` is still
    the original accepted effect. Do not send it again. Read the warning and repair the audit storage.
    The Connector explicitly checks the effect's transport signal at each audit site; a recovery fence

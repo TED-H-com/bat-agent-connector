@@ -20,6 +20,7 @@ from .operations import (
     OperationError,
     StepFailed,
     Wait,
+    legacy_operation_fields,
 )
 from .relay import build_relay, latest_fanout, parse_fanout, status_footer
 from .safety import Audit, audit_error_outcome
@@ -410,5 +411,4 @@ async def legacy(ops, caller, method, request, *, entry):
     await ops.run_due()
     op = await ops.wait(op['operation_id'], 30)
     return {**((op.get('external_refs') or {}).get('fanout_result') or {}), **(op.get('result') or {}),
-        'operation_id': op['operation_id'], 'operation_status': op['status'], 'operation_error_code': op['error_code'],
-        'operation_status_reason': op['status_reason'], 'idempotency_key': op['idempotency_key'], 'idempotency_enabled': op['idempotency_enabled']}
+        **legacy_operation_fields(op)}

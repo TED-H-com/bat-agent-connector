@@ -18,7 +18,16 @@ from . import (
 )
 from .agent_kinds import SESSION_KINDS, listed
 from .errors import ResourceReadOnly, TaskControlRefused
-from .operations import RERUN, ActionDef, Cancelled, NeedsAttention, OperationError, StepFailed, Wait
+from .operations import (
+    RERUN,
+    ActionDef,
+    Cancelled,
+    NeedsAttention,
+    OperationError,
+    StepFailed,
+    Wait,
+    legacy_operation_fields,
+)
 from .relay import build_relay
 
 ACTION = 'session.relay'
@@ -478,6 +487,4 @@ async def legacy(ops, caller, request, *, entry):
     op = await ops.wait(op['operation_id'], 30)
     return {'host': target.get('host'), 'session_id': None, 'sent': None,
             **((op.get('external_refs') or {}).get('relay_result') or {}), **(op.get('result') or {}),
-            'operation_id': op['operation_id'], 'operation_status': op['status'], 'operation_error_code': op['error_code'],
-            'operation_status_reason': op['status_reason'], 'idempotency_key': op['idempotency_key'],
-            'idempotency_enabled': op['idempotency_enabled']}
+            **legacy_operation_fields(op)}

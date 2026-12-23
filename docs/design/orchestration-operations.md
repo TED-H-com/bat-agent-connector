@@ -131,3 +131,17 @@ task 建立的成功狀態與乾淨工作樹，以及同步的固定 ref 和工�
 `pm_revision_host.py` 的 revision refs 屬於 Connector 內部記錄，`native_process.py`
 與 `goose_acp.py` 的程序啟動由 session 啟動本身的回執涵蓋。單純讀取、拒絕與無法判讀的
 結果不產生新的外部效果名稱。
+
+## 失敗操作的讀取 / Reading a failed operation
+
+單筆、清單及同 key 查回的 operation 只有在 `status=failed` 且至少一步記錄了效果時
+才有 `completed_effects`。按 step 序號列出有紀錄的步驟，每筆含 `step` 名稱和
+`effects` 陣列，包括失敗步驟內先完成的動作。回覆中的 `steps` 不增加欄位。
+事件只含摘要或轉移資料，不嵌入 operation，也不增加此欄位。
+
+例如推送已完成但建立 PR 被拒，失敗原因仍是建立 PR 的錯誤，並附
+`"completed_effects": [{"step":"pr.publication.push","effects":["git:push"]}]`。
+重新開始可能再次執行這些動作。欄位缺席只表示沒有可列出的失敗操作紀錄，
+包含舊 journal、未觀測到效果或狀態不是 failed（即使取消前已做過變更）。
+它不能證明沒有送出或可以安全重做。請以原 ID 和 key 查閱回執。
+這項資訊不會觸發重送、重試、清理或改變原操作的狀態與錯誤。

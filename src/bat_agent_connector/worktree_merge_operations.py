@@ -25,6 +25,7 @@ from .operations import (
     NeedsAttention,
     OperationError,
     StepFailed,
+    legacy_operation_fields,
 )
 from .orchestrate import MERGED_KINDS, _summ
 from .orchestration_operations import receipt, record
@@ -532,5 +533,4 @@ async def legacy(ops, caller, request, *, entry):
     await ops.run_due()
     op = await ops.wait(op['operation_id'], 30)
     return {**((op.get('external_refs') or {}).get('merge_result') or {}), **(op.get('result') or {}),
-            'operation_id': op['operation_id'], 'operation_status': op['status'], 'operation_error_code': op['error_code'],
-            'operation_status_reason': op['status_reason'], 'idempotency_key': op['idempotency_key'], 'idempotency_enabled': op['idempotency_enabled']}
+            **legacy_operation_fields(op)}

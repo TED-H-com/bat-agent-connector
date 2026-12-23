@@ -293,7 +293,9 @@ def _step_effects(ops, operation_id):
     return {row["name"]: json.loads(row["effects"]) for row in rows if row["effects"] is not None}
 
 
-async def test_pushed_branch_then_refused_pull_request_records_the_push(pub, monkeypatch):
+async def test_pushed_branch_then_refused_pull_request_records_the_push(pub, monkeypatch, capsys):
+    from tests.test_operation_effects import check_readers
+
     w, ops = pub, pub["d"].ops
     posts = []
 
@@ -306,6 +308,7 @@ async def test_pushed_branch_then_refused_pull_request_records_the_push(pub, mon
     assert (done["status"], done["error_code"]) == ("failed", "PR_CREATE_REFUSED"), done
     assert w["runner"].ran["publication-push"] == 1 and len(posts) == 1
     assert _step_effects(ops, done["operation_id"]) == {"pr.publication.push": ["git:push"]}
+    await check_readers(w["d"], done, "pr.publication.push", "git:push", monkeypatch, capsys, DELIVERER.scopes)
 
 
 async def test_push_settled_by_its_read_back_records_reconciled(pub, monkeypatch):

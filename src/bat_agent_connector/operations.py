@@ -196,6 +196,34 @@ def _error_code(exc: BaseException) -> str:
     return "INTERNAL"
 
 
+def legacy_operation_fields(op: dict) -> dict:
+    """Keep the flat session adapters in sync with the shared operation result."""
+    return {"operation_id": op["operation_id"], "operation_status": op["status"],
+            "operation_error_code": op["error_code"], "operation_status_reason": op["status_reason"],
+            "idempotency_key": op["idempotency_key"], "idempotency_enabled": op["idempotency_enabled"],
+            **({"completed_effects": op["completed_effects"]} if "completed_effects" in op else {})}
+
+
+def operation_notices(result) -> list[str]:
+    """Bilingual warnings for operation detail, history and flat session replies."""
+    if not isinstance(result, dict):
+        return []
+    rows = result.get("operations")
+    if not isinstance(rows, list):
+        rows = [result.get("operation", result)]
+    notices = []
+    for op in rows:
+        if not isinstance(op, dict) or op.get("operation_status", op.get("status")) != "failed":
+            continue
+        if not op.get("completed_effects"):
+            continue
+        steps = ", ".join(f"{item['step']} ({', '.join(item['effects'])})" for item in op["completed_effects"])
+        notices.append(f"{op['operation_id']} — Starting this operation again may repeat the changes "
+                       f"already made in {steps}.\n"
+                       f"{op['operation_id']} — 步驟 {steps} 已生效，重新執行此操作可能會重複這些變更。")
+    return notices
+
+
 @dataclass
 class OpContext:
     service: OperationService
@@ -503,6 +531,21 @@ class OperationService:
         op.pop("request_hash", None)
         return op
 
+    def _attach_completed_effects(self, operations, rows=None) -> None:
+        """Use the detail rows already loaded, or one ordered read for the visible failures."""
+        failed = {op["operation_id"]: op for op in operations if op["status"] == "failed"}
+        if not failed:
+            return
+        if rows is None:
+            placeholders = ",".join("?" for _ in failed)
+            rows = self.db.execute(f"""SELECT operation_id,name,effects FROM operation_steps
+                WHERE operation_id IN ({placeholders}) AND effects IS NOT NULL
+                ORDER BY operation_id,seq""", tuple(failed))  # noqa: S608
+        for row in rows:
+            if row["effects"] and (names := json.loads(row["effects"])):
+                failed[row["operation_id"]].setdefault("completed_effects", []).append(
+                    {"step": row["name"], "effects": names})
+
     def get(self, operation_id: str, *, steps: bool = True, principal: Principal | None = None) -> dict:
         op = self._row(operation_id)
         if op is None:
@@ -510,13 +553,16 @@ class OperationService:
         if principal is not None:
             from .pm_access import require_visible
             require_visible(self.db, principal, op)
+        rows = None
         if steps:
+            rows = self.db.execute("""SELECT operation_id,seq,name,status,external_ref,error,started_at,finished_at,effects
+                FROM operation_steps WHERE operation_id=? ORDER BY seq""", (operation_id,)).fetchall()
             op["steps"] = [{"seq": r["seq"], "name": r["name"], "status": r["status"],
                             "external_ref": r["external_ref"],
                             "error": json.loads(r["error"]) if r["error"] else None,
                             "started_at": r["started_at"], "finished_at": r["finished_at"]}
-                           for r in self.db.execute("""SELECT * FROM operation_steps WHERE operation_id=?
-                               ORDER BY seq""", (operation_id,))]
+                           for r in rows]
+        self._attach_completed_effects([op], rows)
         return op
 
     def list(self, *, statuses: list[str] | None = None, actor: str | None = None, action: str | None = None,
@@ -569,6 +615,7 @@ class OperationService:
                             selected.append(op)
                     examined = op
             ops = selected
+        self._attach_completed_effects(ops)
         return {"operations": ops, "next_before": next_before, "next_before_id": next_before_id}
 
     def _transition(self, operation_id: str, status: str, *, reason: str | None = None,
@@ -799,6 +846,8 @@ class OperationService:
         if existing and _workspace_key(action, target) and existing["request_hash"] != request_hash:
             raise OperationError("IDEMPOTENCY_CONFLICT",
                                  "this idempotency_key was already used for a different request", 409)
+        if op:
+            self._attach_completed_effects([op])
         return adef, target, params, preconditions, key, request_hash, op
 
     def create(self, principal: Principal, *, action: str, target: dict | None = None, params: dict | None = None,

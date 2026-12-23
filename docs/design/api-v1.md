@@ -101,6 +101,18 @@ PM key namespace 包含 workspace；另一 actor 的同 key 不影響這個判�
 | `needs_attention` | 需要人處理（含回查多次仍無法證明） |
 | `succeeded`、`failed`、`cancelled` | 終態 |
 
+只有 `failed` 且有已記錄效果的 Operation 會帶 `completed_effects`。例如
+`"completed_effects": [{"step":"send","effects":["claude:client-resume"]}]`
+表示同一個步驟已恢復 session，後續訊息遭拒。陣列依步驟順序，包含失敗步驟內
+已完成的動作。原有 `status`、`error_code`、`status_reason` 和 `steps` 形狀保持不變。
+清單先依權限篩選，再以一次查詢讀取該頁可見的失敗操作。詳見[效果來源與限制](orchestration-operations.md)。
+
+A failed Operation may include `completed_effects`, an ordered list of
+`{step: string, effects: string[]}` entries. Starting again with a new key may
+repeat these changes. Absence gives no assurance that nothing happened.
+`batc op` prints the Operation as JSON and sends warnings to stderr. MCP keeps
+the structured result and adds a bilingual warning to the text.
+
 每個外部呼叫是一個具名步驟（`operation_steps`）。步驟意圖在呼叫前先 commit。逾時、連線中斷或之後的本機記錄失敗（`OSError`）時步驟記為 `uncertain`，之後由該步驟的 `reconcile` 讀回外部狀態：證明已發生就補記成功，無法證明（包括回查本身連不上）就維持 `uncertain` 並退避重試回查，五次後轉 `needs_attention`。回查次數用自己的計數（`uncertain_tries`），等待 checks／workflow 的輪詢不會用掉它。已完成的步驟在重跑時直接回傳保存的結果。
 
 取消只在下一步之前生效，而且不跳過回查：`uncertain` 的操作收到取消時先立刻回查，證明那一步已發生就照常完成，所以 `cancelled` 不會掩蓋已送出的動作。`needs_attention` 可以取消（原因會註明哪一步從未證明），也可以 `resume`：已完成的步驟不重做，未證明的步驟再回查一次，不重送。資源操作的 replay／cancel／resume 另外要求原 controller；admin 或相同 scope 不授予接管權。Task capability 僅可依原任務授權，system cleanup 僅限原 task lifecycle。其他管理與 GitHub 交付操作沿用各 action 的授權；事件記在實際操作的人名下。`delivery.merge_and_deploy` resume 另外要求目前 principal 同時有 merge/deploy（admin 沿用全權），與新建一致；缺少任一 scope 回 FORBIDDEN，連原 actor 也不能繞過。唯讀與背景 reconciliation 不依賴使用者在線或 resume 授權。
@@ -209,8 +221,8 @@ History／relations 的 opaque cursor 在任何 journal read 前驗證 version�
 | `POST /api/v1/connections/preview` | observe；解析來源或 setup 另需 manage 與原 personal identity | 唯讀連線 before／after 與外層 review_digest；setup.connection.apply 必須附 native_plan 並原樣回顯，缺少回 NATIVE_REVIEW_REQUIRED；來源沿用 discovery 的 resolver／validator 及拒絕碼，不 probe、不寫入、不建立 operation |
 | `POST /api/v1/connections/receipt` | manage 與原 personal identity | 固定 v1 四產物 native 收據；native_review_digest、phase、code、observation 與結果矩陣依 connection_contract.json。保留部分／缺少／不可讀及放棄證據；僅完成原 native_effects，不受理新意圖 |
 | `POST /api/v1/connections/handoff` | manage 與原 personal identity | exact body `{contract_version,installation_ref,operation_id,mode}`；claim 記錄 fence；readback 需原 sent fence，終態／過期仍回傳原 native_handoff 與 read_only:true，不續期、不派送；缺少／不支援版本回 CONNECTION_CONTRACT_UNSUPPORTED |
-| `GET/POST /api/v1/operations` | observe／依 action | 列表；建立（`Idempotency-Key` 標頭或 `idempotency_key`，`?wait=0-60` 秒，格式錯誤時在保存前回 422） |
-| `GET /api/v1/operations/{id}`、`POST …/cancel`、`POST …/resume` | observe／actor 或 action scope | 含步驟；取消見上；resume 只用於 `needs_attention` |
+| `GET/POST /api/v1/operations` | observe／依 action | 清單與建立回覆（含原 key 查回）均依上述規則提供 `completed_effects`。建立（`Idempotency-Key` 標頭或 `idempotency_key`，`?wait=0-60` 秒，格式錯誤時在保存前回 422） |
+| `GET /api/v1/operations/{id}`、`POST …/cancel`、`POST …/resume` | observe／actor 或 action scope | 依上述規則提供 `completed_effects`，GET 含步驟；取消見上；resume 只用於 `needs_attention` |
 | `GET /api/v1/events`、`/events/stream` | observe | 事件分頁、SSE |
 | `GET /api/v1/tasks/{task_id}` | observe | 既有 `work_status` |
 | `GET /api/v1/repositories/{owner}/{repo}/pulls/{number}?method=&from_event=true` | observe | PR title/body 與 metadata_digest；重用／保存 immutable mpv merge_preview（完整 commits、檔案摘要、stacks／chains／indirect PRs、blocking）；事件 reload 60 秒 scope 節流，SHA 變立即刷新，省略 from_event 為手動預覽 |

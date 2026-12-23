@@ -23,11 +23,16 @@ from .importer import (
     render_hosts_toml,
     unresolved_tokens,
 )
-from .operations import OperationError
+from .operations import OperationError, operation_notices
 from .redact import redact
 
 
 def _print(obj: Any, as_json: bool, render=None) -> None:
+    for notice in operation_notices(obj):
+        print(notice, file=sys.stderr)
+    if isinstance(obj, dict) and "operation_status" in obj and "completed_effects" in obj:
+        # Legacy commands print a flat result with a fixed set of fields.
+        obj = {key: value for key, value in obj.items() if key != "completed_effects"}
     if as_json or render is None:
         print(json.dumps(obj, indent=2, ensure_ascii=False, default=str))
     else:
