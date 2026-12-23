@@ -304,3 +304,31 @@ async def test_exchange_surviving_pipe_holder(relay):
     assert .5 <= elapsed < .5 + _bounded.CLEANUP_GRACE_S + 3
     assert os.waitpid(int(pid_file.read_text()), os.WNOHANG) == (0, 0)
     assert not asyncio.all_tasks() - before
+
+
+@pytest.mark.parametrize("site", ["usage"])
+async def test_helper_stops_relay(relay, site, monkeypatch):
+    pid_file = relay(exit_parent=site == "task")
+    monkeypatch.setattr(checkpoints, "GIT_TIMEOUT_S", .5)
+    task = asyncio.create_task(invoke(site, .5))
+    try:
+        if site in ("skills", "probe", "terminate"):
+            for _ in range(300):
+                if pid_file.exists() and pid_file.stat().st_size:
+                    break
+                await asyncio.sleep(.01)
+            task.cancel()
+        done, _ = await asyncio.wait([task], timeout=5)
+        assert done, "waiting for inherited pipes exceeded the cleanup grace"
+        if site in ("skills", "probe", "terminate"):
+            assert task.cancelled()
+        elif site == "deploy":
+            assert task.result() == {"error": "host_unreachable"}
+        else:
+            error = {"usage": UsageInvalid, "task": ValueError, "metadata": asyncio.TimeoutError}
+            assert isinstance(task.exception(), error.get(site, AmbiguousOutcome))
+        await assert_stopped(pid_file)
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.wait([task], timeout=2)

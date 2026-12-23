@@ -88,31 +88,31 @@ async def exchange(command, *, timeout_s, request=None, content=b"", stdout_limi
                 await stream.drain()
         stream.close()
 
-    async def run():
+    async def run(stack):
+        proc = command
         if isinstance(command, (tuple, list)):
-            scope = process_scope(
+            proc = await stack.enter_async_context(process_scope(
                 command, stdin=PIPE if request is not None else stdin,
                 stdout=PIPE if stdout_limit is not None else DEVNULL,
                 stderr=PIPE if stderr_limit is not None else DEVNULL, cwd=cwd,
-            )
-        else:
-            scope = contextlib.nullcontext(command)
-        async with scope as proc:
-            tasks = [
-                asyncio.create_task(read(proc.stdout, stdout_limit, header=header_limit)),
-                asyncio.create_task(read(proc.stderr, stderr_limit, discard=discard_stderr_excess)),
-                asyncio.create_task(write(proc.stdin)),
-            ]
-            try:
-                out, err, _ = await asyncio.gather(*tasks)
-                await proc.wait()
-                return proc.returncode, out, err
-            finally:
-                for task in tasks:
-                    task.cancel()
-                await asyncio.gather(*tasks, return_exceptions=True)
-
-    return await asyncio.wait_for(run(), timeout_s)
+            ))
+        tasks = [
+            asyncio.create_task(read(proc.stdout, stdout_limit, header=header_limit)),
+            asyncio.create_task(read(proc.stderr, stderr_limit, discard=discard_stderr_excess)),
+            asyncio.create_task(write(proc.stdin)),
+        ]
+        try:
+            out, err, _ = await asyncio.gather(*tasks)
+            await proc.wait()
+            return proc.returncode, out, err
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+    # The deadline covers spawn and I/O. Cleanup gets its own grace so it
+    # cannot turn an earlier limit violation into a timeout.
+    async with contextlib.AsyncExitStack() as stack:
+        return await asyncio.wait_for(run(stack), timeout_s)
 
 
 async def capture(proc, limit: int = 1024 * 1024) -> tuple[bytes, bytes]:

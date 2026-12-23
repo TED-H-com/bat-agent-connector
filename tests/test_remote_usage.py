@@ -434,7 +434,7 @@ async def test_remote_inherited_pipes_cannot_hold_up_cleanup(remote, tmp_path, i
 import subprocess, sys, time
 from pathlib import Path
 relay = subprocess.Popen([sys.executable, '-I', '-S', '-B', '-c', 'import time; time.sleep(60)'],
-                         stdout=None if {inherit_stdout} else subprocess.DEVNULL)
+                         start_new_session=True, stdout=None if {inherit_stdout} else subprocess.DEVNULL)
 Path({str(pid_file)!r}).write_text(str(relay.pid))
 if {oversized}:
     sys.stdout.buffer.write(b'x' * {REPLY_BYTES + 1})
