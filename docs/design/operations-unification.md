@@ -722,7 +722,7 @@ can leave no result line or warning, as it could before. Outcomes come from the
 operation journal, sent fences and readback, not completeness of the JSONL audit
 file. When the journal fails at the same time and the next section keeps the
 reply, the warning stays with that reply and commits with its receipt. A restart in
-between, or a handler that settles the failure itself, loses the warning, as before. No schema/data step or historical refusal
+between, or a handler that settles the failure other than with `Uncertain`, loses the warning, as before. No schema/data step or historical refusal
 rewrite is introduced. Composite later pre-send refusals and
 health/Attention/diagnostics aggregation remain separate follow-ups.
 
@@ -746,14 +746,23 @@ Rows 2 to 4 are decided inside the step. The action's handler receives `Uncertai
 `StepFailed` from `ctx.step`, as it does for a lost reply.
 
 Rows 1, 5 and 6 concern a failed write of the step itself. Its exception reaches the
-action's handler unchanged. A handler that settles it keeps its own status, code and
-recovery: `MERGE_RECEIPT_UNAVAILABLE`, managed setup, native PM analysis and
-connection completion read the step back on the next run, as before. The service
-applies these three rows only when no handler settled the exception.
+action's handler unchanged. The service applies these three rows when no handler
+settled the exception. A handler that settles it with `Uncertain`, as managed setup,
+native PM analysis and connection completion do, keeps its own reason and its
+read-back: the operation is `uncertain`, and the next run reads the step back, as
+before. A handler that settles it in another way keeps its own status, code and
+recovery: after `MERGE_RECEIPT_UNAVAILABLE` (`needs_attention`) the step is read back
+on the next run, as before.
 
-In that case the service keeps the reply of the call in memory, under its operation
-and step, together with the audit warnings that belong to the same transaction. The
-next run of that step writes the receipt from the kept reply. The reply is dropped
+In both uncertain cases the service keeps the reply of the call in memory, under its
+operation and step, together with the audit warnings and completed effects that belong
+to the same transaction. When no handler settled the exception, the next run of that
+step writes the receipt from the kept reply without reading back. After a handler's
+`Uncertain`, the receipt is written from the kept reply only once the read-back proves
+the call. A read-back that cannot prove it, such as managed setup finding a third
+configuration value, leaves the step `uncertain`; one that proves nothing was sent
+drops the reply and runs the step again, as before. Either way a later failure still
+lists the step's effects in `completed_effects`. The reply is dropped
 when the receipt is written and when the operation reaches a terminal status. It does
 not survive a restart: the step is then read back through its `reconcile` callback,
 which is the rule that already applied.

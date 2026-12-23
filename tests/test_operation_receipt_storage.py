@@ -12,7 +12,8 @@ import pytest
 
 from bat_agent_connector.api_auth import Principal
 from bat_agent_connector.errors import ConnectionLost
-from bat_agent_connector.operations import ActionDef, OperationService, Uncertain
+from bat_agent_connector.operations import ActionDef, OperationError, OperationService, Uncertain
+from bat_agent_connector.safety import report_effect
 from bat_agent_connector.task_journal import Journal
 from tests.operation_helpers import settle_operations
 
@@ -262,26 +263,37 @@ async def test_lost_receipt_of_an_enclosing_step_is_not_hidden_by_the_step_it_co
     assert (f.calls, len(lookups)) == (1, 1)
 
 
-async def test_handler_that_settles_the_lost_receipt_itself_keeps_its_own_recovery(fixture, monkeypatch):
+@pytest.mark.parametrize("settled_as_uncertain", [False, True])
+async def test_lost_receipt_keeps_reply_and_effects_also_when_the_handler_raises_uncertain(
+        fixture, monkeypatch, settled_as_uncertain):
     async def handler(f, ctx):
         try:
-            return await f.send(ctx)
+            await f.send(ctx)
         except sqlite3.Error:
-            raise Uncertain("send", "this action reads its own evidence back") from None
+            if settled_as_uncertain:
+                raise Uncertain("send", "the action states its own reason") from None
+            raise
+        raise OperationError("FIXTURE_LATER", "a later check refuses", 409)
 
-    f = fixture(handler=handler, read_back=REPLY)
+    f = fixture(handler=handler, after_call=lambda _ctx: report_effect("fixture:write"))
     f.fail(monkeypatch, "_step_done", sqlite3.OperationalError, times=1)
 
     first = await f.settle()
 
-    assert first["status"] == "uncertain" and "reads its own evidence back" in first["status_reason"]
-    assert f.ops._unrecorded == {}
+    assert first["status"] == "uncertain" and f.step()["status"] == "started"
+    if settled_as_uncertain:
+        # The handler settled the error itself, so its read-back still decides: unproven stays uncertain.
+        assert "the action states its own reason" in first["status_reason"]
+        assert (await f.settle(due=True))["status"] == "uncertain" and (f.calls, f.reads) == (1, 1)
+        f.read_back = {**REPLY, "seen": "by the read-back"}
 
-    second = await f.settle(due=True)
+    done = await f.settle(due=True)
 
-    # The action chose the read-back: the reply comes from there, and the receipt says so.
-    assert second["status"] == "succeeded" and (f.calls, f.reads) == (1, 1)
-    assert json.loads(f.step()["response"])["reconciled"] is True
+    # Either way the receipt is written from the original reply, with the effect the call completed.
+    assert (done["status"], done["error_code"]) == ("failed", "FIXTURE_LATER")
+    assert done["completed_effects"] == [{"step": "send", "effects": ["fixture:write"]}]
+    assert json.loads(f.step()["response"]) == REPLY
+    assert (f.calls, f.reads) == (1, 2 if settled_as_uncertain else 0) and f.ops._unrecorded == {}
 
 
 async def test_kept_reply_is_dropped_when_the_operation_ends_without_it(fixture, monkeypatch):

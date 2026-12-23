@@ -250,7 +250,8 @@ class OpContext:
         name = next((row["name"] for row in rows if row["name"] in self.entered), None)
         if name is None:
             return None
-        if name in self.unrecorded or (self.operation_id, name) in self.service._unrecorded:
+        kept = self.service._unrecorded.get((self.operation_id, name))
+        if name in self.unrecorded or (kept is not None and not kept[3]):
             return (f"step {name!r} returned, but its receipt could not be written; "
                     "only the receipt is written again, the call is not repeated")
         return f"step {name!r} has no recorded outcome; it is read back, never repeated"
@@ -383,9 +384,10 @@ class OpContext:
         A finished step returns its stored response. A step whose earlier run never recorded an outcome (process
         restart, timeout, lost connection) is ``uncertain``: ``reconcile`` reads the outside world back and returns
         the response, or None when the outcome still cannot be proven. The call is never repeated.
-        A call that returned while its receipt could not be written leaves its reply in ``unrecorded``. If no
-        handler settles that error, the service keeps the reply: the next run writes the receipt and neither
-        calls nor reads back.
+        A call that returned while its receipt could not be written leaves its reply in ``unrecorded``. When no
+        handler settled that error, the service keeps the reply and the next run writes the receipt from it
+        without calling or reading back. When the run ends with ``Uncertain``, the reply is kept too, but the
+        read-back still decides: the receipt is written from the reply once ``reconcile`` proves the call.
         Internal receipt_only permits proven local bookkeeping after cancellation,
         never a BAT/provider effect. Its caller must first prove every required ACK.
         """
@@ -401,19 +403,24 @@ class OpContext:
                 err = json.loads(row["error"] or "{}")
                 raise StepFailed(err.get("code", "STEP_FAILED"), err.get("message", "step failed earlier"))
             kept = self.service._unrecorded.get((self.operation_id, name))
+            recovered = None
+            if kept is None or kept[3]:  # an uncertain run left the decision to the read-back
+                try:
+                    recovered = await reconcile(json.loads(row["request"])) if reconcile else None
+                except (*AMBIGUOUS, BatError, OSError):  # the read-back itself failed: still unproven, try later
+                    recovered = None
+                if recovered is None:
+                    self.service._step_status(self.operation_id, name, "uncertain")
+                    raise Uncertain(name, f"outcome of step {name!r} is not proven; reading it back again later")
+                if recovered is RERUN:  # proven not to have happened: the kept reply no longer describes it
+                    self.service._unrecorded.pop((self.operation_id, name), None)
+                    kept = None
             if kept is not None:
-                response, warnings, effects = kept
+                response, warnings, effects, _ = kept
                 _audit_warnings.get()[2].update(warnings)  # they commit with the receipt, as they would have
                 _audit_warnings.get()[4].extend(effects)
                 self.service._step_done(self.operation_id, name, response)
                 return response
-            try:
-                recovered = await reconcile(json.loads(row["request"])) if reconcile else None
-            except (*AMBIGUOUS, BatError, OSError):  # the read-back itself failed: still unproven, try later
-                recovered = None
-            if recovered is None:
-                self.service._step_status(self.operation_id, name, "uncertain")
-                raise Uncertain(name, f"outcome of step {name!r} is not proven; reading it back again later")
             if recovered is not RERUN:
                 self.service._step_done(self.operation_id, name, recovered, reconciled=True)
                 return recovered
@@ -512,10 +519,10 @@ class OperationService:
         self.db = journal.db
         self.actions: dict[str, ActionDef] = {}
         self._active: dict[str, asyncio.Task] = {}
-        # (operation, step) -> (reply, audit warnings, effect reports) of a call whose receipt could not be
-        # written and whose error no handler settled. In this process only; after a restart the step is read
-        # back as usual.
-        self._unrecorded: dict[tuple[str, str], tuple[dict, dict, list]] = {}
+        # (operation, step) -> (reply, audit warnings, effect reports, read back first) of a call whose receipt
+        # could not be written, kept when its run ended uncertain; the flag is set when the run ended with
+        # Uncertain. In this process only; after a restart the step is read back as usual.
+        self._unrecorded: dict[tuple[str, str], tuple[dict, dict, list, bool]] = {}
         self._wake: asyncio.Event | None = None
         self.context: dict[str, Any] = {}  # handlers' shared dependencies (fleet, inventory, ...)
         from .host_git import install as install_git_bindings
@@ -1230,7 +1237,8 @@ class OperationService:
                              uncertain_tries=0)
         except NeedsAttention as n:
             self._transition(operation_id, "needs_attention", error_code=n.code, reason=n.message)
-        except Uncertain as u:
+        except Uncertain as u:  # the handler's reason and its read-back stay; so do the reply and its effects
+            self._unrecorded.update(((operation_id, step), (*kept, True)) for step, kept in ctx.unrecorded.items())
             self._uncertain(op, u.message)
         except StepFailed as f:
             self._transition(operation_id, "failed", error_code=f.code, reason=f.message)
@@ -1241,7 +1249,7 @@ class OperationService:
             unsettled = ctx.unsettled()
             if unsettled:  # "failed" would read as "nothing happened" and invite a second start
                 # No handler settled this error, so the replies that still lack a receipt stay for the next run.
-                self._unrecorded.update(((operation_id, step), kept) for step, kept in ctx.unrecorded.items())
+                self._unrecorded.update(((operation_id, step), (*kept, False)) for step, kept in ctx.unrecorded.items())
                 self._uncertain(op, f"{unsettled} ({type(e).__name__})")
             else:
                 self._transition(operation_id, "failed", error_code="INTERNAL", reason=type(e).__name__)
