@@ -594,6 +594,9 @@ async def check_readers(d, op, step, effect, monkeypatch, capsys, scopes=("obser
     def warning(text):
         assert f"{step} ({effect})" in text
         assert "may repeat" in text and "重複" in text
+        assert "explicit acceptance" in text and "成功的步驟" in text
+        assert "incomplete" in text and "缺少名稱" in text
+        assert "retries and cleanup" in text and "重送、重試與清理" in text
 
     try:
         for listing in (False, True):
@@ -647,7 +650,9 @@ async def test_replay_keeps_completed_effects_without_resending(served, mock, mo
         assert "may repeat" in result.content[-1].text and "重複" in result.content[-1].text
         descriptions = {tool.name: tool.description for tool in await mcp.list_tools()}
         for name in ("operation_submit", "operation_cancel", "operation_resume", "operation_get", "operations_list"):
-            assert all(word in descriptions[name] for word in ("completed_effects", "repeat", "重複"))
+            assert all(word in descriptions[name] for word in (
+                "completed_effects", "repeat", "重複", "explicit acceptance", "成功的步驟",
+                "incomplete", "缺少名稱", "retries and cleanup", "重送、重試與清理"))
     finally:
         await fleet.close()
     assert mock.channels().count("worktree:create") == 1

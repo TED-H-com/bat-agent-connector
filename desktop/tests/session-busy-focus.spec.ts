@@ -100,7 +100,7 @@ test('a failed send line cannot start a second send', async ({browser}) => {
     await send.click();
     await expect(page.locator('.session-retry')).toBeVisible();
     await expect(page.locator('.session-status [data-completed-effects]')).toHaveText(
-      'Starting this operation again may repeat the changes already made in send (claude:client-resume).');
+      'Starting again may repeat the confirmed actions in send (claude:client-resume). A host write is listed only after explicit acceptance or a valid reply accepted by a successful step. The list may be incomplete. A missing name proves nothing. Resends, retries and cleanup never use this list.');
     // The first completed POST emitted one controlled session event.
     await expect.poll(()=>s.log.some(row=>row.path.startsWith('/events?after=1&'))).toBe(true);
     hold = true;
@@ -440,7 +440,7 @@ test('a failed upload names the completed publication before Retry', async ({bro
     const row = drawer.locator('.attachment-row', {hasText: 'notes.txt'});
     await expect(row.getByRole('button', {name: 'Retry', exact: true})).toBeVisible();
     await expect(row.locator('[data-completed-effects]')).toHaveText(
-      'Starting this operation again may repeat the changes already made in upload.publish (artifact:publish).');
+      'Starting again may repeat the confirmed actions in upload.publish (artifact:publish). A host write is listed only after explicit acceptance or a valid reply accepted by a successful step. The list may be incomplete. A missing name proves nothing. Resends, retries and cleanup never use this list.');
     expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('artifact:publish');
     expect(state.uploads).toBe(1);
     expect(harness.errors).toEqual([]);

@@ -104,12 +104,16 @@ PM key namespace 包含 workspace；另一 actor 的同 key 不影響這個判�
 只有 `failed` 且有已記錄效果的 Operation 會帶 `completed_effects`。例如
 `"completed_effects": [{"step":"send","effects":["claude:client-resume"]}]`
 表示同一個步驟已恢復 session，後續訊息遭拒。陣列依步驟順序，包含失敗步驟內
-已完成的動作。原有 `status`、`error_code`、`status_reason` 和 `steps` 形狀保持不變。
+已確認的動作。主機寫入須明確獲接受，或在步驟成功時由該步驟接受未另行判定的有效回覆。
+清單可能不完整，缺少名稱或欄位不能證明動作未發生。重送、重試與清理都不讀取清單。
+原有 `status`、`error_code`、`status_reason` 和 `steps` 形狀保持不變。
 清單先依權限篩選，再以一次查詢讀取該頁可見的失敗操作。詳見[效果來源與限制](orchestration-operations.md)。
 
 A failed Operation may include `completed_effects`, an ordered list of
-`{step: string, effects: string[]}` entries. Starting again with a new key may
-repeat these changes. Absence gives no assurance that nothing happened.
+`{step: string, effects: string[]}` entries naming confirmed results. A host write counts after
+explicit acceptance or when a successful step accepts an otherwise unclassified valid reply.
+The list can be incomplete. A missing name or field proves nothing. Starting again with a new key
+may repeat an action. Resends, retries and cleanup never consult this list.
 `batc op` prints the Operation as JSON and sends warnings to stderr. MCP keeps
 the structured result and adds a bilingual warning to the text.
 

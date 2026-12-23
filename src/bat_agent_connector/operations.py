@@ -205,6 +205,16 @@ def legacy_operation_fields(op: dict) -> dict:
             **({"completed_effects": op["completed_effects"]} if "completed_effects" in op else {})}
 
 
+EFFECTS_NOTE_EN = (
+    "A host write is listed only after explicit acceptance or a valid reply accepted by a successful step. "
+    "The list may be incomplete. A missing name proves nothing. Resends, retries and cleanup never use this list."
+)
+EFFECTS_NOTE_ZH = (
+    "主機寫入須獲明確確認，或由成功的步驟接受有效回覆，才會列出。"
+    "清單可能不完整，缺少名稱無法證明動作未發生。重送、重試與清理都不使用這份清單。"
+)
+
+
 def operation_notices(result) -> list[str]:
     """Bilingual warnings for operation detail, history and flat session replies."""
     if not isinstance(result, dict):
@@ -219,9 +229,9 @@ def operation_notices(result) -> list[str]:
         if not op.get("completed_effects"):
             continue
         steps = ", ".join(f"{item['step']} ({', '.join(item['effects'])})" for item in op["completed_effects"])
-        notices.append(f"{op['operation_id']} — Starting this operation again may repeat the changes "
-                       f"already made in {steps}.\n"
-                       f"{op['operation_id']} — 步驟 {steps} 已生效，重新執行此操作可能會重複這些變更。")
+        notices.append(f"{op['operation_id']} — Starting again may repeat the confirmed actions in {steps}. "
+                       f"{EFFECTS_NOTE_EN}\n"
+                       f"{op['operation_id']} — 重新執行可能會重複步驟 {steps} 中已確認的動作。{EFFECTS_NOTE_ZH}")
     return notices
 
 

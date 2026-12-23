@@ -54,8 +54,8 @@ for (const locale of ['en', 'zh-TW']) {
       });
       await page.goto(`/dashboard/#/op/${id}`);
       await expect(page.locator('[data-completed-effects]')).toHaveText(locale === 'en'
-        ? 'Starting this operation again may repeat the changes already made in worktree.create (worktree:create).'
-        : '步驟 worktree.create (worktree:create) 已生效，重新執行此操作可能會重複這些變更。');
+        ? 'Starting again may repeat the confirmed actions in worktree.create (worktree:create). A host write is listed only after explicit acceptance or a valid reply accepted by a successful step. The list may be incomplete. A missing name proves nothing. Resends, retries and cleanup never use this list.'
+        : '重新執行可能會重複步驟 worktree.create (worktree:create) 中已確認的動作。主機寫入須獲明確確認，或由成功的步驟接受有效回覆，才會列出。清單可能不完整，缺少名稱無法證明動作未發生。重送、重試與清理都不使用這份清單。');
       expect(writes).toEqual([]);
     } finally { await context.close(); }
   });

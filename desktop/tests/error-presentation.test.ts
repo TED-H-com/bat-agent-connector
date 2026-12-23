@@ -17,8 +17,8 @@ for (const locale of ['en', 'zh-TW']) {
   });
   test(`${locale}: preserve an unfamiliar effect name`, () => {
     assert.equal(completedEffectsText({status: 'failed', completed_effects: effects}, t), locale === 'en'
-      ? 'Starting this operation again may repeat the changes already made in send (future:effect).'
-      : '步驟 send (future:effect) 已生效，重新執行此操作可能會重複這些變更。');
+      ? 'Starting again may repeat the confirmed actions in send (future:effect). A host write is listed only after explicit acceptance or a valid reply accepted by a successful step. The list may be incomplete. A missing name proves nothing. Resends, retries and cleanup never use this list.'
+      : '重新執行可能會重複步驟 send (future:effect) 中已確認的動作。主機寫入須獲明確確認，或由成功的步驟接受有效回覆，才會列出。清單可能不完整，缺少名稱無法證明動作未發生。重送、重試與清理都不使用這份清單。');
   });
   test(`${locale}: an API error retains its diagnosis and the operation warning`, () => {
     const error = Object.assign(new ApiError(409, 'REFUSED', 'detail'), {
@@ -32,8 +32,8 @@ for (const locale of ['en', 'zh-TW']) {
     const completed_effects = [{step: 'prepare', effects: ['git:worktree-add', 'reconciled']}, ...effects];
     const steps = 'prepare (git:worktree-add, reconciled), send (future:effect)';
     assert.equal(completedEffectsText({status: 'failed', completed_effects}, t), locale === 'en'
-      ? `Starting this operation again may repeat the changes already made in ${steps}.`
-      : `步驟 ${steps} 已生效，重新執行此操作可能會重複這些變更。`);
+      ? `Starting again may repeat the confirmed actions in ${steps}. A host write is listed only after explicit acceptance or a valid reply accepted by a successful step. The list may be incomplete. A missing name proves nothing. Resends, retries and cleanup never use this list.`
+      : `重新執行可能會重複步驟 ${steps} 中已確認的動作。主機寫入須獲明確確認，或由成功的步驟接受有效回覆，才會列出。清單可能不完整，缺少名稱無法證明動作未發生。重送、重試與清理都不使用這份清單。`);
   });
   test(`${locale}: plain localized client Error retains its sentence without Details`, () => {
     const message = t('attachment_unsupported_image');

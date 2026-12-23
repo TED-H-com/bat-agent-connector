@@ -107,17 +107,27 @@ Standalone failover／task no-key 仍是下一片，不借此開回 raw fallback
 
 ## 已完成的外部效果 / Completed external effects
 
-每個步驟在結算的同一筆交易寫入 `operation_steps.effects`。有觀測結果時，以 JSON
-陣列按首次完成順序記錄最多 32 個不重複的名稱，沒有時為 SQL `NULL`。同一個步驟
-可以先完成一個動作，再因下一個動作被拒而失敗。正常回覆內確認拒絕的 frame
-會撤銷該通道最近一次回報。查回結算時合併 `reconciled`，若原回覆遺失，可能只有
-這個名稱。它表示由讀回判定結果，並不證明多執行了一次。
+名稱表示該步驟已確認的外部效果。它只描述該動作，例如 session 已恢復，不代表
+後續訊息已送出或整個操作成功。非主機 frame 的動作須先驗證自己的成功回執。
+每次寫入 frame 交給傳輸層時各自記錄一次嘗試，包含同通道的重試。判定規則如下。
+
+- 主機的有效回覆經明確判定為 `accepted` 即確認，即使步驟稍後失敗仍保留。
+  明確拒絕、`unknown`、協定錯誤、無效回覆與斷線都不計入，也不影響上一次嘗試。
+- 尚未個別判定的有效回覆，只有步驟結算為 `succeeded` 才視為已接受。失敗、
+  結果不明、等待或取消時都不採計這類回覆。
+- 步驟因讀回而結算時合併 `reconciled`。它表示查回了結果，原回覆遺失時可能
+  只有這個名稱，不能據此推斷又執行了一次。
+
+`operation_steps.effects` 在結算交易內按觀測順序合併已確認的名稱，以 JSON 陣列
+保存最多 32 個不重複的名稱，沒有時為 SQL `NULL`。步驟因 `Wait` 或取消而中斷時，
+已明確確認的效果與稽核警告一起寫入，保留原步驟狀態。若額外寫入失敗，仍沿用
+原警告處理流程，可能缺少這些效果。
 
 | 來源 | 回報條件與名稱 |
 | --- | --- |
-| BAT 與 BAC 寫入 | 已答覆的寫入使用 canonical channel，例如 `worktree:create`、`claude:client-resume`。 |
-| GitHub | 成功的寫入記為 `github:create-pull`（原始 201）、`github:create-issue`、`github:create-comment`、`github:update-pull`、`github:merge-pull`、`github:dispatch-workflow`。 |
-| 分支推送 | 發布 PR 或整合推送已落地記為 `git:push`。整合回覆已在目標或 up-to-date 時略過。 |
+| BAT 與 BAC 寫入 | 依上述規則確認後使用 canonical channel，例如 `worktree:create`、`claude:client-resume`。 |
+| GitHub | `github:create-pull` 須收到原始 201。其他寫入收到 2xx 才記為 `github:create-issue`、`github:create-comment`、`github:update-pull`、`github:merge-pull`、`github:dispatch-workflow`。非同步合併及工作流程只確認請求已獲接受，後續結果另行查回。 |
+| 分支推送 | 發布 PR 須讀到符合意圖摘要、候選 SHA 與分支的完整 `created` 回執。整合須由 `parse_push` 確認推送。兩者記為 `git:push`。整合回覆已在目標或 up-to-date 時略過。 |
 | Git 工作樹 | 整合衝突修復、checkpoint、task、已發布版本同步的工作樹回執記為 `git:worktree-add`。 |
 | Git 參照 | task 清理保留的 ref（removed）與同步固定的已發布 ref（fetch）記為 `git:update-ref`。already_removed 和純查詢不回報。同步的 prepare 另記工作樹。 |
 | Artifact | 新建並同步 manifest 才記 `artifact:publish`。接收端確認本次傳輸已關閉且檔案身分、長度與摘要相符才記 `artifact:transfer`。既有 manifest 或檔案略過。 |
@@ -141,7 +151,15 @@ task 建立的成功狀態與乾淨工作樹，以及同步的固定 ref 和工�
 
 例如推送已完成但建立 PR 被拒，失敗原因仍是建立 PR 的錯誤，並附
 `"completed_effects": [{"step":"pr.publication.push","effects":["git:push"]}]`。
-重新開始可能再次執行這些動作。欄位缺席只表示沒有可列出的失敗操作紀錄，
-包含舊 journal、未觀測到效果或狀態不是 failed（即使取消前已做過變更）。
-它不能證明沒有送出或可以安全重做。請以原 ID 和 key 查閱回執。
-這項資訊不會觸發重送、重試、清理或改變原操作的狀態與錯誤。
+重新開始可能再次執行這些動作。清單可能不完整，缺少名稱或整個欄位不能證明
+動作未發生或可以安全重做。舊 journal、觀測中斷、名稱數量上限或非 failed 狀態
+（包括已產生效果的取消）都可能讓讀者看不到名稱。若步驟結算寫入失敗，且處理程式
+自行把該儲存錯誤轉成結果不明，記憶體中的回覆、稽核警告與效果可能一起遺失。
+請用原 ID 和 key 查閱回執。重送、重試與清理都不讀取這份清單。操作狀態與錯誤不變。
+
+Each name records a confirmed result in its step. A host write counts after explicit acceptance,
+or when a successful step accepts an otherwise unclassified valid reply. Refused, unknown and
+unanswered attempts never count. A read-back settlement adds `reconciled`. The list can be
+incomplete, including when a handler turns a settlement storage failure into an uncertain result
+and loses the buffered reply, warnings and effects. A missing name or field proves nothing.
+Starting again may repeat an action. Resends, retries and cleanup never consult this list.

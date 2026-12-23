@@ -41,8 +41,14 @@ may still expose direct Fleet tools that do not enforce API principal scopes.
    a short or empty page is not the end. Look up the original operation this way after a lost reply;
    replay only the identical request with the original key and actor to recover its receipt. Never use a new key,
    restart a session, or clear a claim to resolve an uncertain result. Preserve reserved IDs and external refs.
-   On failure, check `completed_effects` for changes already made, including within the failed step.
-   Starting again with a new key may repeat them. An absent field does not prove that nothing happened.
+   On failure, check `completed_effects` for confirmed results, including those within the failed step.
+   A host write counts after explicit acceptance or when a successful step accepts an otherwise
+   unclassified valid reply. A read-back settlement adds `reconciled`. The list can be incomplete.
+   A missing name or field proves nothing. Starting again with a new key may repeat an action.
+   Resends, retries and cleanup never consult this list.
+   失敗時請查看 `completed_effects` 內各步驟已確認的結果。主機寫入須明確獲接受，或由成功的步驟
+   接受未另行判定的有效回覆。清單可能不完整，缺少名稱或欄位不能證明動作未發生。以新 key
+   重新開始可能重複執行。重送、重試與清理都不讀取清單。
    Keep the original ID and key and inspect the saved operation before deciding what to do.
    An operation that succeeded with `external_refs.audit_results` / `AUDIT_RESULT_WRITE_FAILED` is still
    the original accepted effect. Do not send it again. Read the warning and repair the audit storage.

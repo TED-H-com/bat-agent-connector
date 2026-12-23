@@ -40,7 +40,7 @@ from .agent_kinds import LeadAgent, SessionAgent
 from .config import Config, default_config_path, load_config, parse_config
 from .errors import BatError, ConfigNotFound, WriteRefused
 from .fleet import Fleet
-from .operations import operation_notices
+from .operations import EFFECTS_NOTE_EN, EFFECTS_NOTE_ZH, operation_notices
 from .redact import redact
 from .task_daemon import request as task_request
 
@@ -224,8 +224,9 @@ def _wrap(fn):
 
     if fn.__name__ in {"operation_get", "operations_list", "operation_submit", "operation_cancel", "operation_resume"}:
         inner.__doc__ += (
-            "\nA failed operation lists changes already made by step in completed_effects when known. "
-            "Starting again may repeat them. 失敗操作的 completed_effects 依步驟列出已知變更，重新執行可能會重複這些變更。")
+            "\nOn failure, completed_effects lists confirmed actions by step when available. "
+            f"Starting again may repeat them. {EFFECTS_NOTE_EN}\n"
+            f"操作失敗時，completed_effects 依步驟列出已確認的動作，重新執行可能會重複這些動作。{EFFECTS_NOTE_ZH}")
     return inner
 
 

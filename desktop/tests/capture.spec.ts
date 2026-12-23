@@ -359,7 +359,7 @@ test('a failed capture moves focus to capture another file', async ({page}) => {
     await expect(apply).toBeHidden();
     await expect(box).toContainText('failed');
     await expect(box.locator('[data-completed-effects]')).toHaveText(
-      'Starting this operation again may repeat the changes already made in upload.publish (artifact:publish).');
+      'Starting again may repeat the confirmed actions in upload.publish (artifact:publish). A host write is listed only after explicit acceptance or a valid reply accepted by a successful step. The list may be incomplete. A missing name proves nothing. Resends, retries and cleanup never use this list.');
     expect(state.writes).toHaveLength(1);
     expect(state.errors).toEqual([]);
   } finally {release(state);}

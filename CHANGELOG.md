@@ -2,7 +2,10 @@
 
 ## Unreleased
 
-- Failed operations now list known changes by step in `completed_effects`.
+- Failed operations now list confirmed results by step in `completed_effects`.
+  Host writes count after explicit acceptance or when a successful step accepts
+  an otherwise unclassified valid reply. This list can be incomplete. A missing
+  name proves nothing. Resends, retries and cleanup never consult the list.
   The Dashboard, CLI and MCP warn when starting again could repeat a change,
   such as creating a worktree or pushing a branch before a later refusal.
 - Setup offers **This computer** when Better Agent Terminal shares its connection
