@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Saving conversations now continues after a collection pass for one host ends cancelled. Before,
+  such a pass silently stopped saving conversations for every host until the service restarted.
+  The pass is now logged like any other failed pass ("Session archive pass failed; saved history
+  retained"), saved history is kept and the next pass runs after the usual pause.
 - Setup can now use a Better Agent Terminal profile whose folder is reached through a linked
   folder, such as a home folder that links to another disk. Before, setup listed the profile as
   ready and connections could use its token, but choosing it was refused with "Select a readable

@@ -69,6 +69,36 @@ async def test_background_capture_restart_and_offline_retained_read(ready, mock,
     assert read(d)['messages'] == before['messages']
 
 
+async def test_a_pass_that_ended_cancelled_does_not_stop_saving(daemon, monkeypatch, caplog):
+    d = daemon
+    monkeypatch.setattr(session_archive, 'INTERVAL', .01)
+    passes, second, ended = [], asyncio.Event(), asyncio.Event()
+
+    async def collect_host(host):
+        passes.append(host)
+        if len(passes) == 1:
+            raise asyncio.CancelledError  # the pass ends cancelled; the loop itself is not cancelled
+        second.set()
+        try:
+            await asyncio.Future()  # a controlled long pass, never a timed sleep
+        finally:
+            ended.set()
+
+    monkeypatch.setattr(d.session_archive, 'collect_host', collect_host)
+    task = asyncio.create_task(d.session_archive.loop())
+    try:
+        waiter = asyncio.ensure_future(second.wait())
+        done, _ = await asyncio.wait({waiter, task}, timeout=30, return_when=asyncio.FIRST_COMPLETED)
+        waiter.cancel()
+        assert waiter in done, f'loop ended before the second pass (cancelled={task.cancelled()})'
+        assert passes == ['h1', 'h1'] and not task.done()
+        assert 'Session archive pass failed; saved history retained' in caplog.text
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert task.cancelled() and ended.is_set()
+
+
 async def test_replay_deduplicates_bodies_and_changed_revision_preserves_snapshot(ready, mock):
     d = ready
     mock.archives[SID] = []

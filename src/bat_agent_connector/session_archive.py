@@ -492,11 +492,11 @@ class SessionArchive:
             while True:
                 for host in list(self.daemon.inventory.config.hosts):
                     if host not in running or running[host].done():
-                        if host in running:
-                            try:
-                                running[host].result()
-                            except Exception:
-                                logging.getLogger(__name__).warning("Session archive pass failed; saved history retained")
+                        # A pass that ended cancelled failed like any other pass; reading its
+                        # result would raise into this loop and end saving for every host.
+                        done = running.get(host)
+                        if done is not None and (done.cancelled() or done.exception() is not None):
+                            logging.getLogger(__name__).warning("Session archive pass failed; saved history retained")
                         running[host] = asyncio.create_task(self.collect_host(host))
                 await asyncio.sleep(INTERVAL)
         finally:
