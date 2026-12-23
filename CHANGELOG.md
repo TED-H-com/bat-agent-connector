@@ -35,6 +35,7 @@
   change it and listed in the review; it is unavailable for a profile with an SSH route. A waiting
   request on a host whose profile changed now ends at once with that reason instead of retrying
   until the reconnect grace ends. The connection review no longer shows a stray "null" line.
+- A profile refusal stops retries immediately and preserves any earlier connection loss on the same request.
 - Collect explicitly configured Codex/Claude usage on Fleet hosts through the pinned SSH helper,
   with metrics-only replies, atomic catch-up cursors and per-host resource labels. Unreachable
   usage stays unknown.

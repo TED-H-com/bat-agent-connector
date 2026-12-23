@@ -334,3 +334,73 @@ async def test_a_session_wait_ends_with_the_refusal_instead_of_waiting(mock, tmp
         assert pauses == [] and mock.connections == seen
     finally:
         await client.close()
+
+
+@pytest.mark.parametrize("method", ["invoke", "bac", "append"])
+@pytest.mark.parametrize("follow", [False, True])
+async def test_request_retries_only_transport_losses(mock, tmp_path, monkeypatch, controller_context, method, follow):
+    from tests.conftest import make_config
+    from tests.test_bac_append import tab_grant
+
+    directory = tmp_path / "profiles"
+    write_profiles(directory, [edits(mock)["pin"]])
+    config = make_config(mock, writes=True, orchestrate=True, tabs=True, token_ref="bat-profile:build-box",
+                         bat_profiles_dir=str(directory), follow_profile=follow)
+    client = BatClient(config.host("h1"), device_id="dev-test")
+    checks, records, pauses = [], [], _record_pauses(monkeypatch)
+
+    def check(host):
+        checks.append(host)
+        return connection_sources.profile_source(host)
+
+    async def lost():
+        checks.append(client.host)
+        raise ConnectionLost("disconnected")
+
+    monkeypatch.setattr("bat_agent_connector.client.profile_source", check)
+    monkeypatch.setattr("bat_agent_connector.client.log_error", lambda component, event, error: records.append(event))
+    if not follow:
+        monkeypatch.setattr(client, "connect", lost)
+    try:
+        with pytest.raises(ProfileOutOfStep if follow else ConnectionLost):
+            if method == "invoke":
+                await client.invoke("app:get-version")
+            elif method == "bac":
+                await client.bac_agents()
+            else:
+                await client.append_workspace_terminal("default", {"id": "new-tab"}, grant=tab_grant("new-tab"))
+        if follow:
+            assert (len(checks), pauses) == (1, [])
+            assert not any(event.endswith(".reconnect.failed") for event in records)
+        else:
+            assert len(checks) == 3 + (method == "append")
+            assert len(pauses) == 2
+            assert records == ["connector.reconnect.failed"] * 3
+    finally:
+        await client.close()
+
+
+async def test_refusal_after_a_lost_send_preserves_the_loss(mock, tmp_path, monkeypatch):
+    directory = tmp_path / "profiles"
+    write_profiles(directory, [mock_profile(mock)])
+    write_tokens(directory, {"build-box": mock.token})
+    client = mock_host(mock, directory, follow=True)
+    pauses = _record_pauses(monkeypatch)
+
+    async def drop(channel, params):
+        write_profiles(directory, [edits(mock)["pin"]])
+        await mock.drop_all()
+
+    monkeypatch.setattr(mock, "dispatch", drop)
+    try:
+        with pytest.raises(ConnectionLost) as lost:
+            await client._invoke_checked("claude:send-message", {"clientMessageId": "fixture"}, None,
+                                         retry_on_disconnect=True)
+        assert type(lost.value) is ConnectionLost
+        assert isinstance(lost.value.__cause__, ProfileOutOfStep)
+        with pytest.raises(ProfileOutOfStep):
+            await client.invoke("app:get-version")
+        assert len(pauses) == 1
+        assert mock.channels() == ["claude:send-message"]
+    finally:
+        await client.close()

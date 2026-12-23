@@ -113,6 +113,11 @@ for a lost connection gets the refusal at once: unlike a failed transport, it is
 retried within the host's reconnect grace, because its answer would not change. The
 next request checks again, so a corrected profile connects on that request.
 
+A refusal ends the request immediately without a retry delay or a reconnect
+failure record. A `ProfileOutOfStep` leaving a client call proves that the call
+sent nothing. If an earlier attempt lost the connection, the client raises that
+loss chained from the refusal. The earlier frame may have reached the host.
+
 Inventory records the state code itself as the host's `failure_reason`, and the
 setup connection envelope reports it as the reason of the `transport` facet with
 the value `unavailable`. A refused host is therefore recognisable by its code and

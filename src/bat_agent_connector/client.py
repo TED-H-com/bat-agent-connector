@@ -629,6 +629,11 @@ class BatClient:
                 if canonical == "claude:get-session-meta" and (reply.get("type") != "invoke-result" or "result" not in reply):
                     raise InvokeError("session metadata reply does not prove presence or absence")
                 return reply.get("result")
+            # ProfileOutOfStep escaping a client call proves this call sent nothing.
+            except ProfileOutOfStep as refusal:
+                if last_exc is not None:
+                    raise last_exc from refusal
+                raise
             except ConnectionLost as e:
                 session = canonical.startswith(("claude:", "codex:"))
                 log_error("bat-session" if session else "bat-connector",
@@ -707,6 +712,10 @@ class BatClient:
                         raise BacOutcomeUnknown(
                             f"{self.host.name}: {channel}: invalid BAC reply") from None
                     raise InvokeError(f"{self.host.name}: {channel}: invalid BAC reply") from None
+            except ProfileOutOfStep as refusal:
+                if last_exc is not None:
+                    raise last_exc from refusal
+                raise
             except ConnectionLost as e:
                 log_error("bat-connector", "connector.reconnect.failed", e)
                 last_exc = e
@@ -779,6 +788,8 @@ class BatClient:
         # attempts of the whole-document route below.
         try:
             await self.connect()
+        except ProfileOutOfStep:
+            raise
         except ConnectionLost:
             pass
         state = self.bac

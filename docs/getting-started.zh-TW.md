@@ -288,7 +288,7 @@ Fragment 必須是私人一般檔案而非符號連結，在支援的平台由�
 
 Profile 位於別處可用 `batc import-bat --profiles-dir /path/to/profiles`；加 `--output -` 預覽。不要只為跳過既有設定而加 `--force`。
 
-`batc import-bat --follow` 會為每台主機另寫 `follow_profile = true`：之後 Connector 只在應用程式的 profile 仍是同一位址與固定指紋時連線，否則不連線並把主機標示為不一致（例如 `PROFILE_DRIFT`）。Profile 回到已接受的值，或重新匯入該 profile 後，即會再次連線（與舊位址綁定的證據目前還不會移到新位址）。經 SSH 路由連到 BAT 的 profile 目前還不能跟隨；`--follow` 會略過並說明，不加 `--follow` 的匯入仍照舊複製其位址。
+`batc import-bat --follow` 會為每台主機另寫 `follow_profile = true`：之後 Connector 只在應用程式的 profile 仍是同一位址與固定指紋時連線，否則不連線並把主機標示為不一致（例如 `PROFILE_DRIFT`）。拒絕連線會立即結束這次請求。若先前傳送時斷線，傳送結果仍不確定。Profile 回到已接受的值，或重新匯入該 profile 後，即會再次連線（與舊位址綁定的證據目前還不會移到新位址）。經 SSH 路由連到 BAT 的 profile 目前還不能跟隨；`--follow` 會略過並說明，不加 `--follow` 的匯入仍照舊複製其位址。
 
 Dashboard 也提供同樣的選擇。在**設定 → 連線 → 準備開始工作**中，由 BAT 連線設定檔建立的主機會顯示它是跟隨設定檔或已複製位址，並在設定檔不再一致時說明原因（例如位址或憑證指紋已變更）。匯入設定檔時，**跟隨 BAT 連線設定檔**預設關閉；修改由設定檔建立的主機時則顯示目前的選擇，只有變更時才會送出；按**預覽連線**會先列出這項變更，再按**套用連線**。使用 SSH 路由的設定檔無法選擇跟隨。搭配較舊的 Connector 時不會出現這些說明與選項。
 
