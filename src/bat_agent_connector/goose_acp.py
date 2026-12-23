@@ -24,6 +24,8 @@ from .task_recipes import load
 PINNED_GOOSE_VERSION = "1.52.0"
 # The longest ACP message line read from Goose, newline included.
 MESSAGE_LIMIT = 2_000_000
+# How long Goose may take to stop after the terminate request before it is killed.
+SHUTDOWN_GRACE_S = 5
 VERSION_OUTPUT_LIMIT = 64 * 1024
 
 
@@ -236,7 +238,7 @@ class GooseACP:
                 if proc.returncode is None:
                     proc.terminate()
                 try:
-                    await asyncio.wait_for(proc.wait(), 5)
+                    await asyncio.wait_for(proc.wait(), SHUTDOWN_GRACE_S)
                 except asyncio.TimeoutError:
                     proc.kill()
                     await proc.wait()

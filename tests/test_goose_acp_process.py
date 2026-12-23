@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from bat_agent_connector import goose_acp
 from bat_agent_connector.goose_acp import GooseACP, GooseConfig
 
 posix_only = pytest.mark.skipif(os.name != "posix", reason="process groups and these fake scripts are POSIX-only")
@@ -168,8 +169,10 @@ async def test_goose_and_its_children_are_gone_after_cancel_during_prompt(fake_g
 
 
 @posix_only
-async def test_cancel_during_the_shutdown_grace_still_kills_goose(fake_goose):
+async def test_cancel_during_the_shutdown_grace_still_kills_goose(fake_goose, monkeypatch):
     run, state = fake_goose
+    # A grace far longer than any stall of this machine keeps the cancellation inside it.
+    monkeypatch.setattr(goose_acp, "SHUTDOWN_GRACE_S", 120)
     task = asyncio.create_task(run("ignore-term"))
     # Goose ignores the terminate request, so the run waits out its grace.
     await _appears(state / "terminated", task)
