@@ -1228,36 +1228,6 @@ class Journal:
                                                      "needs_review": kind == "send"})
         return dict(self.db.execute("SELECT * FROM commands WHERE command_id=?", (command_id,)).fetchone()), True
 
-    def reserve_failover(self, task_id: str, old_session_id: str, successor_id: str) -> tuple[dict, dict]:
-        """Reserve a successor and its separate, reconcilable handoff send atomically."""
-        with self.tx():
-            task = self.get(task_id)
-            if task["state"] != "quota_limited" or task["paused"] or task["session_id"] != old_session_id:
-                raise ValueError("task does not allow failover")
-            pending = self.db.execute("""SELECT 1 FROM commands WHERE task_id=?
-                AND status IN ('intent','needs_review','uncertain')
-                AND (kind IN ('send','answer','interrupt','permissions','failover') OR kind LIKE 'start_%') LIMIT 1""", (task_id,)).fetchone()
-            if pending:
-                raise ValueError("task has a command requiring reconciliation")
-            now = time.time()
-            failover_id, send_id = str(uuid.uuid4()), str(uuid.uuid4())
-            rows = (
-                (failover_id, f"{task_id}:failover:{old_session_id}:{task['control_version']}",
-                 "failover", "intent", {"old_session_id": old_session_id, "handoff_command_id": send_id}),
-                (send_id, f"{task_id}:handoff:{successor_id}", "send", "needs_review",
-                 {"purpose": "failover_handoff", "old_session_id": old_session_id,
-                  "before": {"agent_kind": "codex"}, "prompt_sha256": None}),
-            )
-            for command_id, key, kind, status, payload in rows:
-                self.db.execute("""INSERT INTO commands(command_id,task_id,idem_key,session_id,kind,status,
-                    message_id,payload,created_at,updated_at,controller_authority) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
-                    (command_id, task_id, key, successor_id, kind, status, f"batc-{command_id}",
-                     json.dumps(payload), now, now,
-                     json.dumps(task["controller_authority"], sort_keys=True) if task.get("controller_authority") else None))
-                self._event(task_id, "command_intent", {"command_id": command_id, "kind": kind,
-                                                         "needs_review": status == "needs_review"})
-        return self.command_get(failover_id), self.command_get(send_id)
-
     def command_prompt_hash(self, command_id: str, digest: str):
         with self.tx():
             cmd = self.command_get(command_id)

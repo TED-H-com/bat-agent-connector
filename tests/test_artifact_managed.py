@@ -308,8 +308,8 @@ async def test_send_lineage_uses_real_central_send_and_original_command(daemon, 
     sent = await action(daemon, "session.send", {"host": "h1", "session_id": sid}, {"text": "Read the existing result"})
     assert sent["status"] == "succeeded", sent
     if ownership == "reserved_task":
-        # reserve_failover creates the successor's send before its start. Preserve
-        # this real send/ACK and model that earlier reservation timestamp only.
+        # Earlier releases reserved the failover send before the successor started.
+        # Keep this real send/ACK and model only the earlier reservation time.
         daemon.journal.db.execute("UPDATE commands SET created_at=? WHERE command_id=?",
             (registry.get("h1", sid)["created_at"] - 1, sent["external_refs"]["command_id"]))
     person, _ = principal(daemon, scopes=("observe", "manage", "approve"))

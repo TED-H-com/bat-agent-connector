@@ -11,7 +11,6 @@ class MockTaskAdapter(TaskAdapter):
     async def reconcile_send(self, task, session_id, prompt_sha256, before, message_id): return None
     async def read(self, task, session_id, marker): return {}
     async def interrupt(self, task, session_id): return None
-    async def failover(self, task, session_id, successor_id, *, handoff_message_id, handoff_command_id): return {}
     async def recover_failover(self, task, *, successor_id, handoff_message_id, handoff_command_id): return None
     async def candidate_identity(self, task): return None
     async def run_verification(self, task): return None

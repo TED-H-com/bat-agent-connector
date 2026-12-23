@@ -16,7 +16,7 @@ from bat_agent_connector.task_verifier import ObservedVerifier, VerificationSett
 from tests.conftest import adopt, controller_scope
 from tests.test_confinement import ACCOUNT, MANAGED, AccountRunner, account_observation
 from tests.test_lifecycle import _add_wt_claude
-from tests.test_task_service import FakeBAT, submit
+from tests.test_task_service import FakeBAT, earlier_failover, submit
 
 
 class RefuseAtFrame(AccountRunner):
@@ -415,7 +415,7 @@ async def test_task_failover_options_mismatch_blocks_first_handoff(fleet_factory
         journal.add_branch(task["task_id"], session_id=lead, provider="claude", role="lead", reason="start")
         journal.change(task["task_id"], "running")
         task = journal.change(task["task_id"], "quota_limited")
-        _, handoff = journal.reserve_failover(task["task_id"], lead, "permission-successor")
+        _, handoff = earlier_failover(journal, task, "permission-successor")
         adapter = task_bat.BatTaskAdapter(fleet, journal=journal)
         TaskCoordinator(journal, adapter)
         registry.update('h1', lead, task_id=task['task_id'], role='lead')
@@ -784,7 +784,7 @@ async def test_task_failover_preframe_cancellation_recovers_reserved_start_and_h
         journal.add_branch(task['task_id'], session_id=lead, provider='claude', role='lead', reason='start')
         journal.change(task['task_id'], 'running')
         task = journal.change(task['task_id'], 'quota_limited')
-        command, handoff = journal.reserve_failover(task['task_id'], lead, 'cancel-task-successor')
+        command, handoff = earlier_failover(journal, task, 'cancel-task-successor')
         adapter = task_bat.BatTaskAdapter(fleet, journal=journal)
         TaskCoordinator(journal, adapter)
         registry.update('h1', lead, task_id=task['task_id'], role='lead')

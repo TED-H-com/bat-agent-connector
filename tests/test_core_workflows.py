@@ -75,11 +75,6 @@ class FakeAdapter:
             "messages": [{"role": "assistant", "text": "BAT-STATUS: CONTINUE"}],
         }
 
-    async def failover(
-        self, task, session_id, successor_id, handoff_message_id, handoff_command_id
-    ):
-        return {"status": "success"}
-
 
 @pytest.mark.asyncio
 async def test_coordinator_tick_verifying(tmp_path, monkeypatch):
@@ -141,78 +136,6 @@ async def test_coordinator_tick_verifying(tmp_path, monkeypatch):
     assert journal.get("task_1")["state"] == "done"
     assert journal.observed_verification("task_1")["exit_code"] == 0
     assert any(e["kind"] == "delivered" for e in journal.events("task_1"))
-
-
-@pytest.mark.asyncio
-async def test_coordinator_failover(tmp_path, monkeypatch):
-    journal = Journal(tmp_path / "test.db")
-    memory_db = journal.db
-
-    memory_db.execute(
-        "INSERT INTO tasks (task_id, idem_key, engine, recipe, payload_hash, project, host, workspace, original_words, acceptance, state, paused, control_version, submitted_at, updated_at, session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (
-            "task_1",
-            "k1",
-            "goose",
-            "recipe1",
-            "hash1",
-            "project1",
-            "host1",
-            "workspace1",
-            "words",
-            "auto",
-            "quota_limited",
-            0,
-            1,
-            0.0,
-            0.0,
-            "session_1",
-        ),
-    )
-
-    memory_db.execute(
-        "INSERT INTO commands (task_id, command_id, idem_key, kind, status, session_id, payload, created_at, updated_at, message_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (
-            "task_1",
-            "cmd2",
-            "k3",
-            "send",
-            "needs_review",
-            "session_2",
-            '{"purpose": "failover_handoff", "old_session_id": "session_1"}',
-            0.0,
-            0.0,
-            "msg1"
-        ),
-    )
-
-    memory_db.execute(
-        "INSERT INTO commands (task_id, command_id, idem_key, kind, status, session_id, payload, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (
-            "task_1",
-            "cmd1",
-            "k2",
-            "failover",
-            "intent",
-            "session_2",
-            '{"handoff_message_id": "msg1", "handoff_command_id": "cmd2", "old_session_id": "session_1"}',
-            0.0,
-            0.0,
-        ),
-    )
-
-
-    adapter = FakeAdapter()
-    coordinator = TaskCoordinator(journal, adapter)
-
-    import bat_agent_connector.task_control as task_control
-
-    monkeypatch.setattr(task_control, "require_authority", lambda task: True)
-
-    task = journal.get("task_1")
-    # This should now throw ValueError because commands need reconciliation
-    with pytest.raises(ValueError, match="task has a command requiring reconciliation"):
-        await coordinator._failover(task)
 
 
 @pytest.mark.asyncio

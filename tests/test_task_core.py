@@ -35,9 +35,6 @@ class MockTaskAdapter(TaskAdapter):
     async def interrupt(self, task, session_id):
         pass
 
-    async def failover(self, task, session_id, successor_id, handoff_command_id, handoff_message_id, summary):
-        pass
-
     async def recover_failover(self, task, successor_id, handoff_command_id):
         pass
 

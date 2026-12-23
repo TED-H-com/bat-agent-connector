@@ -9,6 +9,7 @@ import stat
 import subprocess
 import sys
 import time
+import uuid
 from contextlib import ExitStack, closing, contextmanager
 from functools import wraps
 from pathlib import Path
@@ -104,6 +105,30 @@ def submit(journal, **kw):
                           acceptance="tests pass", idempotency_key="discord:message:1", **kw)
 
 
+def earlier_failover(journal, task, successor_id):
+    """Store the paired failover and handoff intents reserved by earlier releases."""
+    task_id, old_id = task["task_id"], task["session_id"]
+    failover_id, send_id = str(uuid.uuid4()), str(uuid.uuid4())
+    authority = task.get("controller_authority")
+    now = time.time()
+    rows = (
+        (failover_id, f"{task_id}:failover:{old_id}:{task['control_version']}",
+         "failover", "intent", {"old_session_id": old_id, "handoff_command_id": send_id}),
+        (send_id, f"{task_id}:handoff:{successor_id}", "send", "needs_review",
+         {"purpose": "failover_handoff", "old_session_id": old_id,
+          "before": {"agent_kind": "codex"}, "prompt_sha256": None}),
+    )
+    with journal.tx():
+        for command_id, key, kind, status, payload in rows:
+            journal.db.execute("""INSERT INTO commands(command_id,task_id,idem_key,session_id,kind,status,
+                message_id,payload,created_at,updated_at,controller_authority) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                (command_id, task_id, key, successor_id, kind, status, f"batc-{command_id}",
+                 json.dumps(payload), now, now, json.dumps(authority, sort_keys=True) if authority else None))
+            journal._event(task_id, "command_intent", {"command_id": command_id, "kind": kind,
+                                                       "needs_review": status == "needs_review"})
+    return journal.command_get(failover_id), journal.command_get(send_id)
+
+
 def earlier_minimal_review(journal, task_id, commit, tree, decision, *, threshold, diff_sha256="d" * 64,
                            diff_chars=None, paths=None):
     """Store a minimal review gate as earlier releases wrote it; current code only reads these rows."""
@@ -133,8 +158,6 @@ class FakeBAT:
         self.started_ids = set()
         self.vanished_ids = set()
         self.presence_override = None
-        self.successors = {}
-        self.failover_allowed = False
         self.start_error = False
         self.start_gate = None
         self.prepare_kind = "claude"
@@ -198,14 +221,10 @@ class FakeBAT:
 
     async def failover(self, task, session_id, successor_id, *, handoff_message_id, handoff_command_id):
         self.failover_calls += 1
-        if not self.failover_allowed:
-            raise ValueError("Codex cannot Claude-to-Codex fail over")
-        self.sends.append((successor_id, "handoff for task " + task["task_id"], handoff_message_id))
-        self.successors[session_id] = {"session_id": successor_id, "marker": handoff_message_id}
-        return self.successors[session_id]
+        raise ValueError("Unexpected task failover start")
 
     async def recover_failover(self, task, *, successor_id, handoff_message_id, handoff_command_id):
-        return self.successors.get(task["session_id"])
+        return None
 
     async def candidate_identity(self, task):
         return self.identity
@@ -760,8 +779,8 @@ async def test_resolve_legacy_failover_settles_handoff_without_adopting_successo
         core = TaskCoordinator(journal, fake)
         started = await core.tick(task_id)
         lead = started["session_id"]
-        journal.change(task_id, "quota_limited")
-        failover, handoff = journal.reserve_failover(task_id, lead, "reserved-successor")
+        task = journal.change(task_id, "quota_limited")
+        failover, handoff = earlier_failover(journal, task, "reserved-successor")
         journal.command_status(failover["command_id"], "uncertain")
         journal.change(task_id, "uncertain")
         cap = journal.issue_reconcile_capability(task_id, failover["command_id"])
@@ -1467,7 +1486,7 @@ async def test_bat_adapter_recovers_codex_successor_without_handoff_turn_proof(t
     journal.change(task["task_id"], "accepted", fields={"session_id": "old-contract"})
     journal.change(task["task_id"], "running")
     task = journal.change(task["task_id"], "quota_limited")
-    _, handoff = journal.reserve_failover(task["task_id"], "old-contract", "successor-contract")
+    _, handoff = earlier_failover(journal, task, "successor-contract")
     frame_hash = hashlib.sha256(b"contract handoff").hexdigest()
     journal.command_prompt_hash(handoff["command_id"], frame_hash)
     fleet = fleet_factory(writes=True, orchestrate=True)
@@ -2426,7 +2445,7 @@ async def test_live_failover_uses_private_history_fallback_when_ledger_unavailab
     daemon.journal.change(task["task_id"], "accepted", fields={"session_id": "old"})
     daemon.journal.change(task["task_id"], "running")
     task = daemon.journal.change(task["task_id"], "quota_limited")
-    _, handoff = daemon.journal.reserve_failover(task["task_id"], "old", "successor")
+    _, handoff = earlier_failover(daemon.journal, task, "successor")
     monkeypatch.setenv("BATC_TASK_LOCAL_HOST_ALIAS", "h1")
     monkeypatch.setattr(task_bat.registry, "get", lambda host, sid: {"agent_preset": "claude-agent"})
 
@@ -2683,7 +2702,7 @@ async def test_failover_full_original_archive_verified_and_restart(task_controll
     daemon.journal.change(task["task_id"], "accepted", fields={"session_id": "old"})
     daemon.journal.change(task["task_id"], "running")
     task = daemon.journal.change(task["task_id"], "quota_limited")
-    _, handoff = daemon.journal.reserve_failover(task["task_id"], "old", "successor")
+    _, handoff = earlier_failover(daemon.journal, task, "successor")
     monkeypatch.setenv("BATC_TASK_LOCAL_HOST_ALIAS", "h1")
     monkeypatch.setattr(task_bat.registry, "get", lambda host, sid: {"agent_preset": "claude-agent"})
     called = []

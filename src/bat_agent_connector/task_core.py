@@ -39,8 +39,6 @@ class TaskAdapter(Protocol):
                              before: dict, message_id: str) -> dict | None: ...
     async def read(self, task: dict, session_id: str, marker: str | None) -> dict: ...
     async def interrupt(self, task: dict, session_id: str) -> None: ...
-    async def failover(self, task: dict, session_id: str, successor_id: str, *,
-                       handoff_message_id: str, handoff_command_id: str) -> dict: ...
     async def recover_failover(self, task: dict, *, successor_id: str,
                                handoff_message_id: str, handoff_command_id: str) -> dict | None: ...
     async def candidate_identity(self, task: dict) -> dict | None: ...
@@ -908,46 +906,6 @@ class TaskCoordinator:
                     and handoff["message_id"] == authority.handoff_message_id)
         except (ValueError, KeyError):
             return False
-
-    async def _failover(self, task: dict) -> dict:
-        task_control.require_authority(task)
-        successor = str(uuid.uuid4())
-        cmd, handoff = self.journal.reserve_failover(task["task_id"], task["session_id"], successor)
-        if self.journal.get(task["task_id"])["paused"]:
-            # No BAT call has started; both durable intents can be cancelled.
-            self.journal.command_status(cmd["command_id"], "cancelled")
-            self.journal.command_status(handoff["command_id"], "cancelled")
-            return self.journal.get(task["task_id"])
-        try:
-            result = await self.adapter.failover(task, task["session_id"], successor,
-                                                 handoff_message_id=handoff["message_id"],
-                                                 handoff_command_id=handoff["command_id"])
-        except TaskDispatchCancelled:
-            self.journal.command_operator_only(cmd["command_id"], "paused_before_handoff_send")
-            self.journal.command_status(handoff["command_id"], "uncertain")
-            return self.journal.change(task["task_id"], "uncertain")
-        except TaskIdentityMismatch:
-            self.journal.command_operator_only(cmd["command_id"], "successor_identity")
-            self.journal.command_status(handoff["command_id"], "uncertain")
-            return self.journal.change(task["task_id"], "uncertain")
-        except Exception:
-            self.journal.command_status(cmd["command_id"], "uncertain")
-            self.journal.command_status(handoff["command_id"], "uncertain")
-            return self.journal.change(task["task_id"], "uncertain")
-        if (not self._bound_handoff(task, cmd) or result.get("session_id") != successor
-                or result.get("marker") != handoff["message_id"]):
-            self.journal.command_operator_only(cmd["command_id"], "successor_or_handoff_response")
-            self.journal.command_status(handoff["command_id"], "uncertain")
-            return self.journal.change(task["task_id"], "uncertain")
-        self.journal.command_status(cmd["command_id"], "settled", marker=result.get("marker"))
-        self.journal.command_status(handoff["command_id"], "uncertain", marker=result.get("marker"))
-        self.journal.add_branch(task["task_id"], session_id=result["session_id"], provider="codex",
-                                role="lead", reason="quota_failover",
-                                parent_branch_id=(task["branches"][-1]["branch_id"]
-                                                  if task["branches"] else None))
-        return self.journal.change(task["task_id"], "uncertain",
-                                   fields={"session_id": result["session_id"], "turn_marker": None,
-                                           "lead_agent": "codex"})
 
     def _bound_handoff(self, task: dict, failover: dict) -> dict | None:
         """Only the journal's reserved successor and handoff command may advance failover."""

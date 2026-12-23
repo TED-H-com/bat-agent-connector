@@ -12,6 +12,7 @@ from bat_agent_connector.task_daemon import TaskDaemon
 from tests import test_api_v1 as api
 from tests.conftest import controller_scope, make_config
 from tests.test_lifecycle import _add_wt_claude
+from tests.test_task_service import earlier_failover
 
 daemon, served = api.daemon, api.served
 
@@ -39,8 +40,8 @@ async def failover_owned(mock, tmp_path):
             daemon.journal.close()
 
 
-def reserved_authority(daemon, task, sid):
-    _, handoff = daemon.journal.reserve_failover(task["task_id"], sid, "reserved-successor")
+def reserved_authority(daemon, task):
+    _, handoff = earlier_failover(daemon.journal, task, "reserved-successor")
     callbacks = dict.fromkeys(task_control.FAILOVER_CALLBACKS, lambda *args: None)
     return daemon.coordinator._failover_authority(
         task, "reserved-successor", handoff["command_id"], handoff["message_id"], **callbacks)
@@ -54,7 +55,7 @@ async def test_a07_task_owned_failover_requires_coordinator_authority(failover_o
     if forgery == "wrong_type":
         authority = {"task_id": task["task_id"], "successor_session_id": "forged-successor"}
     elif forgery not in {"bare_task_id", "wrong_type"}:
-        authority = reserved_authority(daemon, task, sid)
+        authority = reserved_authority(daemon, task)
         if forgery == "unissued":
             copy = object.__new__(task_control.TaskFailoverAuthority)
             for name, value in vars(authority).items():
@@ -88,7 +89,7 @@ def test_a07_failover_authority_cannot_be_constructed_from_parameters():
 async def test_a07_failover_authority_rechecks_control_after_writer_lock(
         failover_owned, mock, monkeypatch, control):
     daemon, task, sid = failover_owned
-    authority = reserved_authority(daemon, task, sid)
+    authority = reserved_authority(daemon, task)
     entered = asyncio.Event()
     original = lifecycle.resource_policy.authorize_shared_session
 
@@ -123,27 +124,6 @@ async def test_a07_failover_authority_rechecks_control_after_writer_lock(
     assert daemon.journal.commands(task["task_id"]) == commands
     assert registry.registry_path().read_bytes() == entries
     assert not any(r["channel"] in {"claude:start-session", "claude:send-message"} for r in mock.invokes)
-
-
-async def test_a07_coordinator_failover_uses_reserved_authority_end_to_end(failover_owned, mock):
-    daemon, task, sid = failover_owned
-    result = await daemon.coordinator._failover(task)
-    commands = daemon.journal.commands(task["task_id"])
-    failover = next(c for c in commands if c["kind"] == "failover")
-    handoff = daemon.journal.command_get(json.loads(failover["payload"])["handoff_command_id"])
-    assert result["session_id"] == failover["session_id"] == handoff["session_id"] != sid
-    assert failover["status"] == "settled" and handoff["status"] == "uncertain"
-    entry = registry.get("h1", result["session_id"])
-    assert entry["task_id"] == task["task_id"]
-    assert entry["handoff_command_id"] == handoff["command_id"]
-    assert entry["handoff_message_id"] == handoff["message_id"]
-    assert entry["handoff_frame_sha256"] == json.loads(handoff["payload"])["prompt_sha256"]
-    frames = [r for r in mock.invokes if r["channel"] in {"claude:start-session", "claude:send-message"}]
-    assert [r["channel"] for r in frames] == ["claude:start-session", "claude:send-message"]
-    assert all(r["params"]["sessionId"] == result["session_id"] for r in frames)
-    assert frames[-1]["params"]["clientMessageId"] == handoff["message_id"]
-    assert task["original_words"] in frames[-1]["params"]["prompt"]
-    assert len(commands) == 2
 
 
 @pytest.mark.parametrize("door", ["mcp", "cli"])
@@ -181,7 +161,7 @@ async def test_failover_confinement_await_preserves_changed_task_authority(
     from bat_agent_connector import confinement
 
     daemon, task, sid = failover_owned
-    authority = reserved_authority(daemon, task, sid)
+    authority = reserved_authority(daemon, task)
     original = confinement.guard_start_frame
 
     async def pause_during_check(*args, **kwargs):

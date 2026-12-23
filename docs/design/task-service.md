@@ -70,13 +70,48 @@ Pause 在任何等待的 presence lookup 後重查；`service.session_send` 的 
 
 送 prompt 前先持久記 `needs_review`，包含 message ID、prompt SHA-256 與送出前游標；即使 crash 發生在實際送出前，也按**可能已送出**處理。逾時、斷線或回覆遺失後保持 `uncertain`。Claude `session_read` 的 `correlated`／`correlated_after_prior_turn` 可用於對帳；Codex 的 `timestamp_cursor` **只是時間位置，不能證明回覆屬於本命令**，連同後來出現的 `REVIEW: PASS` 都不能用來結案或自動重送。Codex 只有明確的命令／turn 綁定證據才可自動歸因，否則走下述人工對帳。task 完成不看任何 PASS 文字，只看〈Release boundary〉的受信測試。BAT 明確回 busy/rejected 時標 rejected、請 操作者 處理，不假設可安全重送。start 對帳使用預留 session ID 和 BAT meta；lead／reviewer／failover successor start 的 ack 都須回精確預留 session ID。相同 worktree 的 failover 另比對 host worktree path/branch、Git branch 與 registry branch，任何變動都 fail closed。failover 的 registry＋BAT meta **只證實 successor session 存在**，handoff `batc-*` ID、registry `sent` 和後來不相關的回覆都不能證明 prompt 所屬 turn。handoff `send` 維持 uncertain，可用獨立一次性命令 capability 人工對帳；確認 session 閒置後才可送文字不同的新 prompt。遇 candidate commit 或 tree 改變，清除舊 verification 與 reviewer 欄位並記 `candidate_changed`，不建立新 session。
 
-Failover 預設把 task ledger 摘要交給 successor：操作者的**完整逐字**原話、狀態、候選 commit、近期命令／事件，避免以可能極長或過時的聊天全文作權威。原話可在 handoff 內完整容納時直接寫入，**不再截到 2,200 字**。超過 3,000 字就先把完整原話寫入 0700 私有目錄中的 0600 archive，以 SHA-256 驗證，再由明確配置的 `BATC_TASK_ARCHIVE_VERIFY_SSH_HOST` 以 BAT successor 身分執行唯讀 hash 檢查；`BATC_TASK_LOCAL_HOST_ALIAS` 必須等於 task host。handoff 僅送 archive 路徑、字數、hash 與先讀原話的指示，不能稱縮寫摘要會覆蓋操作者要求範圍；實際 BAT handoff prompt 在送出前再次檢查路徑／hash 或完整內文仍在。archive 無法被 successor 驗證時 fail closed，不送 prompt。提交原話上限 19,000 字，超過時明確拒絕，避免初始 BAT prompt 靜默截斷；18,000 至 19,000 字的 failover 一律用完整 archive。若 ledger 摘要失敗，且本機路徑共享條件成立，服務才讀 BAT history 並建立同機 0600 archive／excerpt，**同時保留上述權威原話或原話 archive**；遠端無法共享路徑時 failover 保持 uncertain。超過 200,000 字時 excerpt 保留前 12,000＋後 148,000 字並標明中段省略。archive 絕不能放進 Git。
+### 舊任務的 failover 恢復
+
+`TaskCoordinator` 只恢復舊版已記錄的 `failover` 和配對的 handoff `send`，不再預留新的 successor。
+任務遇到 `quota_limited` 時，下一次 tick 先處理待對帳命令，沒有待對帳命令就轉為 `needs_ted`。
+獨立的 [`session.failover`](session-failover.md) 操作只供同一主機上由 Connector 管理、未綁定任務的
+Claude session 切換至 Codex，不能接管任務。
+
+只有 registry 明確記錄 `start_sent=false`、`handoff_status=pending` 且 `handoff_frame_sha256`
+欄位存在、值為 null，BAT adapter 才會嘗試以預留的 ID 完成尚未送出的 start 和 handoff。
+送出仍須通過原有的授權與 frame 檢查，授權要求任務仍在 `quota_limited`。若舊命令仍為 `intent`，
+tick 會先將命令與任務都改為 `uncertain`，此時無法送出。若命令已是 `uncertain` 而任務仍在
+`quota_limited`，則可在上述檢查通過後送出。
+
+已送出或無法確認是否送出的 start 只查回結果，不重送。確認 successor 身分後，服務將 `failover`
+記為 `settled`，handoff `send` 仍為 `uncertain`，須另行對帳。
+
+預留的 handoff 預設使用任務摘要，保留操作者的**完整逐字**原話，篇幅許可時附上狀態、候選 commit
+及近期命令與事件。舊對話只供參考。
+原話在 3,000 字以內時直接寫入，超過時將全文寫入 0700 私有目錄中的 0600 archive，以 SHA-256
+驗證，再透過明確設定的 `BATC_TASK_ARCHIVE_VERIFY_SSH_HOST` 以 BAT successor 身分執行唯讀
+hash 檢查。`BATC_TASK_LOCAL_HOST_ALIAS` 必須等於 task host。此時 handoff 以 archive 路徑、字數、
+hash 與先讀原話的指示代替內文。送出前再次檢查 prompt 仍含路徑與 hash 或完整原話。若 successor
+無法驗證 archive，就不送 prompt。提交原話上限 19,000 字，超過時明確拒絕，避免初始 BAT prompt 截斷。
+
+只有在無法產生任務摘要且能共用本機路徑時，服務才讀 BAT history，建立同機 0600 archive 與 excerpt，
+並保留上述原話或原話 archive。歷史超過 200,000 字時，excerpt 保留前 12,000 字與後 148,000 字，
+標明中段省略。遠端無法共用路徑時，failover 保持 `uncertain`。archive 絕不能放進 Git。
 
 Failover 恢復只接受帳本預留的**同一個 successor session ID**。`failover` intent 要指向同 task 的獨立 handoff `send` command；兩者的 session ID、原 lead ID、handoff message ID／command ID 必須與 registry 完全相同。BAT 必須明確回 successor metadata 的工作目錄、舊 lead 與 successor 各自的 `worktree:status` path／branch、以及唯讀 Git root，並與原 lead registry worktree 一致。null 是未知；實際值不同或先前 successor 搶占是衝突，持久記為 `operator_only`，重啟後也不自動採用。衝突時不改 command session、task session 或 branch 歷史，不重送 handoff；管理員可用 task／command-scoped `work_reconcile` 記錄證據並交人工接管，但不能憑它把未驗證的 successor 自動變成新 lead。低階 failover 遇已存在的 successor，也必須與 caller 預留 ID、handoff message／command ID 一致。Reviewer 借用 lead worktree，只是讀取者，不擁有自動 cleanup／merge 權限。
 
-Failover handoff 在舊 Claude 狀態查詢、新 Codex session start、BAT 連線等等待之間可能遇到 pause。服務在 handoff intent／prompt hash 已入帳後，送出前重查 task `paused`、`control_version`、原 lead／預留 successor 與 handoff command；BAT client 在真正寫入 `claude:send-message` frame 前再做一次相同檢查。若 pause 已提交，handoff `send` 留在 uncertain、failover 標 `operator_only`，恢復派工也不會重送，須由有權操作者對帳。
+查詢原 Claude session、啟動預留的 Codex session 或等待 BAT 連線時，操作者仍可暫停任務。
+服務在記錄 handoff intent 與 prompt hash 後，送出前重查任務的 `paused`、`control_version`、
+原 session、預留的 successor 與 handoff command。BAT client 在寫入 `claude:send-message` frame
+前再次檢查。若 pause 已提交，服務會擋下 handoff，保留待對帳命令。舊版已標記為 `operator_only`
+的 failover 只能由有權操作者對帳。
 
-BAT 確認預留 successor start ID 後，**handoff 送出前**先查 successor metadata `cwd`、舊／新 session 的 worktree path／branch、Git root，與 task 舊 lead registry、預留 ID 和 handoff command 綁定；任何具體不符都不送 handoff，轉 `operator_only`。BAT client 在提交實際 handoff frame 前計算該 frame 的 prompt SHA-256，與 journal intent **逐字 hash 相等**才寫入 frame，並將該 frame hash 記入私有 registry。正常回覆與重啟恢復都要求 registry frame hash 等於 journal prompt hash；只有 64 位 hash 的外形並不足夠。null host 身分仍是 uncertain，不用猜測或重送。
+BAT 確認預留的 successor start ID 後，服務在**送出 handoff 前**先查 successor metadata 的 `cwd`、
+新舊 session 的 worktree path／branch 和 Git root，核對原 session 的 registry 紀錄、預留 ID 與
+handoff command 綁定。任何具體不符都會擋下 handoff。恢復查詢回報身分衝突時，服務將 failover
+標為 `operator_only`。BAT client 在提交實際 frame 前計算 prompt 的 SHA-256，與 journal 中的值
+完全相等才送出，並將 frame hash 記入私有 registry。正常回覆與重啟恢復都要求 registry frame hash
+等於 journal prompt hash。主機身分回傳 null 時仍為 `uncertain`，不猜測或重送。
 
 Task lead 的 `task_id` 在 `session_start` 的 registry 預留交易當下寫入，早於 worktree 建立和 BAT start。即使 BAT start 已完成而 task 在初次 prompt 前被 pause，舊 `session_cleanup`／`main_session` 也必須排除它。外部 task worktree 到 `done`／`failed` 時，只在乾淨、HEAD 與 branch 相等，且 `done` 的 HEAD 等於已驗證 commit 時移除工作樹。移除前建立 `refs/batc/tasks/<task-id-prefix>` 指向完整 commit，保留原 branch；**不執行 force remove 或 branch -D**。journal 只有收到路徑、branch、保留 ref、commit 的明確證據才清除工作樹指標並記事件。Git 移除後若程序中斷，重啟依仍在的兩個 ref 對帳；失敗則保留指標並退避重試，不以忽略錯誤當作清理成功。
 
