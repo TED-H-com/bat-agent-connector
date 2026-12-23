@@ -80,7 +80,7 @@ export function repositoryStartPanel({h, t, api, caps, guard, ready, errorBox, o
   const projectStatus = h('div', {role: 'status', 'data-dispatch-project': ''});
   const binding = h('select', {'aria-label': t('pub_binding')}), sourceRef = h('input', {'aria-label': t('pub_ref'), maxlength: 211, placeholder: 'main'});
   const branchHelp = h('p', {class: 'muted', 'aria-live': 'polite'});
-  const agent = h('select', {'aria-label': t('start_agent')}, ...agentOptions(h, {selected: saved.agent}));
+  const agent = h('select', {'aria-label': t('start_agent')}, ...agentOptions(h, {selected: saved.agent, t}));
   const prompt = h('textarea', {'aria-label': t('pub_prompt'), maxlength: 12000, rows: 5}), title = h('input', {'aria-label': t('start_title'), maxlength: 256});
   const model = h('input', {'aria-label': t('start_model'), maxlength: 256, placeholder: t('start_model_default')});
   const inputs = {source_ref: sourceRef, agent, prompt, title, model};

@@ -9,7 +9,7 @@ for (const flow of ['session', 'repository', 'items']) test(`Grok survives ${flo
   const form = flow === 'session' ? await openStart(page)
     : flow === 'repository' ? await openPublished(page) : await openOrchestration(page, flow);
   const agent = form.getByLabel('Agent', {exact:true});
-  await expect(agent.locator('option[value=grok]')).toHaveText('Grok');
+  await expect(agent.locator('option[value=grok]')).toHaveText('Grok (preview)');
   await agent.selectOption('grok');
   await page.reload();
   await expect(agent).toHaveValue('grok');
@@ -66,14 +66,16 @@ for (const locale of ['en-US', 'zh-TW']) test.describe(locale, () => {
     const host = form.getByLabel(zh ? '主機' : 'Host', {exact:true});
     const workspace = form.getByLabel(zh ? '工作區' : 'Workspace', {exact:true});
     const submit = form.getByRole('button', {name:zh ? '開始工作階段' : 'Start session', exact:true});
-    await expect(agent.locator('option')).toHaveText(['Claude','Codex','Antigravity','Grok']);
+    const preview = (label: string) => zh ? `${label}（試演模式）` : `${label} (preview)`;
+    await expect(agent.locator('option')).toHaveText(['Claude','Codex',preview('Antigravity'),preview('Grok')]);
     await agent.selectOption('agy');
     await host.selectOption('other');
     await workspace.selectOption('other-ws');
     await expect(agent).toHaveValue('agy');
     await expect(agent.locator('option[value=agy]')).toHaveJSProperty('disabled', true);
     await expect(agent.locator('option[value=grok]')).toHaveJSProperty('disabled', true);
-    await expect(agent.locator('option[value=grok]')).toContainText(zh ? '找不到程式' : 'program not found');
+    // An availability note keeps the preview name.
+    await expect(agent.locator('option[value=grok]')).toHaveText(`${preview('Grok')} · ${zh ? '找不到程式' : 'program not found'}`);
     await expect(submit).toBeDisabled();
     expect(state.posts).toHaveLength(0);
     await host.selectOption('');

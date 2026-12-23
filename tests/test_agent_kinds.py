@@ -168,6 +168,25 @@ def test_cli_publishes_the_listed_agents_in_one_order():
         assert default in (None, "claude", "codex"), path
 
 
+def test_cli_start_help_marks_antigravity_and_grok_as_previews_the_host_must_offer():
+    helps = []
+
+    def walk(parser):
+        for action in parser._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                for child in action.choices.values():
+                    walk(child)
+            elif "--agent" in action.option_strings and action.default is not None:
+                helps.append(action.help)
+
+    walk(build_parser())
+    assert len(helps) >= 6
+    for text in helps:
+        assert text.startswith("Antigravity (agy) and Grok (grok) are previews; "), text
+        assert "the host's Better Agent Terminal must offer them" in text
+        assert text.endswith("Confined starts of either require a verified host account."), text
+
+
 def _enums(schema, name):
     """Every enum that a tool schema gives the property ``name``, wherever the schema nests it."""
     found = []

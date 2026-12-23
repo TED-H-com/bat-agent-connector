@@ -77,7 +77,7 @@ export function sessionStartPanel({h, t, api, caps, guard, ready, errorBox, opSt
     ...(caps()?.hosts || []).map(x => h("option", {value: x.host}, x.host)));
   if (saved.host && ![...host.options].some(o => o.value === saved.host)) host.append(h("option", {value: saved.host}, saved.host));
   const workspace = h("select", {"aria-label": t("start_workspace")});
-  const agent = h("select", {"aria-label": t("start_agent")}, ...agentOptions(h, {selected: saved.agent}));
+  const agent = h("select", {"aria-label": t("start_agent")}, ...agentOptions(h, {selected: saved.agent, t}));
   const model = h("input", {"aria-label": t("start_model"), maxlength: 256, placeholder: t("start_model_default")});
   const title = h("input", {"aria-label": t("start_title"), maxlength: 256});
   const prompt = h("textarea", {"aria-label": t("start_prompt"), maxlength: 20000, rows: 6});

@@ -60,3 +60,42 @@ test('start refusal codes have short labels on the operation page', async () => 
     }
   }
 });
+
+// Plain objects stand in for DOM options; agentOptions only builds them.
+const fakeOption = (tag: string, attrs: any, ...children: any[]) => ({tag, attrs, text: children.join('')});
+const shown = (options: any[]) => options.map(option => [option.attrs.value, option.text, option.attrs['data-agent-label'] ?? null]);
+
+for (const [locale, suffix] of [['en', ' (preview)'], ['zh-TW', '（試演模式）']]) test(`agent pickers that start work mark Antigravity and Grok as previews in ${locale}`, async () => {
+  const {agentOptions, agentLabel} = await import('../src/session-agents.js');
+  const {STRINGS} = await import('../src/i18n.js');
+  const t = (key: string, params: Record<string, string> = {}) =>
+    (STRINGS[locale][key] ?? key).replace(/\{(\w+)\}/g, (_: string, name: string) => params[name] ?? '');
+  assert.deepEqual(shown(agentOptions(fakeOption, {t})), [
+    ['claude', 'Claude', 'Claude'], ['codex', 'Codex', 'Codex'],
+    ['agy', `Antigravity${suffix}`, `Antigravity${suffix}`], ['grok', `Grok${suffix}`, `Grok${suffix}`]]);
+  assert.equal(agentLabel('agy', t), `Antigravity${suffix}`);
+  assert.equal(agentLabel('grok', t), `Grok${suffix}`);
+  assert.equal(agentLabel('codex', t), 'Codex');
+  // An agent this Dashboard does not know keeps its raw ID and gets no stored label.
+  assert.deepEqual(shown(agentOptions(fakeOption, {offered: ['future'], t})), [['future', 'future', null]]);
+});
+
+test('read-only agent displays keep the plain labels', async () => {
+  const {agentOptions, agentLabel} = await import('../src/session-agents.js');
+  assert.deepEqual(shown(agentOptions(fakeOption)).map(([value, text]) => [value, text]),
+    [['claude', 'Claude'], ['codex', 'Codex'], ['agy', 'Antigravity'], ['grok', 'Grok']]);
+  assert.equal(agentLabel('agy'), 'Antigravity');
+  assert.equal(agentLabel('grok'), 'Grok');
+});
+
+test('a host that does not offer Antigravity or Grok gets neither option where pickers follow its offer', async () => {
+  const {agentOptions} = await import('../src/session-agents.js');
+  const t = (key: string, params: Record<string, string> = {}) => `${params.label ?? key} (preview)`;
+  assert.deepEqual(shown(agentOptions(fakeOption, {offered: ['claude', 'codex'], t})).map(([value]) => value), ['claude', 'codex']);
+  assert.deepEqual(shown(agentOptions(fakeOption, {offered: ['codex', 'grok'], t})).map(([value, text]) => [value, text]),
+    [['codex', 'Codex'], ['grok', 'Grok (preview)']]);
+  // A saved choice the host no longer offers stays visible only as a disabled raw value.
+  const kept = agentOptions(fakeOption, {offered: ['claude'], selected: 'agy', t});
+  assert.deepEqual(kept.map((option: any) => [option.attrs.value, option.attrs.disabled ?? false, option.text]),
+    [['claude', false, 'Claude'], ['agy', true, 'agy']]);
+});

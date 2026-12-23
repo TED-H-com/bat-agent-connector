@@ -77,7 +77,7 @@ export function orchestrationPanel({h, t, api, caps, guard, ready, errorBox, opS
   if (saved.host && ![...host.options].some(o => o.value === saved.host)) host.append(h('option', {value: saved.host}, saved.host));
   const selection = h('select', {'aria-label': t(sessionMode(mode) ? 'orch_session' : 'start_workspace')});
   const message = h('textarea', {'aria-label': t(mode === 'failover' ? 'orch_instructions' : 'orch_message'), rows: 5, maxlength: mode === 'failover' ? 4000 : 12000});
-  const queue = h('input', {type: 'checkbox'}), agent = h('select', {'aria-label': t('start_agent')}, ...agentOptions(h, {order: CODEX_FIRST, selected: saved.agent}));
+  const queue = h('input', {type: 'checkbox'}), agent = h('select', {'aria-label': t('start_agent')}, ...agentOptions(h, {order: CODEX_FIRST, selected: saved.agent, t}));
   const maximum = h('input', {type: 'number', min: 1, max: 16, 'aria-label': t('orch_max_items')});
   const review = h('input', {type: 'checkbox'}), items = h('div', {'data-orchestration-items': ''});
   const label = (key, input) => h('label', {}, t(key), input);

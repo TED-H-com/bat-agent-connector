@@ -337,7 +337,7 @@ export function workStartPanel({h, t, api, alive, namespace, workspaceId, caps, 
     instruction.value = defaultInstruction;
     instruction.dataset.pmDefault = defaultInstruction;
 
-    const agent = h('select', {'aria-label': t('wst_agent')}, ...agentOptions(h, {offered: capability()?.agents}));
+    const agent = h('select', {'aria-label': t('wst_agent')}, ...agentOptions(h, {offered: capability()?.agents, t}));
     agent.dataset.pmDefault = agent.value;
 
     const delivery = h('select', {'aria-label': t('wst_delivery')});

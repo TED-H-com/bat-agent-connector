@@ -63,7 +63,10 @@ export async function bootBatch(page:Page,locale='en'){
   await page.evaluate(async({locale,workspaceId,packageId})=>{
     const {workspaceWorkBatches}=await import('/__batch_src/pm-work-batches.js'),{workspacePackageHandoff}=await import('/__batch_src/pm-package-handoff.js'),{durableForm}=await import('/__batch_src/pm-workspace.js');
     const {pmWorkBatchesStrings}=await import('/__batch_src/pm-work-batches-strings.js'),{pmPackageHandoffStrings}=await import('/__batch_src/pm-package-handoff-strings.js'),{pmStrings}=await import('/__batch_src/pm-strings.js');
-    const strings={...pmStrings[locale],...pmPackageHandoffStrings[locale],...pmWorkBatchesStrings[locale]},t=(key:string)=>strings[key]||key;
+    const strings={...pmStrings[locale],...pmPackageHandoffStrings[locale],...pmWorkBatchesStrings[locale],
+      // The agent picker names preview agents as the Dashboard does.
+      agent_preview_label:locale==='zh-TW'?'{label}（試演模式）':'{label} (preview)'},
+      t=(key:string,vars:any={})=>(strings[key]||key).replace(/\{(\w+)\}/g,(text:string,name:string)=>name in vars?String(vars[name]):text);
     const h=(tag:string,attrs:any={},...children:any[])=>{const el=document.createElement(tag);for(const[key,value]of Object.entries(attrs||{})){if(value===null||value===undefined||value===false)continue;
       if(key.startsWith('on'))el.addEventListener(key.slice(2),value as any);else el.setAttribute(key,value===true?'':String(value));}for(const child of children.flat()){if(child!==null&&child!==undefined&&child!==false)el.append(child instanceof Node?child:document.createTextNode(String(child)));}return el;};
     const win=window as any,api=async(method:string,path:string,body:any,key:any)=>{const result=await win.batchFixtureRequest({method,path,body,idempotency_key:key});

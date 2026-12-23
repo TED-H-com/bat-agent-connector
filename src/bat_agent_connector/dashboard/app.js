@@ -37,13 +37,15 @@ var sessionAgents = new Map([
 		label: "Antigravity",
 		mark: "AG",
 		sidecar: true,
-		program: true
+		program: true,
+		preview: true
 	}],
 	["grok", {
 		label: "Grok",
 		mark: "GK",
 		sidecar: true,
-		program: true
+		program: true,
+		preview: true
 	}]
 ]);
 var SESSION_KINDS = [...sessionAgents.keys()];
@@ -51,11 +53,22 @@ SESSION_KINDS.filter((id) => sessionAgents.get(id).program);
 SESSION_KINDS.filter((id) => sessionAgents.get(id).sidecar);
 SESSION_KINDS.filter((id) => sessionAgents.get(id).nativeTurn);
 var CODEX_FIRST = ["codex", ...SESSION_KINDS.filter((id) => id !== "codex")];
-function agentOptions(h, { offered = SESSION_KINDS, order = SESSION_KINDS, selected } = {}) {
+function agentLabel(id, t) {
+	const agent = sessionAgents.get(id);
+	if (!agent) return id;
+	return t && agent.preview ? t("agent_preview_label", { label: agent.label }) : agent.label;
+}
+function agentOptions(h, { offered = SESSION_KINDS, order = SESSION_KINDS, selected, t } = {}) {
 	const ids = new Set(offered);
 	const known = order.filter((id) => ids.has(id));
 	const unknown = [...ids].filter((id) => typeof id === "string" && id && !sessionAgents.has(id));
-	const options = [...known, ...unknown].map((value) => h("option", { value }, sessionAgents.get(value)?.label ?? value));
+	const options = [...known, ...unknown].map((value) => {
+		const label = agentLabel(value, t);
+		return h("option", {
+			value,
+			"data-agent-label": sessionAgents.has(value) ? label : null
+		}, label);
+	});
 	if (selected && !ids.has(selected)) options.push(h("option", {
 		value: selected,
 		disabled: true
@@ -12223,6 +12236,7 @@ var init_i18n = __esmMin((() => {
 			start_workspace: "工作區",
 			start_choose_workspace: "選擇工作區",
 			start_agent: "代理",
+			agent_preview_label: "{label}（試演模式）",
 			start_model: "模型（選填）",
 			start_model_default: "使用主機或代理的預設模型",
 			start_title: "標題（選填）",
@@ -14129,6 +14143,7 @@ var init_i18n = __esmMin((() => {
 			start_workspace: "Workspace",
 			start_choose_workspace: "Choose a workspace",
 			start_agent: "Agent",
+			agent_preview_label: "{label} (preview)",
 			start_model: "Model (optional)",
 			start_model_default: "Use the host or agent default",
 			start_title: "Title (optional)",
@@ -43367,7 +43382,8 @@ function agentAvailability(select, catalog, t, mode) {
 		else if (row?.start_modes && (mode ? !row.start_modes.includes(mode) : !row.start_modes.length)) reason = "agent_mode_unavailable";
 		else if (!row && catalog && (kind.program || catalog.status === "available" && !catalog.stale)) reason = "agent_not_offered";
 		option.disabled = Boolean(reason);
-		option.textContent = reason ? kind.label + " · " + t(reason) : kind.label;
+		const label = option.dataset.agentLabel || kind.label;
+		option.textContent = reason ? label + " · " + t(reason) : label;
 	}
 }
 function unavailableCatalog(catalog, t) {
@@ -44093,7 +44109,7 @@ function workspacePackageHandoff({ h, t, api, alive, workspaceId, workspace, cap
 				facts.replaceChildren();
 				update();
 			});
-			const agent = h("select", { "aria-label": t("ph_agent") }, ...agentOptions(h));
+			const agent = h("select", { "aria-label": t("ph_agent") }, ...agentOptions(h, { t }));
 			agent.dataset.pmDefault = "claude";
 			const batchNote = h("p", {
 				class: "muted",
@@ -49119,7 +49135,10 @@ function workStartPanel({ h, t, api, alive, namespace, workspaceId, caps, permit
 		});
 		instruction.value = defaultInstruction;
 		instruction.dataset.pmDefault = defaultInstruction;
-		const agent = h("select", { "aria-label": t("wst_agent") }, ...agentOptions(h, { offered: capability()?.agents }));
+		const agent = h("select", { "aria-label": t("wst_agent") }, ...agentOptions(h, {
+			offered: capability()?.agents,
+			t
+		}));
 		agent.dataset.pmDefault = agent.value;
 		const delivery = h("select", { "aria-label": t("wst_delivery") });
 		const deliveryList = capability()?.delivery_goals || ["pull_request", "reviewable_changes"];
@@ -72453,7 +72472,10 @@ function sessionStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatus, 
 	const host = h("select", { "aria-label": t("host") }, h("option", { value: "" }, t("start_choose_host")), ...(caps()?.hosts || []).map((x) => h("option", { value: x.host }, x.host)));
 	if (saved.host && ![...host.options].some((o) => o.value === saved.host)) host.append(h("option", { value: saved.host }, saved.host));
 	const workspace = h("select", { "aria-label": t("start_workspace") });
-	const agent = h("select", { "aria-label": t("start_agent") }, ...agentOptions(h, { selected: saved.agent }));
+	const agent = h("select", { "aria-label": t("start_agent") }, ...agentOptions(h, {
+		selected: saved.agent,
+		t
+	}));
 	const model = h("input", {
 		"aria-label": t("start_model"),
 		maxlength: 256,
@@ -73209,7 +73231,8 @@ function orchestrationPanel({ h, t, api, caps, guard, ready, errorBox, opStatus,
 	});
 	const queue = h("input", { type: "checkbox" }), agent = h("select", { "aria-label": t("start_agent") }, ...agentOptions(h, {
 		order: CODEX_FIRST,
-		selected: saved.agent
+		selected: saved.agent,
+		t
 	}));
 	const maximum = h("input", {
 		type: "number",
@@ -73759,7 +73782,10 @@ function repositoryStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatu
 		class: "muted",
 		"aria-live": "polite"
 	});
-	const agent = h("select", { "aria-label": t("start_agent") }, ...agentOptions(h, { selected: saved.agent }));
+	const agent = h("select", { "aria-label": t("start_agent") }, ...agentOptions(h, {
+		selected: saved.agent,
+		t
+	}));
 	const prompt = h("textarea", {
 		"aria-label": t("pub_prompt"),
 		maxlength: 12e3,
@@ -80501,7 +80527,7 @@ function checkpointPanel(host, sid, { namespace = state.namespace, manual = () =
 			placeholder: t("continue_placeholder"),
 			"aria-label": t("continue_placeholder")
 		});
-		const agent = h("select", { "aria-label": t("checkpoint_agent") }, ...agentOptions(h));
+		const agent = h("select", { "aria-label": t("checkpoint_agent") }, ...agentOptions(h, { t }));
 		const out = h("div", { class: "muted session-checkpoint-result" });
 		const draft = attachmentDraft(`continue.${cp.checkpoint_id}`, instr, cp.artifacts || []);
 		draft.bindFields({ agent });
@@ -81595,7 +81621,7 @@ function repairControl(op) {
 	let handoff = null;
 	let repair = null;
 	if (conflict && (state.caps?.scopes || []).includes("start")) {
-		const agent = h("select", { "aria-label": t("agent") }, ...agentOptions(h));
+		const agent = h("select", { "aria-label": t("agent") }, ...agentOptions(h, { t }));
 		let starting = false;
 		const go = h("button", {
 			class: "secondary",
@@ -83825,7 +83851,7 @@ function continueFrom(w, checkpointId, notice, children = []) {
 		w.steps.length ? `${t("steps_title")}:\n${w.steps.map((s) => `- [${s.done ? "x" : " "}] ${s.text}`).join("\n")}` : ""
 	].filter(Boolean).join("\n\n");
 	const instr = h("textarea", { "aria-label": t("start_from_checkpoint") }, text);
-	const agent = h("select", { "aria-label": t("agent") }, ...agentOptions(h));
+	const agent = h("select", { "aria-label": t("agent") }, ...agentOptions(h, { t }));
 	const out = h("div", { "data-work-start-status": "" });
 	const draft = attachmentDraft(`continue.${checkpointId}.${w.work_item_id}`, instr, (w.attachments || []).filter((x) => x.role === "input"));
 	draft.bindFields({ agent });

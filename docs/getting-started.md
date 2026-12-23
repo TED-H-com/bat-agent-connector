@@ -70,7 +70,9 @@ The repository-to-host/workspace association is explicit. A similar project name
 ### 4. Start and follow work
 
 In **Start a new session**, choose a host and workspace, then select **Claude**,
-**Codex**, **Antigravity** or **Grok** under **Agent**. The host catalog shows
+**Codex**, **Antigravity (preview)** or **Grok (preview)** under **Agent**.
+Antigravity and Grok are previews; you can start them only when the host's Better
+Agent Terminal offers them. The host catalog shows
 which choices are unavailable and why. For example, a host may have Antigravity
 installed but lack the option to start it in a new worktree. Leave **Model**
 blank to use the default if the host has no model list.

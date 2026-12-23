@@ -365,7 +365,7 @@ test('Antigravity profile keeps the agent supplied by the Work capability', asyn
   };
   const panel = await mount(page, f);
   const agent = panel.getByLabel('Agent', {exact: true});
-  await expect(agent.locator('option')).toHaveText(['Antigravity', 'Grok', 'future']);
+  await expect(agent.locator('option')).toHaveText(['Antigravity (preview)', 'Grok (preview)', 'future']);
   await expect(agent).toHaveValue('agy');
   const profiles = panel.getByLabel('Saved profile', {exact: true});
   await expect(profiles).toContainText('Antigravity');
@@ -380,6 +380,10 @@ test('Grok profile cannot override a Work capability that excludes it', async ({
   const {f, state} = fixture();
   state.profiles[0].agent = 'grok';
   const panel = await mount(page, f);
+  // The Work capability offers only Claude and Codex, so the picker shows neither preview agent.
+  const agent = panel.getByLabel('Agent', {exact:true});
+  await expect(agent.locator('option')).toHaveText(['Claude', 'Codex']);
+  await expect(agent.locator('option[value=agy], option[value=grok]')).toHaveCount(0);
   const profiles = panel.getByLabel('Saved profile', {exact:true});
   await expect(profiles.locator(`option[value="${second}"]`)).toHaveCount(1);
   await expect(profiles.locator(`option[value="${first}"]`)).toHaveCount(0);

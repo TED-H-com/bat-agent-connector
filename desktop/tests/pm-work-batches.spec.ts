@@ -125,7 +125,7 @@ test('Grok can implement one package but cannot supply a batch or repair handoff
   await mountBatch(page, f);
   await review(page);
   const agent = handoff(page).getByLabel('Agent', {exact:true});
-  await expect(agent.locator('option[value=grok]')).toHaveText('Grok');
+  await expect(agent.locator('option[value=grok]')).toHaveText('Grok (preview)');
   await agent.selectOption('grok');
   await expect(handoff(page).getByRole('button', {name:'Start implementation'})).toBeEnabled();
   await expect(panel(page).getByRole('button', {name:'Add reviewed handoff'})).toBeDisabled();

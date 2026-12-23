@@ -32,7 +32,8 @@ function agentAvailability(select, catalog, t, mode) {
     else if (row?.start_modes && (mode ? !row.start_modes.includes(mode) : !row.start_modes.length)) reason = 'agent_mode_unavailable';
     else if (!row && catalog && (kind.program || catalog.status === 'available' && !catalog.stale)) reason = 'agent_not_offered';
     option.disabled = Boolean(reason);
-    option.textContent = reason ? kind.label + ' · ' + t(reason) : kind.label;
+    const label = option.dataset.agentLabel || kind.label;
+    option.textContent = reason ? label + ' · ' + t(reason) : label;
   }
 }
 

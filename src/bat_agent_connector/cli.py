@@ -483,7 +483,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--read-only", action="store_true", help="refuse all write commands regardless of config")
     ap.add_argument("--version", action="version", version=__version__)
     sp = ap.add_subparsers(dest="cmd", required=True)
-    start_agent_help = ("The host must offer Antigravity (agy) or Grok (grok) to start it. "
+    start_agent_help = ("Antigravity (agy) and Grok (grok) are previews; "
+                        "the host's Better Agent Terminal must offer them to start either. "
                         "Confined starts of either require a verified host account.")
 
     p = sp.add_parser("hosts", help="list configured hosts (+ probe)")

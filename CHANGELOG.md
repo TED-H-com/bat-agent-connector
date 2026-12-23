@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Antigravity and Grok are marked as previews: agent pickers that start, hand off or run work show
+  "Antigravity (preview)" and "Grok (preview)" (「試演模式」 in Traditional Chinese), and the CLI
+  `--agent` help says they are previews that the host's Better Agent Terminal must offer.
 - Stopping the Connector service, such as by a signal or a service manager, now ends running task
   steps and waits for them before closing the task journal and host connections. Before, a running
   task step kept going while the journal and connections closed under it and was only cut off at

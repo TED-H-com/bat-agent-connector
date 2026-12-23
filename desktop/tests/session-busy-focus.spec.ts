@@ -418,7 +418,7 @@ for (const origin of ['session', 'item', 'conflict']) test(`Antigravity continua
       await page.getByRole('button', {name:'Ask an agent to resolve', exact:true}).click();
     }
     const agent = page.locator('select:visible').filter({has: page.locator('option[value=claude]')});
-    await expect(agent.locator('option[value=agy]')).toHaveText('Antigravity');
+    await expect(agent.locator('option[value=agy]')).toHaveText('Antigravity (preview)');
     await agent.selectOption('agy');
     await expect(agent).toHaveValue('agy');
   } finally {await harness.context.close();}

@@ -9,6 +9,7 @@ read-only. Merges only target a main checkout inside a configured managed root. 
 ## Choosing a session agent
 
 Use `batc start HOST WORKSPACE --agent agy --confirm` for Antigravity or `--agent grok` for Grok.
+Antigravity and Grok are previews; the host's Better Agent Terminal must offer them before they can start.
 Session filters, fan-out children, repository and checkpoint continuation, and conflict handoff
 accept the same four choices as `session_start`. The planner remains Codex. Task execution and
 review still use Claude or Codex. A supplied model must be available to the program on that host.

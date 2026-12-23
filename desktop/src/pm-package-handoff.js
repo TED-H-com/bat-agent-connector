@@ -109,7 +109,7 @@ export function workspacePackageHandoff({h,t,api,alive,workspaceId,workspace,cap
       const spec=h('select',{'aria-label':t('ph_spec_attachment')},h('option',{value:''},t('ph_inline')));
       const specBox=h('div',{},labelled('ph_spec_attachment',spec),h('p',{class:'muted'},t('ph_spec_help')));
       spec.addEventListener('change',()=>{if(value?.locked())return;prepared=null;facts.replaceChildren();update();});
-      const agent=h('select',{'aria-label':t('ph_agent')},...agentOptions(h));agent.dataset.pmDefault='claude';
+      const agent=h('select',{'aria-label':t('ph_agent')},...agentOptions(h,{t}));agent.dataset.pmDefault='claude';
       const batchNote=h('p',{class:'muted',role:'status',hidden:true});
       const warning=h('p',{class:'muted',hidden:true},t('ph_stale'));
       let value=null,syncing=false;
