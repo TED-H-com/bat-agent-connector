@@ -49,7 +49,7 @@ class FaultRunner(LocalRunner):
         argv = shlex.split(script)
         req = json.loads(base64.b64decode(argv[-1]))
         if req.get("phase") == self.phase and req.get("path") == self.path and self.reply is None:
-            source = argv[2]
+            source = argv[-2]
             if self.fault == "second_unlink":
                 injection = '''
 original_unlink = exact_unlink
@@ -83,7 +83,7 @@ def git(repo, *args, **kwargs):
     return original_git(repo, *args, **kwargs)
 '''
             source = source.replace('if __name__ == "__main__":', injection + '\nif __name__ == "__main__":')
-            script = "python3 -c " + shlex.quote(source) + " " + shlex.quote(argv[-1])
+            script = shlex.join([*argv[:-2], source, argv[-1]])
             out = await self.original.run(host, script, timeout_s)
             self.reply = json.loads(out)
             return out

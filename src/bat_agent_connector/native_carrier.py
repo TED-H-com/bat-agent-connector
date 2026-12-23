@@ -117,7 +117,7 @@ async def _call(ctx, plan, phase, check, creation=None):
     extension = (resources.files(__package__) / 'native_carrier_host.py').read_text()
     req = {**plan, 'phase': phase, 'creation': creation}
     arg = base64.b64encode(_json(req).encode()).decode()
-    script = 'python3 -c ' + shlex.quote(shared + '\n' + extension) + ' ' + shlex.quote(arg)
+    script = 'python3 -I -S -B -c ' + shlex.quote(shared + '\n' + extension) + ' ' + shlex.quote(arg)
     await check()
     token = checkpoints._LOCKED_CHECK.set(None if phase.startswith('read.') else check)
     try:

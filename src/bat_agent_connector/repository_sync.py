@@ -297,7 +297,7 @@ async def host_call(ctx, plan, phase):
         ctx.require_controller()
     token = checkpoints._LOCKED_CHECK.set(None if phase.startswith("read.") else check)
     try:
-        result = json.loads(await runner.run(ctx.target["host"], "python3 -c " + shlex.quote(source) + " " + shlex.quote(arg),
+        result = json.loads(await runner.run(ctx.target["host"], "python3 -I -S -B -c " + shlex.quote(source) + " " + shlex.quote(arg),
                                             timeout_s=plan["config"]["sync"]["fetch_timeout_s"]))
     finally:
         checkpoints._LOCKED_CHECK.reset(token)

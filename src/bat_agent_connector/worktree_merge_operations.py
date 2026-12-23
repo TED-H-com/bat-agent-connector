@@ -169,7 +169,7 @@ async def proof(ops, host, source, destination, roots):
     code = importlib.resources.files('bat_agent_connector').joinpath('worktree_merge_host.py').read_text()
     arg = base64.b64encode(json.dumps(req).encode()).decode()
     try:
-        raw = await ops.context['git_runner'].run(host, 'python3 -c ' + shlex.quote(code) + ' ' + shlex.quote(arg), timeout_s=25)
+        raw = await ops.context['git_runner'].run(host, 'python3 -I -S -B -c ' + shlex.quote(code) + ' ' + shlex.quote(arg), timeout_s=25)
         if not isinstance(raw, str) or len(raw.encode()) > 32768:
             raise ValueError()
         out = json.loads(raw)

@@ -34,7 +34,7 @@ class Runner(LocalRunner):
         self.phases = []
 
     async def run(self, host, script, timeout_s=None):
-        req = json.loads(base64.b64decode(shlex.split(script)[-1])) if script.startswith("python3 -c") else {}
+        req = json.loads(base64.b64decode(shlex.split(script)[-1])) if script.startswith("python3 -I -S -B -c ") else {}
         phase = req.get("phase")
         self.phases.append(phase)
         if phase in self.before:

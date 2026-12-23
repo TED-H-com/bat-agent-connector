@@ -728,7 +728,7 @@ async def _host_call(ops, host, req, timeout=READ_DEADLINE_S, *, locked_check=No
     token = checkpoints._LOCKED_CHECK.set(check if locked_check else None)
     try:
         try:
-            result = json.loads(await runner.run(host, "python3 -c " + shlex.quote(source) + " " + shlex.quote(arg),
+            result = json.loads(await runner.run(host, "python3 -I -S -B -c " + shlex.quote(source) + " " + shlex.quote(arg),
                                                 timeout_s=max(0.01, timeout)))
             if not isinstance(result, dict) or ("error" in result) == ("result" in result):
                 raise ValueError("invalid host reply envelope")

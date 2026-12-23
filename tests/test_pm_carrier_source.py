@@ -77,11 +77,11 @@ def test_complete_helper_is_plain_source_with_original_syntax_and_lines():
     plan = {'config': {'managed_root': '/synthetic', 'remote_url': 'https://example.invalid/o/r'}}
     command = pm_worktree.host_script('op_' + 'd' * 32, plan, 'read.pm-revision')
     argv = shlex.split(command)
-    assert argv[:2] == ['python3', '-c'] and len(argv) == 4
-    # The -c argument (argv[2], after the executable and -c) is the helper itself.
-    assert argv[2] == pm_worktree._normalize_host_source(source)
-    assert_lossless(source, argv[2])
-    assert argv[2].count('\n') == source.count('\n')
+    assert argv[:5] == ['python3', '-I', '-S', '-B', '-c'] and len(argv) == 7
+    # The -c argument (argv[5], after the executable, isolation flags and -c) is the helper itself.
+    assert argv[5] == pm_worktree._normalize_host_source(source)
+    assert_lossless(source, argv[5])
+    assert argv[5].count('\n') == source.count('\n')
 
 
 def test_normalized_bytes_are_pinned_across_python_versions():
@@ -101,7 +101,7 @@ def test_host_script_caches_only_exact_assembled_source(monkeypatch):
         for value, misses in ((source, 1), (source, 1), (source + '\nCACHE_SENTINEL = 1\n', 2), (source, 3)):
             monkeypatch.setattr(pm_worktree, '_host_source', lambda: value)
             command = pm_worktree.host_script('op_' + 'd' * 32, plan, 'read.pm-revision')
-            assert shlex.split(command)[2] == normalize.__wrapped__(value)
+            assert shlex.split(command)[5] == normalize.__wrapped__(value)
             assert normalize.cache_info().misses == misses
             assert normalize.cache_info().currsize == 1
         assert normalize.cache_info().hits == 1

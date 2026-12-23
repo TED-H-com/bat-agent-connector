@@ -27,7 +27,7 @@ class ArtifactHost:
         if not self.available(host):
             raise AmbiguousOutcome("no configured artifact SSH alias")
         return ("ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", self.aliases[host],
-                "python3 -c " + shlex.quote(HELPER))
+                "python3 -I -S -B -c " + shlex.quote(HELPER))
 
     async def call(self, host, request, content=b""):
         async with process_scope(self.argv(host), stdin=PIPE) as process:

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Every Python helper the Connector runs on a host now ignores the account's home directory and
+  Python settings. Before, a file such as `json.py` in that directory, or a module named by
+  `PYTHONPATH`, could replace a standard module in eight of them (artifact transfer, cleanup,
+  repository and PM reads and writes, native carrier, merge proof), so the check failed or ran other
+  code. They now start with `python3 -I -S -B`, like the others.
 - For contributors, `uv run ruff check .` now also rejects control characters and bidirectional
   text in source, debugger calls, naive datetimes, mock assertions that assert nothing, exceptions
   created without `raise`, dropped `asyncio` tasks, mutable dataclass defaults, `exit()` calls and

@@ -56,11 +56,12 @@ The service and host validate the same typed paths, manifest and exact receipt.
 The summed file bound is 512,000 bytes. Saving verifies every carrier receipt in the host's `_REVISIONS` file (`batc-pm-revisions.json`), bounded by `rev_load`'s `pm_read(..., maximum=4_000_000)` limit of 4,000,000 bytes; this history verification belongs to saving/reconciliation and never runs on report or receipt read paths. Both mutation and readback encodings must
 fit the existing 120,000-byte host-command limit. Neither bound is enlarged.
 The complete, unconditional carrier helper travels as plain normalized source in
-`python3 -c <source> <request>`; only request data is encoded. Assembly shortens
+`python3 -I -S -B -c <source> <request>`; only request data is encoded. Assembly shortens
 indentation outside string literals and empties comment-only lines, preserving
 literal bytes, docstrings, syntax and line numbers. Its shell-quoted source has a
-fixed budget of 41,419 bytes (the original helper overhead): the current normalized
-source uses 39,579 UTF-8 bytes, 39,585 quoted bytes, leaving 1,834 bytes spare.
+fixed budget of 41,419 bytes (the original helper overhead), less the 9 bytes the
+isolation flags add in front of it: the current normalized source uses 39,579 UTF-8
+bytes, 39,585 quoted bytes, leaving 1,825 bytes spare.
 Growth beyond that budget requires equal savings elsewhere in the helper or a
 separate transport decision. It must not consume previously valid request capacity,
 select code by revision kind, change frozen intent or enlarge the command limit.
