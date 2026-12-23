@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Saved conversations now reach the beginning of sessions longer than 1,000 messages on hosts
+  that page their history: each background pass saves new messages and the next 1,000 older ones,
+  and an unchanged session is checked without rereading its history.
 - Failed operations now list confirmed results by step in `completed_effects`.
   Host writes count after explicit acceptance or when a successful step accepts
   an otherwise unclassified valid reply. This list can be incomplete. A missing

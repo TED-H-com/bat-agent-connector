@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from dataclasses import replace
 
 import pytest
@@ -386,3 +387,168 @@ async def test_capture_user_preview_with_type(ready, mock, missing):
     assert page["coverage"]["source_end_observed"] is not missing
     assert page["coverage"]["omitted_messages"] == int(missing)
     assert [m["id"] for m in page["messages"]] == (["msg-2"] if missing else ["msg-1", "msg-2"])
+
+
+def turns(start, end, size=None):
+    return [msg(i, 'x' * size if size else None, 'user' if i % 2 == 0 else 'assistant') for i in range(start, end)]
+
+
+def paged_session(mock, rows, archived=()):
+    mock.paged_sessions.add(SID)
+    mock.archives[SID] = list(archived)
+    mock.states[SID]["messages"] = rows
+
+
+def members(d):
+    snapshot = read(d, last_n=1)["snapshot_id"]
+    document = d.journal.db.execute("SELECT document FROM session_archive_snapshots WHERE digest=?",
+                                    (snapshot,)).fetchone()[0]
+    return [mid for mid, _ in json.loads(document)["members"]]
+
+
+def source_cursor(d):
+    return json.loads(d.session_archive.source(("h1", SID, d.session_archive.identity("h1", SID)[0]))["cursor"])
+
+
+async def capture_pass(d, mock):
+    mock.invokes.clear()
+    await d.session_archive.capture("h1", SID)
+    return [f["channel"] for f in mock.invokes], [
+        f["params"] for f in mock.invokes if f["channel"] == "claude:remote-history"]
+
+
+async def test_long_paged_session_completes_over_bounded_passes(ready, mock):
+    d = ready
+    paged_session(mock, turns(0, 10000), [msg(f"archived-{i}") for i in range(4)])
+    for n in range(1, 11):
+        channels, pages = await capture_pass(d, mock)
+        coverage = read(d)["coverage"]
+        assert len(pages) <= 9 and channels.count("claude:get-session-state") <= 2 and len(channels) <= 15
+        assert count(d, "session_archive_messages") == 4 + 1000 * n
+        assert coverage["reason"] == (None if n == 10 else "backfill_pending")
+        assert coverage["source_end_observed"] is (n == 10)
+    # Older live batches sit between the BAT archive and the newer live rows.
+    assert members(d) == [f"msg-archived-{i}" for i in range(4)] + [f"msg-{i}" for i in range(10000)]
+    assert source_cursor(d)["live"]["low"] == 0
+
+
+async def test_unchanged_complete_session_reads_no_history_page(ready, mock):
+    d = ready
+    paged_session(mock, turns(0, 2500))
+    for _ in range(3):
+        await d.session_archive.capture("h1", SID)
+    before = read(d)
+    for _ in range(2):
+        channels, pages = await capture_pass(d, mock)
+        assert not pages
+        assert channels.count("claude:get-session-state") == 1
+        assert read(d)["snapshot_id"] == before["snapshot_id"]
+    assert before["coverage"]["source_end_observed"]
+
+
+async def test_new_rows_are_saved_without_rereading_older_rows(ready, mock):
+    d = ready
+    paged_session(mock, turns(0, 2500))
+    for _ in range(3):
+        await d.session_archive.capture("h1", SID)
+    mock.states[SID]["messages"].extend(turns(2500, 2520))
+    _, pages = await capture_pass(d, mock)
+    assert not pages
+    assert read(d)["coverage"]["source_end_observed"]
+    assert members(d) == [f"msg-{i}" for i in range(2520)]
+    # A larger append reads only pages that end above the saved total.
+    mock.states[SID]["messages"].extend(turns(2520, 2820))
+    _, pages = await capture_pass(d, mock)
+    assert [p["before"] for p in pages] == [2700, 2580]
+    assert members(d) == [f"msg-{i}" for i in range(2820)]
+    assert read(d)["coverage"]["source_end_observed"]
+
+
+async def test_new_host_key_restarts_backfill_without_duplicates(ready, mock):
+    d = ready
+    paged_session(mock, turns(0, 2500))
+    await d.session_archive.capture("h1", SID)
+    _, pages = await capture_pass(d, mock)
+    old_key = pages[0]["key"]
+    assert count(d, "session_archive_messages") == 2000
+    # The host restarts its history: the same rows under a new page key.
+    mock.states[SID]["messages"] = list(mock.states[SID]["messages"])
+    _, pages = await capture_pass(d, mock)
+    assert {p["key"] for p in pages} != {old_key} and min(p["before"] for p in pages) > 1500
+    assert count(d, "session_archive_messages") == 2000
+    assert read(d)["coverage"]["reason"] == "backfill_pending"
+    for _ in range(2):
+        await d.session_archive.capture("h1", SID)
+    saved = members(d)
+    assert saved == [f"msg-{i}" for i in range(2500)] and len(set(saved)) == 2500
+    assert count(d, "session_archive_messages") == 2500
+    assert read(d)["coverage"]["source_end_observed"]
+
+
+async def test_1041_row_session_completes_in_two_passes(ready, mock):
+    d = ready
+    paged_session(mock, turns(0, 1041))
+    await d.session_archive.capture("h1", SID)
+    first = read(d)["coverage"]
+    assert first["reason"] == "backfill_pending" and first["omitted_messages"] == 41
+    _, pages = await capture_pass(d, mock)
+    second = read(d)["coverage"]
+    assert second["source_end_observed"] and second["reason"] is None and second["omitted_messages"] == 0
+    assert [(p["before"], p["limit"]) for p in pages] == [(120, 120)]
+    assert members(d) == [f"msg-{i}" for i in range(1041)]
+
+
+async def test_unavailable_newest_detail_does_not_block_older_rows(ready, mock):
+    d = ready
+    paged_session(mock, turns(0, 1040) + [msg("preview", "a" * 600000)])
+    mock.states[SID]["messages"][-1]["attachment"] = "a" * 600000
+    await d.session_archive.capture("h1", SID)
+    _, pages = await capture_pass(d, mock)
+    page = read(d)
+    assert members(d) == [f"msg-{i}" for i in range(1040)]
+    assert page["coverage"]["reason"] == "archive_unconfirmed" and page["coverage"]["omitted_messages"] == 1
+    # Later passes retry only the missing detail.
+    _, pages = await capture_pass(d, mock)
+    assert pages and all(p.get("detail") is not None and p["before"] == 1041 for p in pages)
+    assert not read(d)["coverage"]["source_end_observed"]
+
+
+async def test_batch_byte_limit_leaves_older_rows_for_the_next_pass(ready, mock):
+    d = ready
+    # About 140 of these rows fit in one 2 MiB batch.
+    paged_session(mock, turns(0, 600, size=15000))
+    for _ in range(8):
+        await d.session_archive.capture("h1", SID)
+        coverage = read(d)["coverage"]
+        if count(d, "session_archive_messages") < 600:
+            assert coverage["reason"] == "backfill_pending"
+        elif coverage["source_end_observed"]:
+            break
+    assert members(d) == [f"msg-{i}" for i in range(600)]
+    assert coverage["source_end_observed"] and coverage["omitted_messages"] == 0
+
+
+async def test_storage_limit_stops_backfill_with_the_same_reason(ready, mock, monkeypatch):
+    d = ready
+    paged_session(mock, turns(0, 2500))
+    await d.session_archive.capture("h1", SID)
+    old, cursor = read(d), source_cursor(d)
+    monkeypatch.setattr(session_archive, "MAX_MESSAGES", 1500)
+    await d.session_archive.capture("h1", SID)
+    assert read(d)["source_status"] == "storage_limit"
+    assert read(d)["snapshot_id"] == old["snapshot_id"] and read(d)["messages"] == old["messages"]
+    assert source_cursor(d) == cursor
+    assert count(d, "session_archive_messages") == 1000
+
+
+async def test_host_without_paging_keeps_the_previous_capture(ready, mock):
+    d = ready
+    mock.archives[SID] = []
+    mock.states[SID]["messages"] = turns(0, 1200)
+    for _ in range(2):
+        channels, pages = await capture_pass(d, mock)
+        assert channels.count("claude:get-session-state") == 1 and not pages
+    coverage = read(d)["coverage"]
+    assert coverage["source_end_observed"] and coverage["omitted_messages"] == 200
+    assert members(d) == [f"msg-{i}" for i in range(200, 1200)]
+    assert "live" not in source_cursor(d)
