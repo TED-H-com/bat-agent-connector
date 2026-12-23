@@ -302,19 +302,6 @@ async def test_preview_cannot_supply_plan_status_or_quota(mock, fleet_factory):
     assert not await lifecycle._quota_stopped(fleet, "h1", SID)
 
 
-async def test_review_requires_actual_first_turn(mock, fleet_factory):
-    live = paged(mock)
-    live[0]["role"] = "user"
-    live[-2].update(role="user", content="REVIEW-CANDIDATE: abc def")
-    task = {"host": "h1", "reviewer_session_id": SID, "review_commit": "abc", "review_tree": "def"}
-    adapter = BatTaskAdapter(fleet_factory())
-    assert not (await adapter.read(task, SID, None))["first_turn_proven"]
-    live[0]["role"] = "assistant"
-    assert (await adapter.read(task, SID, None))["first_turn_proven"]
-    mock.unavailable_rows.add((SID, 130))
-    assert not (await adapter.read(task, SID, None))["first_turn_proven"]
-
-
 async def test_fallback_reaches_beginning_or_refuses_gap(mock, fleet_factory):
     paged(mock)
     adapter = BatTaskAdapter(fleet_factory())
@@ -683,7 +670,7 @@ async def test_plain_deep_offset_seeks_once(mock, fleet_factory):
     assert mock.channels().count(PAGE) == 1
 
 
-@pytest.mark.parametrize("mode", ["index_reading", "review_users", "turn_slice"])
+@pytest.mark.parametrize("mode", ["index_reading", "turn_slice"])
 @pytest.mark.parametrize("short_tail", [True, False])
 async def test_whole_read_preserves_rows_before_offset(mock, fleet_factory, controller_context, mode, short_tail):
     fleet = fleet_factory()
@@ -713,8 +700,6 @@ async def test_whole_read_preserves_rows_before_offset(mock, fleet_factory, cont
         assert journal.db.execute("SELECT min(page_offset) FROM session_message_index").fetchone()[0] == 0
         assert reading["complete"] and page["_reading_index"]["complete"]
         assert reading["known_count"] == len(live) + len(mock.archives[SID])
-    elif mode == "review_users":
-        assert [m["id"] for m in page["_review_users"]] == ["r249" if short_tail else "oldr79"]
     else:
         assert page["_turn_slice"]["complete"]
         assert len(page["_turn_slice"]["items"]) == len(live) + len(mock.archives[SID])

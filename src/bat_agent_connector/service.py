@@ -759,7 +759,6 @@ async def session_read(
     index_reading: bool = False,
     *,
     turn_slice: bool = False,
-    review_users: bool = False,
     reading_span: Callable[[str], dict | None] | None = None,
 ) -> dict:
     last_n = max(1, min(MAX_LAST_N, int(last_n)))
@@ -775,7 +774,7 @@ async def session_read(
     has_cursor = after not in (None, "")
     # A reading index read still seeks its display window on a paged host. The
     # index collects its own rows within a separate budget (live_history._index).
-    seek = not (has_cursor or review_users or turn_slice)
+    seek = not (has_cursor or turn_slice)
     kind = agent_kind(t.get("agentPreset"))
     meta = await _meta(c, sid)
 
@@ -797,9 +796,6 @@ async def session_read(
         return index_reading and not (history.key and history.windowed)
 
     def need_live(history):
-        # First-turn proof requires the entire session.
-        if review_users:
-            return True
         if has_cursor:
             return not reached_cursor(history.rows)
         if turn_slice:
@@ -807,8 +803,6 @@ async def session_read(
         return sum(visible_row(m) for m in requested(history)) < last_n
 
     def details(history):
-        if review_users:
-            return filter(_is_user, history.rows)
         if turn_slice:
             if has_cursor and not legacy_index(history):
                 cursor = _cursor(after, history.rows, exact_id=exact)
@@ -855,7 +849,7 @@ async def session_read(
     def need_archive() -> bool:
         if history.issue or history.before:
             return False
-        if legacy_index(history) or (review_users and history.key) or (turn_slice and history.windowed and not has_cursor):
+        if legacy_index(history) or (turn_slice and history.windowed and not has_cursor):
             return not archive_complete
         if exact or (history.key and has_cursor):
             return not reached_cursor(reversed(newest_first))
@@ -916,13 +910,6 @@ async def session_read(
         else:
             selected = [m for m in selected if _msg_ms(m) > turn.get("boundary_ms", 0)]
     slice_info: dict[str, Any] = {}
-    if review_users and (history.key or history.issue):
-        users = [m for m in chronological if _is_user(m)]
-        slice_info["_review_users"] = []
-        if archive_complete and not history.incomplete and len(users) == 1 and not live_history.preview(users[0]):
-            user = summarize_message(users[0], include_tools=False, max_chars=max_message_chars)
-            if user:
-                slice_info["_review_users"].append(user)
     if turn_slice:
         slice_items = [
             s

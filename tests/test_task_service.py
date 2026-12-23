@@ -27,7 +27,7 @@ from bat_agent_connector import (
 )
 from bat_agent_connector.errors import TaskIdentityMismatch, WriteRefused
 from bat_agent_connector.goose_acp import PINNED_GOOSE_VERSION, GooseACP, GooseConfig
-from bat_agent_connector.model_router import MinimalReviewGate, MinimalTaskRouter, ModelRouter, RouterConfig
+from bat_agent_connector.model_router import ModelRouter, RouterConfig
 from bat_agent_connector.pm_providers import (
     AgyShimAdapter,
     ProviderCatalog,
@@ -104,6 +104,23 @@ def submit(journal, **kw):
                           acceptance="tests pass", idempotency_key="discord:message:1", **kw)
 
 
+def earlier_minimal_review(journal, task_id, commit, tree, decision, *, threshold, diff_sha256="d" * 64,
+                           diff_chars=None, paths=None):
+    """Store a minimal review gate as earlier releases wrote it; current code only reads these rows."""
+    with journal.tx():
+        journal.db.execute("""INSERT INTO minimal_review_gates(task_id,candidate_commit,tree_hash,diff_sha256,
+            verdict,confidence,jev_backend,reason,threshold,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            (task_id, commit, tree, diff_sha256, decision["verdict"], decision.get("confidence"),
+             decision.get("jev_backend"), decision["reason"], threshold, time.time()))
+        journal._event(task_id, "minimal_review_reserved", {"candidate_commit": commit, "tree_hash": tree,
+                                                            "diff_sha256": diff_sha256, "diff_chars": diff_chars,
+                                                            "paths": (paths or [])[:20]})
+        journal._event(task_id, "minimal_review_decision", {
+            "candidate_commit": commit, "tree_hash": tree, "verdict": decision["verdict"],
+            "confidence": decision.get("confidence"), "jev_backend": decision.get("jev_backend"),
+            "reason": decision["reason"]})
+
+
 class FakeBAT:
     def __init__(self):
         self.starts = []
@@ -111,7 +128,6 @@ class FakeBAT:
         self.reads = {}
         self.identity = {"candidate_commit": "a" * 40, "tree_hash": "b" * 40, "clean": True}
         self.diff_excerpt = None
-        self.review_diff = None
         self.verifier_available = True
         self.reviewer_kind = "codex"
         self.started_ids = set()
@@ -196,9 +212,6 @@ class FakeBAT:
 
     async def candidate_diff_excerpt(self, task):
         return self.diff_excerpt
-
-    async def candidate_review_diff(self, task):
-        return self.review_diff
 
     async def run_verification(self, task):
         if not self.verifier_available:
@@ -925,7 +938,7 @@ async def test_available_agents_uses_host_usage_snapshot_and_quota_latch(task_co
 
 
 @authenticated_task_test
-async def test_claude_lead_falls_back_to_codex_and_reviewer_uses_other_family(task_controller, tmp_path):
+async def test_claude_lead_falls_back_to_codex(task_controller, tmp_path):
     with closing(task_controller(Journal(tmp_path / 'tasks.db'))) as journal:
         fake = FakeBAT()  # only Codex available
         task = submit(journal, lead_agent="claude")
@@ -938,13 +951,7 @@ async def test_claude_lead_falls_back_to_codex_and_reviewer_uses_other_family(ta
         route = journal.routes(task["task_id"])
         assert route == [] or route[0]["reason"] == "lead_fallback_unavailable"
         available = frozenset({"claude", "codex"})
-        assert TaskCoordinator._pick_agent("reviewer", {"lead_agent": "claude"}, available) == (
-            "codex", "review_other_family")
-        assert TaskCoordinator._pick_agent("reviewer", {"lead_agent": "codex"}, available) == (
-            "claude", "review_other_family")
-        assert TaskCoordinator._pick_agent("reviewer", {"lead_agent": "codex"}, frozenset({"codex"})) == (
-            "codex", "review_same_family_only")
-        assert TaskCoordinator._pick_agent("lead", {"lead_agent": "claude"}, available) == ("claude", "lead_agent")
+        assert TaskCoordinator._pick_agent({"lead_agent": "claude"}, available) == ("claude", "lead_agent")
 
 
 @authenticated_task_test
@@ -1507,12 +1514,6 @@ async def test_bat_adapter_recovers_codex_successor_without_handoff_turn_proof(t
         journal.close()
 
 
-def test_reviewer_prompt_asks_for_independent_review():
-    assert "Independently review" in __import__(
-        "bat_agent_connector.task_core", fromlist=["x"]).reviewer_prompt(
-        {"original_words": WORDS}, "a" * 40, "b" * 40)
-
-
 def test_bat_status_uses_last_line_of_final_message():
     from bat_agent_connector.task_core import classify_read
 
@@ -1723,6 +1724,29 @@ async def test_router_cap_quota_and_explicit_rules(task_controller, tmp_path):
     j.close()
 
 
+def test_router_config_keeps_accepting_and_validating_minimal_review_keys(tmp_path):
+    """The keys no longer have an effect; existing private files must still load as before."""
+    path = tmp_path / "providers.toml"
+    path.write_text('[router]\nconfidence_threshold = 0.7\nminimal_review_confidence_threshold = 0.6\n'
+                    'minimal_review_max_diff_chars = 4000\nminimal_review_sensitive_paths = ["*secret*", "infra/**"]\n')
+    path.chmod(0o600)
+    config = RouterConfig.from_provider_file(path)
+    assert config.confidence_threshold == 0.7
+    assert config.minimal_review_confidence_threshold == 0.6
+    assert config.minimal_review_max_diff_chars == 4000
+    assert config.minimal_review_sensitive_paths == ["*secret*", "infra/**"]
+    for invalid in ("minimal_review_confidence_threshold = 1.5", "minimal_review_confidence_threshold = true",
+                    "minimal_review_max_diff_chars = 0", "minimal_review_max_diff_chars = 4001",
+                    "minimal_review_max_diff_chars = 3.5", "minimal_review_sensitive_paths = []",
+                    'minimal_review_sensitive_paths = [""]', 'minimal_review_sensitive_paths = "*secret*"'):
+        path.write_text("[router]\n" + invalid + "\n")
+        with pytest.raises(ValueError, match="invalid PM router settings"):
+            RouterConfig.from_provider_file(path)
+    path.write_text("[router]\nminimal_review_unknown = 1\n")
+    with pytest.raises(ValueError, match="unknown PM router setting"):
+        RouterConfig.from_provider_file(path)
+
+
 @authenticated_task_test
 async def test_router_has_no_classifier_and_requires_known_step_type(task_controller, tmp_path):
     journal = task_controller(Journal(tmp_path / "tasks.db"))
@@ -1770,7 +1794,6 @@ async def test_work_status_and_result_make_no_routing_call(task_controller, mock
         raise AssertionError("status reads must not route or classify")
 
     daemon.router.choose = forbidden
-    daemon.minimal_router.choose = forbidden
     first = await daemon.call("work_status", {"task_id": task["task_id"]}, principal=TASK_CALLER)
     await daemon.call("work_result", {"task_id": task["task_id"]}, principal=TASK_CALLER)
     second = await daemon.call("work_status", {"task_id": task["task_id"]}, principal=TASK_CALLER)
@@ -1840,7 +1863,7 @@ async def test_submit_enters_one_goose_session_without_jev(task_controller, mock
 
     daemon = task_controller(TaskDaemon(make_config(mock, writes=True, orchestrate=True), tmp_path / "tasks.db"))
     daemon.recipe_chooser = NoJev()  # ignored; nothing calls it
-    daemon.minimal_router = NoJev()
+    daemon.jev = NoJev()
     parent = await daemon.call("work_submit", {
         "project": "p", "host": "h1", "workspace": "w", "original_words": WORDS,
         "idempotency_key": "goose:parent", "task_path": "minimal"}, principal=TASK_CALLER)
@@ -1908,20 +1931,6 @@ async def test_quota_limited_stops_at_needs_ted(task_controller, tmp_path):
     j.close()
 
 
-async def test_minimal_rejects_invalid_typed_engine_answer():
-    class Invalid:
-        backend = "typesafe"
-
-        async def ask(self, _state, questions):
-            assert set(questions) == {"engine"}
-            return {"engine": {"type": "choice", "choice": "goose", "confidence": 0.9,
-                               "probabilities": {"goose": 0.9}}}
-
-    choice = await MinimalTaskRouter(Invalid()).choose(project="p", recipe="feature-to-staging",
-                                                        original_words=WORDS)
-    assert choice["selected"] == "rules_engine" and choice["jev_backend"] is None
-
-
 @authenticated_task_test
 async def test_minimal_goose_choice_is_pluggable_only_after_explicit_live_gate(task_controller, mock, tmp_path):
     class GooseChoice:
@@ -1934,7 +1943,7 @@ async def test_minimal_goose_choice_is_pluggable_only_after_explicit_live_gate(t
 
     daemon = task_controller(TaskDaemon(make_config(mock, writes=True, orchestrate=True), tmp_path / "tasks.db"))
     daemon.goose = GooseACP(GooseConfig(enabled=True))  # synthetic contract; no live process launched
-    daemon.minimal_router = MinimalTaskRouter(GooseChoice())
+    daemon.jev = GooseChoice()
     try:
         result = await daemon.call("work_submit", {
             "project": "p", "host": "h1", "workspace": "w", "original_words": WORDS,
@@ -1964,25 +1973,7 @@ async def test_minimal_small_task_uses_observed_tests_without_reviewer_or_step_j
                                            "confidence": 0.9, "jev_backend": "typesafe"},
                           idempotency_key="minimal:small")
     fake = FakeBAT()
-    fake.review_diff = {"diff": "diff --git a/README.md b/README.md\n+one line\n",
-                        "paths": ["README.md"]}
-
-    class PassingJev:
-        backend = "typesafe"
-        calls = 0
-
-        async def ask(self, state, questions):
-            self.calls += 1
-            assert state["original_words"] == WORDS
-            assert "+one line" in state["candidate_diff"]
-            assert list(questions) == ["review_gate"]
-            return {"review_gate": {"type": "choice", "choice": "pass", "confidence": 0.95,
-                                    "probabilities": {"pass": 0.95, "fail": 0.02,
-                                                      "risk": 0.02, "unsure": 0.01}}}
-
-    jev = PassingJev()
-    core = TaskCoordinator(journal, fake, router=NoStepRouter(),
-                           minimal_review_gate=MinimalReviewGate(jev, RouterConfig()))
+    core = TaskCoordinator(journal, fake, router=NoStepRouter())
     await core.tick(task["task_id"])
     session_id = journal.get(task["task_id"])["session_id"]
     fake.reads[session_id] = {"turn_started": True, "turn_done": True,
@@ -1992,7 +1983,6 @@ async def test_minimal_small_task_uses_observed_tests_without_reviewer_or_step_j
     result = await core.tick(task["task_id"])
     assert result["state"] == "done" and result["delivered"]
     assert result["review_passed"] is False and result["reviewer_session_id"] is None
-    assert jev.calls == 0  # the review gate is not on the normal path
     assert journal.minimal_review_gate(task["task_id"], "a" * 40, "b" * 40) is None
     assert not any(e["kind"] == "minimal_review_decision" for e in journal.events(task["task_id"]))
     assert [role for role, _agent, _sid in fake.starts] == ["lead"]
@@ -2000,44 +1990,6 @@ async def test_minimal_small_task_uses_observed_tests_without_reviewer_or_step_j
     assert journal.routes(task["task_id"]) == []
     assert not any(e["kind"] == "jev_prescreen" for e in journal.events(task["task_id"]))
     journal.close()
-
-
-async def test_minimal_review_threshold_accepts_calibrated_floor():
-    class BorderlineJev:
-        backend = "typesafe"
-
-        async def ask(self, _state, _questions):
-            return {"review_gate": {"type": "choice", "choice": "pass", "confidence": 0.50,
-                                    "probabilities": {"pass": 0.65, "fail": 0.25,
-                                                      "risk": 0.05, "unsure": 0.05}}}
-
-    result = await MinimalReviewGate(BorderlineJev(), RouterConfig()).judge(
-        original_words="small README task", diff="diff --git a/README.md b/README.md\n+one line\n",
-        paths=["README.md"])
-    assert result == {"verdict": "pass", "confidence": 0.50, "jev_backend": "typesafe", "reason": "jev_pass"}
-
-
-async def test_bat_candidate_review_diff_includes_both_sides_of_rename(tmp_path, monkeypatch):
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    subprocess.run(["git", "init", "--template=", "-q", str(repo)], check=True)
-    old = repo / "README.md"
-    old.write_text("one line\n")
-    subprocess.run(["git", "-C", str(repo), "add", "README.md"], check=True)
-    subprocess.run(["git", "-C", str(repo), "-c", "user.name=test", "-c",
-                    "user.email=test@example.com", "commit", "-qm", "base"], check=True)
-    base = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
-    new = repo / ".github" / "workflows" / "check.yml"
-    new.parent.mkdir(parents=True)
-    old.rename(new)
-    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
-    subprocess.run(["git", "-C", str(repo), "-c", "user.name=test", "-c",
-                    "user.email=test@example.com", "commit", "-qm", "rename"], check=True)
-    monkeypatch.setattr(task_bat.registry, "get", lambda *_: {"worktree_path": str(repo)})
-    adapter = task_bat.BatTaskAdapter(None, ObservedVerifier(VerificationSettings()))
-    candidate = await adapter.candidate_review_diff({"host": "h1", "session_id": "s", "base_commit": base})
-    assert set(candidate["paths"]) == {"README.md", ".github/workflows/check.yml"}
-    assert "diff --git" in candidate["diff"]
 
 
 @authenticated_task_test
@@ -2111,9 +2063,8 @@ async def test_bat_warm_reuse_claims_only_clean_completed_service_session(task_c
         "source": "observed_runner", "candidate_commit": "a" * 40, "tree_hash": "b" * 40,
         "command": "pytest -q", "exit_code": 0, "log_ref": "fake:old",
         "output_sha256": "c" * 64})
-    journal.reserve_minimal_review(previous["task_id"], "a" * 40, "b" * 40, "d" * 64, 0.85)
-    journal.finish_minimal_review(previous["task_id"], "a" * 40, "b" * 40, {
-        "verdict": "pass", "confidence": 0.95, "jev_backend": "typesafe", "reason": "jev_pass"})
+    earlier_minimal_review(journal, previous["task_id"], "a" * 40, "b" * 40, {
+        "verdict": "pass", "confidence": 0.95, "jev_backend": "typesafe", "reason": "jev_pass"}, threshold=0.85)
     journal.change(previous["task_id"], "done", fields={
         "verification_commit": "a" * 40, "verification_tree": "b" * 40})
     old_capability = journal.issue_capability(previous["task_id"])
@@ -2280,10 +2231,9 @@ def test_gate_eval_counts_false_pass_and_false_escalate(task_controller, tmp_pat
         task = journal.submit(project="p", host="h1", workspace="w", original_words=key, task_path="minimal",
                               recipe="small-task-with-tests", engine_decision=decision, idempotency_key=key)
         commit = hashlib.sha1(key.encode()).hexdigest()
-        journal.reserve_minimal_review(task["task_id"], commit, "b" * 40, "d" * 64, 0.5,
-                                       diff_chars=chars, paths=["README.md"])
-        journal.finish_minimal_review(task["task_id"], commit, "b" * 40, {
-            "verdict": verdict, "confidence": conf, "jev_backend": "typesafe", "reason": reason})
+        earlier_minimal_review(journal, task["task_id"], commit, "b" * 40, {
+            "verdict": verdict, "confidence": conf, "jev_backend": "typesafe", "reason": reason},
+            threshold=0.5, diff_chars=chars, paths=["README.md"])
         if reviewed == "pass":
             journal.db.execute("UPDATE tasks SET review_passed=1,verification_commit=? WHERE task_id=?",
                                (commit, task["task_id"]))

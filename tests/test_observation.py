@@ -1544,8 +1544,16 @@ async def test_b03_history_drops_task_prose_and_keeps_codes_over_http_mcp_cli(se
     conflict = "Distinctive private command conflict"
     j.request_ted(t["task_id"], requested)
     j.change(t["task_id"], "needs_ted", fields={"result": diagnostic})
-    j.reserve_minimal_review(t["task_id"], "a" * 40, "b" * 40, "c" * 64, threshold=0.8, diff_chars=10)
-    j.finish_minimal_review(t["task_id"], "a" * 40, "b" * 40, {"verdict": "escalate", "reason": decision})
+    # A minimal review gate as earlier releases wrote it; current code only reads these rows.
+    with j.tx():
+        j.db.execute("""INSERT INTO minimal_review_gates(task_id,candidate_commit,tree_hash,diff_sha256,
+            verdict,reason,threshold,created_at) VALUES(?,?,?,?,?,?,?,?)""",
+            (t["task_id"], "a" * 40, "b" * 40, "c" * 64, "escalate", decision, 0.8, time.time()))
+        j._event(t["task_id"], "minimal_review_reserved", {"candidate_commit": "a" * 40, "tree_hash": "b" * 40,
+                                                           "diff_sha256": "c" * 64, "diff_chars": 10, "paths": []})
+        j._event(t["task_id"], "minimal_review_decision", {
+            "candidate_commit": "a" * 40, "tree_hash": "b" * 40, "verdict": "escalate", "confidence": None,
+            "jev_backend": None, "reason": decision})
     j.command_operator_only(command["command_id"], conflict)
     j.note(t["task_id"], "diagnostic_code", {"reason": diagnostic, "reason_code": "HUMAN_REVIEW_REQUIRED", "error_code": "CHECK_FAILED"})
     j.change(t["task_id"], "failed", fields={"result": failure})

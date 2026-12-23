@@ -710,17 +710,9 @@ class BatTaskAdapter:
 
     async def read(self, task: dict, session_id: str, marker: str | None) -> dict:
         # Control flow reads the tail of the final agent message, so do not let
-        # the default 2k per-message clip drop a status line or verdict.
-        result = await service.session_read(self.fleet, task["host"], session_id, after=marker,
-                                            max_chars=40_000, max_message_chars=20_000)
-        if session_id == task.get("reviewer_session_id") and task.get("review_commit"):
-            all_turns = await service.session_read(self.fleet, task["host"], session_id,
-                                                   last_n=30, max_message_chars=5000, review_users=True)
-            source = all_turns.get("_review_users", all_turns.get("messages")) or []
-            users = [m for m in source if m.get("role") == "user"]
-            tag = "REVIEW-CANDIDATE: " + task["review_commit"] + " " + task["review_tree"]
-            result["first_turn_proven"] = len(users) == 1 and tag in (users[0].get("text") or "")
-        return result
+        # the default 2k per-message clip drop its status line.
+        return await service.session_read(self.fleet, task["host"], session_id, after=marker,
+                                          max_chars=40_000, max_message_chars=20_000)
 
     async def interrupt(self, task: dict, session_id: str) -> None:
         task_control.require_authority(task)
@@ -978,28 +970,6 @@ class BatTaskAdapter:
     async def candidate_identity(self, task: dict) -> dict | None:
         cwd = self._cwd(task)
         return await self.verifier.identity(task, cwd) if cwd else None
-
-    async def candidate_review_diff(self, task: dict) -> dict | None:
-        """Read the complete small diff and changed paths; missing/large output escalates."""
-        cwd, base = self._cwd(task), task.get("base_commit")
-        if not cwd or not isinstance(base, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", base):
-            return None
-        try:
-            path_rc, names = await self.verifier._run(
-                task["host"], cwd, ("git", "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z",
-                                    base, "HEAD", "--"),
-                timeout=15)
-            diff_rc, diff = await self.verifier._run(
-                task["host"], cwd, ("git", "diff", "--no-ext-diff", "--no-renames", "--unified=1",
-                                    base, "HEAD", "--"),
-                timeout=15)
-        except (OSError, ValueError, asyncio.TimeoutError):
-            return None
-        if (path_rc or diff_rc or not names or not diff or "\ufffd" in names
-                or "Binary files " in diff or "GIT binary patch" in diff):
-            return None
-        paths = [name for name in names.split("\0") if name]
-        return {"diff": diff, "paths": paths} if paths else None
 
     async def verification_failure(self, task: dict, evidence: dict) -> dict:
         kind = classify_failure(evidence)

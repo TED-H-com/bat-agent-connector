@@ -11,7 +11,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import math
 import os
 import re
 import secrets
@@ -901,52 +900,6 @@ class Journal:
         row = self.db.execute("""SELECT * FROM minimal_review_gates WHERE task_id=?
             AND candidate_commit=? AND tree_hash=?""", (task_id, commit, tree)).fetchone()
         return dict(row) if row else None
-
-    def reserve_minimal_review(self, task_id: str, commit: str, tree: str,
-                               diff_sha256: str, threshold: float, *, diff_chars: int | None = None,
-                               paths: list[str] | None = None) -> dict:
-        with self.tx():
-            old = self.minimal_review_gate(task_id, commit, tree)
-            if old:
-                if old["diff_sha256"] != diff_sha256:
-                    raise ValueError("candidate diff changed under review gate")
-                return old
-            self.db.execute("""INSERT INTO minimal_review_gates(task_id,candidate_commit,tree_hash,
-                diff_sha256,verdict,threshold,created_at) VALUES(?,?,?,?,?,?,?)""",
-                (task_id, commit, tree, diff_sha256, "pending", threshold, time.time()))
-            self._event(task_id, "minimal_review_reserved", {"candidate_commit": commit,
-                                                               "tree_hash": tree,
-                                                               "diff_sha256": diff_sha256,
-                                                               "diff_chars": diff_chars,
-                                                               "paths": (paths or [])[:20]})
-        return self.minimal_review_gate(task_id, commit, tree)
-
-    def finish_minimal_review(self, task_id: str, commit: str, tree: str,
-                              decision: dict) -> dict:
-        if (decision.get("verdict") not in {"pass", "escalate"}
-                or decision.get("reason") is None):
-            raise ValueError("invalid minimal review decision")
-        with self.tx():
-            old = self.minimal_review_gate(task_id, commit, tree)
-            if not old or old["verdict"] != "pending":
-                raise ValueError("minimal review has no pending intent")
-            if decision["verdict"] == "pass" and (
-                    decision.get("jev_backend") not in {"typesafe", "openrouter_jev"}
-                    or not isinstance(decision.get("confidence"), (int, float))
-                    or isinstance(decision["confidence"], bool)
-                    or not math.isfinite(decision["confidence"])
-                    or decision["confidence"] > 1
-                    or decision["confidence"] < old["threshold"]):
-                raise ValueError("unproven Jev PASS")
-            self.db.execute("""UPDATE minimal_review_gates SET verdict=?,confidence=?,
-                jev_backend=?,reason=? WHERE task_id=? AND candidate_commit=? AND tree_hash=?""",
-                (decision["verdict"], decision.get("confidence"), decision.get("jev_backend"),
-                 decision["reason"], task_id, commit, tree))
-            self._event(task_id, "minimal_review_decision", {
-                "candidate_commit": commit, "tree_hash": tree, "verdict": decision["verdict"],
-                "confidence": decision.get("confidence"), "jev_backend": decision.get("jev_backend"),
-                "reason": decision["reason"]})
-        return self.minimal_review_gate(task_id, commit, tree)
 
     def warm_candidates(self, task: dict) -> list[dict]:
         """Completed tasks in the same workstream whose lead session may be reused.

@@ -59,7 +59,7 @@ from .github import GitHubClient
 from .goose_acp import GooseACP
 from .inventory import Inventory, InventorySettings
 from .jev import Jev
-from .model_router import MinimalReviewGate, MinimalTaskRouter, ModelRouter, RouterConfig
+from .model_router import ModelRouter, RouterConfig
 from .operations import NO_KEY_PREFIX, OpContext, OperationError, OperationService
 from .task_bat import BatTaskAdapter
 from .task_core import TaskCoordinator
@@ -220,7 +220,7 @@ class TaskDaemon:
     _lazy_attributes = {"deploy_status", "journal", "fleet", "adapter", "coordinator", "ops", "api", "inventory",
                         "result_collector",
                         "goose", "jev", "router", "_admin_token", "admin_token_path", "pusher",
-                        "minimal_router", "minimal_review_gate", "default_task_path", "_submit_lock",
+                        "default_task_path", "_submit_lock",
                         "verification_timeout_s", "verification_timeout_default_s",
                         "verification_timeout_by_recipe", "_active_ticks", "_cleanup_retry_after"}
 
@@ -261,13 +261,10 @@ class TaskDaemon:
         jev = Jev(config.jev)
         self.jev = jev
         self.router = ModelRouter(self.journal, router_config, self.goose.catalog)
-        self.minimal_router = MinimalTaskRouter(jev)
         self.default_task_path = os.environ.get("BATC_TASK_DEFAULT_PATH", "standard").strip().lower()
         if self.default_task_path not in {"standard", "minimal"}:
             raise ValueError("BATC_TASK_DEFAULT_PATH must be standard or minimal")
-        self.minimal_review_gate = MinimalReviewGate(jev, router_config)
         self.coordinator = TaskCoordinator(self.journal, self.adapter, router=self.router,
-                                           minimal_review_gate=self.minimal_review_gate,
                                            verification_quiet_s=15.0)
         self._submit_lock = asyncio.Lock()
         # Covers the whole verifying state, including BAT/SSH lookups before

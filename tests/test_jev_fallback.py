@@ -9,7 +9,6 @@ import pytest
 
 from bat_agent_connector.config import JevConfig
 from bat_agent_connector.jev import OPENROUTER_JEV_MODEL, OPENROUTER_URL, Jev
-from bat_agent_connector.model_router import MinimalReviewGate, MinimalTaskRouter, RouterConfig
 from bat_agent_connector.task_journal import Journal
 from bat_agent_connector.triage import refine_with_jev
 
@@ -99,12 +98,9 @@ async def test_jev_primary_failure_uses_openrouter_judgment(monkeypatch, primary
     monkeypatch.setattr(jev, "_post_openrouter", fallback)
     journal = Journal(tmp_path / "tasks.db")
     try:
-        route = await MinimalTaskRouter(jev).choose(project="p", recipe="feature-to-staging",
-                                                    original_words="synthetic task")
-        assert route["selected"] == "rules_engine" and route["jev_backend"] == "openrouter_jev"
-        assert models == [OPENROUTER_JEV_MODEL]
         gate = await jev.merge_gate("task", "done", "diff --git", "passed")
         assert gate and gate["jev_backend"] == "openrouter_jev"
+        assert models == [OPENROUTER_JEV_MODEL]
         triage = await refine_with_jev(jev, {"state": "error_other", "ambiguous": True,
                                             "source": "pattern"}, [], "always")
         assert triage["source"] == "jev" and triage["jev_backend"] == "openrouter_jev"
@@ -127,12 +123,9 @@ async def test_jev_both_endpoints_fail_open(monkeypatch, tmp_path):
     monkeypatch.setattr(jev, "_post_openrouter", invalid_reply)
     journal = Journal(tmp_path / "tasks.db")
     try:
-        route = await MinimalTaskRouter(jev).choose(project="p", recipe="feature-to-staging",
-                                                    original_words="synthetic task")
-        assert route["selected"] == "rules_engine" and route["reason"] == "jev_unavailable_or_invalid"
-        assert route["jev_backend"] is None and jev.backend is None
         assert await jev.merge_gate("task", "done", "diff", "passed") is None
-        assert called == [OPENROUTER_JEV_MODEL, OPENROUTER_JEV_MODEL]
+        assert jev.backend is None
+        assert called == [OPENROUTER_JEV_MODEL]
     finally:
         journal.close()
 
@@ -164,32 +157,3 @@ async def test_jev_decisions_invalid_output_never_sets_backend(monkeypatch):
     assert jev.enabled and await jev.classify_state("synthetic") is None
     assert jev.backend is None
     assert used == [OPENROUTER_JEV_MODEL]
-
-
-@pytest.mark.asyncio
-async def test_minimal_review_uses_one_typed_question_and_decisions_fallback(monkeypatch):
-    monkeypatch.setenv("TYPESAFE_API_KEY", "fake-primary-key")
-    monkeypatch.setenv("OPENROUTER_API_KEY", "fake-fallback-key")
-    jev = Jev(JevConfig())
-    calls = []
-
-    def primary(body, _key):
-        calls.append(("typesafe", json.loads(body)))
-        raise TimeoutError("synthetic primary outage")
-
-    def fallback(body, _key):
-        request = json.loads(body)
-        calls.append(("openrouter_jev", request))
-        return {"answers": answers_for(request["questions"], "pass")}
-
-    monkeypatch.setattr(jev, "_post", primary)
-    monkeypatch.setattr(jev, "_post_openrouter", fallback)
-    result = await MinimalReviewGate(jev, RouterConfig()).judge(
-        original_words="Ted's exact request", diff="diff --git a/README.md b/README.md\n+line",
-        paths=["README.md"])
-    assert result["verdict"] == "pass" and result["jev_backend"] == "openrouter_jev"
-    assert [name for name, _ in calls] == ["typesafe", "openrouter_jev"]
-    assert len(calls[0][1]["questions"]) == 1
-    assert calls[0][1]["state"] == calls[1][1]["state"]
-    assert calls[0][1]["questions"] == calls[1][1]["questions"]
-    assert calls[1][1]["model"] == "typesafe/jev-1.13"

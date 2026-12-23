@@ -317,8 +317,8 @@ Operation／checkpoint／work item 新事件在現有交易中寫完整 context�
 |---|---|
 | Journal.request_ted → task.ted_requested | caller reason[:1000] 是 prose；不符合固定 enum 就移除。 |
 | Journal.change → task.state（needs_ted／failed）及自訂 transition event | result 轉字串[:1000] 是 diagnostic prose；移除，保留 from/to 等機器狀態，已有 code 才顯示 code。 |
-| Journal.finish_minimal_review → task.minimal_review_decision | Journal 接受 caller reason，但 ModelRouter.MinimalReviewGate 只產生 diff_unavailable、diff_too_large、sensitive_path、jev_unavailable_or_invalid、jev_pass、low_confidence、jev_fail/risk/unsure；只保留這些精確 enum，其他 prose 移除。 |
-| Journal.submit → task.engine_decision | MinimalTaskRouter 的 jev_choice／jev_unavailable_or_invalid 保留；daemon 的 presplit_<provider> 是任意配置名稱組合，不追認 enum，移除。 |
+| 舊 journal 的 task.minimal_review_decision | 目前版本不再寫入此事件；早期版本的 minimal review gate 只產生 diff_unavailable、diff_too_large、sensitive_path、jev_unavailable_or_invalid、jev_pass、low_confidence、jev_fail/risk/unsure。摘要舊 journal 時只保留這些精確 enum，其他 prose 移除。 |
+| Journal.submit → task.engine_decision | 早期版本 Jev 引擎選擇寫入的 jev_choice／jev_unavailable_or_invalid（只見於舊 journal）保留；daemon 的 presplit_<provider> 是任意配置名稱組合，不追認 enum，移除。 |
 | Journal.command_operator_only → task.command_identity_conflict | caller diagnostic 是 prose；移除。Command reconciliation 的 source 是 caller attestation，不是 reason enum，按下表移除 scalar source。 |
 | Journal.add_branch → task.task_branch，Observation.relation/close_relations → relation.* | role 是機器角色；reason 常為 start、warm_reuse、vanished_replacement、replacement（既有 replacement 記錄）、recovered_start、recovered_failover、quota_failover、initial 或 PM fallback 的 quota_error/rate_limited/auth_error。這些保留；add_branch 未驗證的任意 reason 不因 role 有效而放行。Pending 的 null 保留，close 沿用同一 body。 |
 | Journal.revoke_task_capabilities → task.task_capabilities_revoked | 固定 warm_session_transfer 保留。 |

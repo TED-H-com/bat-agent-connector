@@ -2592,18 +2592,16 @@ async def test_a07_genuine_verifier_error_still_needs_ted(owned, mock, monkeypat
     assert d.journal.events(tid)[-1]["kind"] == "verification_error"
 
 
-@pytest.mark.parametrize("role", ["lead", "reviewer"])
 @pytest.mark.parametrize("control", ["pause", "version", "owner", "binding"])
-async def test_a07_tick_start_control_refusal_preserves_task_control(owned, mock, monkeypatch, role, control):
+async def test_a07_tick_start_control_refusal_preserves_task_control(owned, mock, monkeypatch, control):
     """A07: start adapters must not turn a pre-frame control refusal into an uncertain task."""
     d, tid = owned
     configure_verification_tick(d, tid, monkeypatch)
-    if role == "lead":
-        d.journal.db.execute("UPDATE tasks SET state='queued',session_id=NULL WHERE task_id=?", (tid,))
+    d.journal.db.execute("UPDATE tasks SET state='queued',session_id=NULL WHERE task_id=?", (tid,))
     entered, release = asyncio.Event(), asyncio.Event()
 
     async def starting(task_id):
-        return await d.coordinator._start(d.journal.get(task_id), role=role)
+        return await d.coordinator._start(d.journal.get(task_id))
 
     async def start(task, **kwargs):
         entered.set()
@@ -2629,7 +2627,7 @@ async def test_a07_tick_start_control_refusal_preserves_task_control(owned, mock
         await tick
     result = d.journal.get(tid)
     assert result["paused"] == current["paused"] and result["control_version"] == current["control_version"]
-    assert result["state"] == ("dispatching" if control == "owner" else "verifying" if role == "reviewer" else "queued")
+    assert result["state"] == ("dispatching" if control == "owner" else "queued")
     assert d.journal.commands(tid)[0]["status"] == ("intent" if control == "owner" else "cancelled")
     assert not writes(mock)
 

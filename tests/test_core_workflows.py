@@ -260,7 +260,6 @@ async def test_coordinator_verify_and_review(tmp_path, monkeypatch):
     adapter.run_verification = mock_run_verification
 
     coordinator = TaskCoordinator(journal, adapter)
-    coordinator.minimal_review_gate = lambda *args: None
 
     async def mock_route(*args, **kwargs):
         pass

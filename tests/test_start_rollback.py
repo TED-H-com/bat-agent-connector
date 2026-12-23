@@ -183,7 +183,7 @@ async def test_a10_task_lead_recover_start_recreates_a_confirmed_rollback_under_
     monkeypatch.setattr(adapter, 'available_agents', available)
     monkeypatch.setattr(orchestrate, 'session_start', non_retained)
     try:
-        result = await TaskCoordinator(journal, adapter)._start(task, role='lead')
+        result = await TaskCoordinator(journal, adapter)._start(task)
         command = next(c for c in journal.commands(task['task_id']) if c['kind'] == 'start_lead')
         sid = command['session_id']
         assert result['state'] == 'needs_ted' and command['status'] == 'rejected'

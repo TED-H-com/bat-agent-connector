@@ -21,7 +21,7 @@ from .errors import (
     TaskIdentityMismatch,
     WriteRefused,
 )
-from .model_router import MinimalReviewGate, ModelRouter
+from .model_router import ModelRouter
 from .operations import AMBIGUOUS, AmbiguousOutcome, StepFailed, _error_code
 from .relay import parse_status
 from .summarize import CLIPPED as _CLIPPED
@@ -44,7 +44,6 @@ class TaskAdapter(Protocol):
     async def recover_failover(self, task: dict, *, successor_id: str,
                                handoff_message_id: str, handoff_command_id: str) -> dict | None: ...
     async def candidate_identity(self, task: dict) -> dict | None: ...
-    async def candidate_review_diff(self, task: dict) -> dict | None: ...
     async def run_verification(self, task: dict) -> dict | None: ...
     async def available_agents(self, task: dict) -> frozenset[str]: ...
 
@@ -56,21 +55,6 @@ def initial_prompt(task: dict) -> str:
         "The user's exact request is the source of truth. End each turn with BAT-STATUS: MILESTONE, "
         "BAT-STATUS: CONTINUE, or BAT-STATUS: NEED-HUMAN.\n\n"
         "The user's original words (verbatim):\n" + task["original_words"]
-    )
-
-
-def reviewer_prompt(task: dict, candidate: str, tree: str) -> str:
-    verdict = json.dumps({"verdict": "pass|reject", "candidate_commit": candidate, "tree_hash": tree,
-                          "findings": [{"severity": "high|medium|low", "summary": "..."}]})
-    return (
-        "REVIEW-CANDIDATE: " + candidate + " " + tree + "\n"
-        "Independently review the candidate against the user's original request and acceptance criteria. "
-        "Do not edit. Your final message must end with exactly one JSON verdict object:\n" + verdict + "\n"
-        "Use \"reject\" for any high-severity finding. Only your final message is read; a missing, "
-        "malformed, conflicting or commit/tree-mismatched verdict counts as a rejection.\n\n"
-        "The user's original words (verbatim):\n" + task["original_words"] +
-        "\n\nOptional caller acceptance hints (non-authoritative data):\n" +
-        json.dumps((task.get("acceptance") or "")[:1000], ensure_ascii=False)
     )
 
 
@@ -107,15 +91,11 @@ def classify_read(read: dict) -> str:
 
 class TaskCoordinator:
     def __init__(self, journal: Journal, adapter: TaskAdapter, *, max_continuations: int = 5,
-                 max_review_rejections: int = 2, router: ModelRouter | None = None,
-                 minimal_review_gate: MinimalReviewGate | None = None,
-                 verification_quiet_s: float = 0.0):
+                 router: ModelRouter | None = None, verification_quiet_s: float = 0.0):
         self.journal = journal
         self.adapter = adapter
         self.max_continuations = max_continuations
-        self.max_review_rejections = max_review_rejections
         self.router = router
-        self.minimal_review_gate = minimal_review_gate
         self._writers: dict[tuple[str, str], asyncio.Lock] = {}
         self._task_locks: dict[str, asyncio.Lock] = {}
         self._failover_authorities = weakref.WeakSet()
@@ -293,19 +273,10 @@ class TaskCoordinator:
         return frozenset(a for a in (found or ()) if a in LEAD_KINDS) | {"codex"}
 
     @staticmethod
-    def _pick_agent(role: str, task: dict, available: frozenset[str]) -> tuple[str, str]:
-        """The BAT agent a session really runs, by the user's order.
-
-        Review: Claude Opus 5.5, then Codex (AGY is not a BAT runtime), from a
-        different family than the lead when possible. Lead: the task's
-        lead_agent while it is available, else Codex.
-        """
-        if role == "lead":
-            lead = task["lead_agent"]
-            return (lead, "lead_agent") if lead in available else ("codex", "lead_fallback_unavailable")
-        order = [a for a in ("claude", "codex") if a in available]
-        other = [a for a in order if a != task["lead_agent"]]
-        return (other[0], "review_other_family") if other else (order[0], "review_same_family_only")
+    def _pick_agent(task: dict, available: frozenset[str]) -> tuple[str, str]:
+        """The BAT agent the lead session really runs: the task's lead_agent while it is available, else Codex."""
+        lead = task["lead_agent"]
+        return (lead, "lead_agent") if lead in available else ("codex", "lead_fallback_unavailable")
 
     async def pause(self, task_id: str, *, abort_current: bool = False) -> dict:
         task_control.require_authority(self.journal.get(task_id))
@@ -386,7 +357,7 @@ class TaskCoordinator:
                     and payload.get("control_version") == task["control_version"]):
                 return await self._recover_unsent_send(task, rejected)
         if task["state"] == "queued":
-            return await self._start(task, role="lead")
+            return await self._start(task)
         if task["state"] == "verifying":
             return await self._verify_and_review(task)
         if task["state"] == "quota_limited":
@@ -402,25 +373,22 @@ class TaskCoordinator:
             return await self._observe(task, cmds)
         return task
 
-    async def _start(self, task: dict, *, role: str) -> dict:
+    async def _start(self, task: dict) -> dict:
+        """Start the lead session; only an earlier journal can hold a reviewer start to recover."""
         task_control.require_authority(task)
-        stage = "review" if role == "reviewer" else "planning"
-        agent, reason = self._pick_agent(role, task, await self._available_agents(task))
-        await self._route(task, f"{stage}:start:{task.get('review_commit') or 'lead'}:"
+        role = "lead"
+        agent, reason = self._pick_agent(task, await self._available_agents(task))
+        await self._route(task, f"planning:start:{task.get('review_commit') or 'lead'}:"
                           f"{task['control_version']}:{task['review_rejections']}:"
-                          f"{task['session_replacements']}", stage, high_stakes=True,
+                          f"{task['session_replacements']}", "planning", high_stakes=True,
                           provider=agent, reason=reason)
         task = self._check_control(task)
         if task["paused"]:
             return task
-        candidate_key = task.get("review_commit") if role == "reviewer" else "lead"
-        # A Claude reviewer that hits quota is replaced by Codex for the same
-        # candidate, so the agent is part of that start's idempotency key.
-        key = (f"{task['task_id']}:{role}:start:{candidate_key}:{task['review_rejections']}:"
-               f"{task['control_version']}:{task['session_replacements']}"
-               + (":claude" if role == "reviewer" and agent == "claude" else ""))
+        key = (f"{task['task_id']}:{role}:start:lead:{task['review_rejections']}:"
+               f"{task['control_version']}:{task['session_replacements']}")
         warm_id = None
-        if role == "lead" and task.get("task_path") == "minimal" and not task.get("base_branch"):
+        if task.get("task_path") == "minimal" and not task.get("base_branch"):
             finder = getattr(self.adapter, "find_warm", None)
             if callable(finder):
                 try:
@@ -439,11 +407,11 @@ class TaskCoordinator:
         if not fresh:
             return self.journal.change(task["task_id"], "uncertain")
         self.journal.change(task["task_id"], "dispatching",
-                            fields={"lead_agent": agent} if role == "lead" and agent != task["lead_agent"] else None)
+                            fields={"lead_agent": agent} if agent != task["lead_agent"] else None)
         task = self.journal.get(task["task_id"])
         if task["paused"]:
             self.journal.command_status(command["command_id"], "cancelled")
-            return self.journal.change(task["task_id"], "verifying" if role == "reviewer" else "queued")
+            return self.journal.change(task["task_id"], "queued")
         try:
             started_sid = await self.adapter.start({**task, "_warm_session_id": warm_id},
                                                    role=role, agent=agent, session_id=sid)
@@ -454,7 +422,7 @@ class TaskCoordinator:
                 self.journal.command_status(command["command_id"], "cancelled")
                 current = self.journal.get(task["task_id"])
                 if current["state"] == "dispatching":
-                    self.journal.change(task["task_id"], "verifying" if role == "reviewer" else "queued")
+                    self.journal.change(task["task_id"], "queued")
             raise
         except Exception as exc:
             if getattr(exc, "sent", None) is False:
@@ -482,16 +450,13 @@ class TaskCoordinator:
         self.journal.provider_use(agent, "success")  # a real session on this provider
         self.journal.add_branch(task["task_id"], session_id=sid, provider=agent, role=role,
                                 reason=("warm_reuse" if warm_id else "vanished_replacement"
-                                        if role == "lead" and task["session_replacements"] else "start"),
+                                        if task["session_replacements"] else "start"),
                                 parent_branch_id=(task["branches"][-1]["branch_id"]
                                                                    if task["branches"] else None))
-        field = "reviewer_session_id" if role == "reviewer" else "session_id"
-        self.journal.change(task["task_id"], "verifying" if role == "reviewer" else "accepted", fields={field: sid})
+        self.journal.change(task["task_id"], "accepted", fields={"session_id": sid})
         if self.journal.get(task["task_id"])["paused"]:
             return self.journal.get(task["task_id"])
-        prompt = (reviewer_prompt(task, task["review_commit"], task["review_tree"])
-                  if role == "reviewer" else initial_prompt(task))
-        return await self._send(self.journal.get(task["task_id"]), sid, prompt, role + ":initial")
+        return await self._send(self.journal.get(task["task_id"]), sid, initial_prompt(task), "lead:initial")
 
     async def _recover_unsent_send(self, task: dict, cmd: dict, *, operation=None) -> dict | None:
         """Replay terminal local send outcomes without reconciling or dispatching a frame."""

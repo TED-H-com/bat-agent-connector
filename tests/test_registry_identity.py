@@ -79,7 +79,7 @@ async def test_a10_lead_invoke_error_is_fenced_and_recovers_one_registry_row(
         attempts = error_after_creation(mock)
         core = TaskCoordinator(journal, adapter)
         try:
-            result = await core._start(task, role="lead")
+            result = await core._start(task)
             command = next(c for c in journal.commands(task["task_id"]) if c["kind"] == "start_lead")
             sid = command["session_id"]
             assert result["state"] == "uncertain" and command["status"] == "uncertain"

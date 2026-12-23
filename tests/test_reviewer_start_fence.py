@@ -11,7 +11,7 @@ from bat_agent_connector import confinement, registry, task_bat
 from bat_agent_connector.errors import ConnectionLost
 from bat_agent_connector.task_core import TaskCoordinator
 from tests.test_confinement import MANAGED
-from tests.test_confinement_recovery import reviewer_adapter
+from tests.test_confinement_recovery import earlier_unsettled_reviewer_start, reviewer_adapter
 
 
 def unreadable_meta(kind):
@@ -20,24 +20,18 @@ def unreadable_meta(kind):
     return None if kind == "null" else ["fixture non-dict metadata"]
 
 
-async def prepare_reviewer(fleet, mock, journal, monkeypatch, agent):
+async def prepare_reviewer(fleet, mock, journal, monkeypatch):
     adapter, task = reviewer_adapter(fleet, mock, journal, monkeypatch)
     journal.change(task["task_id"], "dispatching")
     task = journal.change(task["task_id"], "verifying", fields={
-        "session_id": task["session_id"], "lead_agent": "claude" if agent == "codex" else "codex",
-        "review_commit": "a" * 40, "review_tree": "b" * 40})
-
-    async def available(_task):
-        return frozenset({agent})
-
-    monkeypatch.setattr(adapter, "available_agents", available)
+        "session_id": task["session_id"], "review_commit": "a" * 40, "review_tree": "b" * 40})
     return adapter, task
 
 
 async def unsettled_reviewer(fleet_factory, mock, controller_context, monkeypatch, *, agent, reply, readback):
     fleet = fleet_factory(writes=True, orchestrate=True, safety={"write_min_interval_s": 0}, **MANAGED)
     journal, _ = controller_context
-    adapter, task = await prepare_reviewer(fleet, mock, journal, monkeypatch, agent)
+    adapter, task = await prepare_reviewer(fleet, mock, journal, monkeypatch)
     client = fleet.client("h1")
     invoke = client.invoke
     reads = []
@@ -64,7 +58,8 @@ async def unsettled_reviewer(fleet_factory, mock, controller_context, monkeypatc
     monkeypatch.setattr(client, "invoke", lose_start_reply)
     core = TaskCoordinator(journal, adapter)
     try:
-        result = await core._start(task, role="reviewer")
+        # An earlier release sent this reviewer start; only its recovery remains.
+        result, _ = await earlier_unsettled_reviewer_start(journal, adapter, task, "review-unsettled", agent)
         command = next(c for c in journal.commands(task["task_id"]) if c["kind"] == "start_reviewer")
         sid = command["session_id"]
         row = copy.deepcopy(registry.get("h1", sid))
@@ -166,7 +161,7 @@ async def test_lead_lost_reply_retry_is_fenced_until_readback_recovers(
     monkeypatch.setattr(client, "invoke", lost_ack)
     core = TaskCoordinator(journal, adapter)
     try:
-        result = await core._start(task, role="lead")
+        result = await core._start(task)
         command = next(c for c in journal.commands(task["task_id"]) if c["kind"] == "start_lead")
         sid = command["session_id"]
         assert result["state"] == "uncertain" and command["status"] == "uncertain"
