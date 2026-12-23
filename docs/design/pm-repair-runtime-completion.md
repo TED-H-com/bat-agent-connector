@@ -46,6 +46,13 @@ original one input must match its saved digest and its original native completed
 turn must identify the same SDK thread. Pages and original receipt recovery are
 idempotent; this reader has no input, interrupt or start path.
 
+Codex and, on hosts advertising [`agentTurnIds`](../PROTOCOL.md#antigravity-and-grok),
+Antigravity and Grok can supply the required native turn identity. A missing
+`payload.turnId` leaves capacity held. Claude starts remain eligible but their
+terminals lack that ID. If a program stops early, its stop reason in `claude:result`
+does not override a `completed` terminal. This establishes only that the turn
+ended. Delivery, quality and candidate checks still apply.
+
 Before release, the original repository child, original publication and policy
 ceiling result must be terminal, with no other active or uncertain derived effect.
 The saved quality assessment must independently contain the adopted passing

@@ -23,8 +23,9 @@ keeps the session and worktree for review and withholds the initial prompt.
 Confined Antigravity and Grok starts require a verified host account. Each program decides when to
 ask for approval. BAT's `permissionMode` controls its answer to a request and cannot require a request.
 This also applies to PM work starts and adoption with a start. Subsequent work messages use the exact
-echo ID to identify the turn. Batch execution and maintenance repairs require a native turn ID that
-these programs do not supply, so those operations accept Claude and Codex only.
+echo ID to identify the turn. Batch execution and maintenance repairs can use these programs
+when the host advertises `agentTurnIds`. Otherwise the child fails before preparation with
+`AGENT_TURN_IDS_NOT_OFFERED`. Start the package as a single session or choose Claude or Codex.
 
 ## What BAT 3.2.12 does (upstream source)
 

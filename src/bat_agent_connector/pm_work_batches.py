@@ -162,8 +162,7 @@ def _selection(ops, principal, wid, params):
         pm_package_handoff._matches(package['document'], handoff['target'], handoff['params'], handoff['preconditions'])
         from . import repository_sync
         try:
-            repository_sync.admit(ops, principal, handoff['target'], handoff['params'], handoff['preconditions'],
-                                  require_native_turn=True)
+            repository_sync.admit(ops, principal, handoff['target'], handoff['params'], handoff['preconditions'])
         except OperationError as exc:
             if exc.code != 'PM_PACKAGE_NOT_READY':
                 raise

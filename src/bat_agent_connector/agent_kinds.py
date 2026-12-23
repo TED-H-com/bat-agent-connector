@@ -21,8 +21,6 @@ PROGRAM_KINDS = ("agy", "grok")
 # never delivers a repeated ID twice, supports soft interrupt and applies one
 # permission mode at once. Codex has none of these four properties.
 SIDECAR_KINDS = ("claude",) + PROGRAM_KINDS
-# Batch and maintenance completion require a native turn ID in the terminal event.
-NATIVE_TURN_KINDS = ("claude", "codex")
 
 # BAT preset of a managed session: (kind, in a new worktree) -> preset.
 PRESETS = {

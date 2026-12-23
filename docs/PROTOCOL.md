@@ -132,7 +132,9 @@ On `bac/1` connections with `agents: true`, `bac:agents` takes `{}` and returns 
 its offers. The [host contract](design/host-contracts.md#program-session-starts) defines validation.
 Before preparing a session, the Connector requires the exact agent and preset. `AGENT_NOT_OFFERED`
 covers absent BAC, a missing or disabled feature, and a missing agent or preset. `AGENT_NOT_INSTALLED`
-means `available: false`. Both are final unsent failures. A failed read also prevents starting and
+means `available: false`. For a batch or maintenance repair, an installed program also requires
+`agentTurnIds` on the connection that answered discovery. Without it the start fails with
+`AGENT_TURN_IDS_NOT_OFFERED`. All three are final unsent failures. A failed read also prevents starting and
 preserves the read error. The HTTP operation exposes `error_code` and the MCP start error carries
 `operation_error_code`. Reuse the existing operation ID and key after a lost response.
 

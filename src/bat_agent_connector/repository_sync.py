@@ -21,7 +21,7 @@ from . import (
     task_control,
     work_items,
 )
-from .agent_kinds import NATIVE_TURN_KINDS, PRESETS, SESSION_KINDS, listed
+from .agent_kinds import PRESETS, SESSION_KINDS, UNLISTED_AGENT
 from .operations import RERUN, ActionDef, AmbiguousOutcome, NeedsAttention, OperationError, StepFailed
 
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -115,7 +115,7 @@ def check_ref(ref):
     return branch
 
 
-def admit(ops, principal, target, params, pre, *, require_native_turn=False):
+def admit(ops, principal, target, params, pre):
     configured(ops, target)
     expected = {"repository_id", "binding_digest"} | ({"expected_project_version"} if "project_id" in params else set())
     if "work_item_id" in params:
@@ -129,9 +129,8 @@ def admit(ops, principal, target, params, pre, *, require_native_turn=False):
             or type(pre["repository_id"]) is not int or pre["repository_id"] <= 0
             or not isinstance(pre["binding_digest"], str) or not DIGEST.fullmatch(pre["binding_digest"])):
         raise OperationError("INVALID_PARAMS", "full source SHA, repository ID and binding digest required", 422)
-    kinds = NATIVE_TURN_KINDS if require_native_turn else SESSION_KINDS
-    if params.get("agent", "claude") not in kinds:
-        raise OperationError("INVALID_PARAMS", f"agent must be {listed(kinds)}", 422)
+    if params.get("agent", "claude") not in SESSION_KINDS:
+        raise OperationError("INVALID_PARAMS", UNLISTED_AGENT, 422)
     for key, limit in (("prompt", 12000), ("title", 256), ("model", 256)):
         if key == "prompt" or key in params:
             if not isinstance(params.get(key), str) or not params[key].strip() or len(params[key]) > limit:
@@ -216,13 +215,22 @@ def receipt(ctx, name):
     return json.loads(row[0]) if row else None
 
 
+def _requires_turn_ids(ctx):
+    from . import pm_execution_runtime, pm_maintenance_repair_runtime
+
+    # Validate both private relations, including any unproven claim.
+    batch = pm_execution_runtime.relation(ctx.service, ctx.op)
+    repair = pm_maintenance_repair_runtime._parent_for_execution(ctx.service, ctx.op)
+    return batch is not None or repair is not None
+
+
 async def resolve(ctx):
     from .pm_package_handoff import guard as pm_guard
     pm_guard(ctx)
     project_context(ctx.service, ctx.target, ctx.params, ctx.preconditions, operation_id=ctx.operation_id)
     agent = ctx.params.get("agent", "claude")
     await confinement.guard_start_agent(ctx.service.context["fleet"], ctx.target["host"], agent, PRESETS[agent, False],
-                                        operation=True, continuation=True)
+                                        operation=True, continuation=True, require_turn_ids=_requires_turn_ids(ctx))
     selected = await source_preview(ctx.service, {**ctx.target, "source_ref": ctx.params["source_ref"]})
     if selected["source_sha"] != ctx.params["source_sha"]:
         raise StepFailed("REPOSITORY_REF_CHANGED", "selected published head changed")

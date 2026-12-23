@@ -11,7 +11,7 @@ metadata:
   generator_version: "1"
   adapter: "hermes"
   canonical_source: "skills/bat-agent-connector/SKILL.md"
-  canonical_sha256: "922420386001cc2ab6ebcf78f43d48f5514af5fdc8a34ee76aa5dae648abf7bf"
+  canonical_sha256: "579245209a0955cb37006cf20751d0a607349e66111310bec934f2f5f8c0a9a8"
   hermes:
     tags: [bat, better-agent-terminal, claude-code, codex, antigravity, grok, mcp, supervision, worktree, orchestration]
     category: autonomous-ai-agents
@@ -1455,8 +1455,9 @@ prompt; omit it for a prompt-free session. Follow the discovered schema. For Ant
 the selected host must offer the exact preset and have the program installed. `AGENT_NOT_OFFERED`
 and `AGENT_NOT_INSTALLED` mean no start was sent. A failed discovery read also blocks the start.
 `START_SESSION_MISMATCH` keeps the session without sending the prompt. Inspect the original
-operation before taking any further action. Batch execution and maintenance repairs require a native
-turn ID and accept only Claude and Codex.
+operation before taking any further action. For batches and maintenance repairs with these
+programs, the host must advertise `agentTurnIds`. Otherwise the child fails before preparation
+with `AGENT_TURN_IDS_NOT_OFFERED`. Start the package as a single session or choose Claude or Codex.
 The new session uses an independent worktree; `use_worktree=false` is refused. Do not supply a
 session ID, task ID or local cwd, or move work to another host implicitly.
 

@@ -381,27 +381,31 @@ async def start_account(fleet, host: str, *, confined_agent: str | None = None) 
 
 
 async def guard_start_agent(fleet, host: str, agent: str | None, preset: str | None, *, operation: bool = False,
-                            continuation: bool = False) -> None:
+                            continuation: bool = False, require_turn_ids: bool = False) -> None:
     """Older hosts silently start Claude for unrecognized presets. Check before preparation or resume."""
     if agent not in PROGRAM_KINDS:
         return
     try:
-        rows = (await fleet.client(host).bac_agents())["agents"]
+        catalog = await fleet.client(host).bac_agents()
     except (BatError, OSError, asyncio.TimeoutError) as exc:
         if isinstance(exc, BacUnavailable) or (isinstance(exc, BacReplyError) and exc.code in {
                 "UNSUPPORTED_FEATURE", "UNKNOWN_CHANNEL", "CONTEXT_NOT_SUPPORTED"}):
-            rows = []
+            catalog = {"agents": []}
         elif operation:
             # A lost discovery reply cannot mean that a start reached transport.
             from .operations import StepFailed
             raise StepFailed(getattr(exc, "code", None) or "START_NOT_SENT", str(exc)) from exc
         else:
             raise
-    offered = next((row for row in rows if row["id"] == agent), None)
+    offered = next((row for row in catalog["agents"] if row["id"] == agent), None)
     if not offered or preset not in offered["presets"]:
         raise ConfinementRefused("AGENT_NOT_OFFERED", f"The host does not offer {preset}", sent=False)
     if not offered["available"]:
         raise ConfinementRefused("AGENT_NOT_INSTALLED", f"The host could not find the {agent} program", sent=False)
+    if require_turn_ids and catalog.get("turn_ids") is not True:
+        raise ConfinementRefused("AGENT_TURN_IDS_NOT_OFFERED",
+            f"This host does not provide turn IDs for {agent} sessions. Batches and maintenance repairs need them. "
+            "Start the package as a single session or choose Claude or Codex.", sent=False)
     if continuation:
         # A continuation prepares its own clone/worktree before entering the ordinary start path.
         await start_decision(fleet, host, agent, confined=True)

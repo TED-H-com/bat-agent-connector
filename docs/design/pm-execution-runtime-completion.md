@@ -28,6 +28,14 @@ epoch, later or pending input, abort, changed confinement, changed registry
 incarnation or unproven candidate retains the original reservation. The reader
 may resume at its saved cursor; it never repairs an unknown input by resending.
 
+Codex supplies a native turn ID. Antigravity and Grok can also be confirmed on
+hosts advertising [`agentTurnIds`](../PROTOCOL.md#antigravity-and-grok).
+A missing `payload.turnId` leaves completion unconfirmed even on such a host.
+Claude sessions remain eligible to start but their terminals lack the required ID.
+A program can stop early and report its stop reason in `claude:result`. When the
+host reports `completed`, the turn is over. The result and candidate checks below
+still determine whether the work qualifies.
+
 The batch entry's explicitly recorded immutable result evidence supplies the
 fixed candidate and its original proof. The registered condition remains
 distinct: `fixed_revision_verification` is not semantic acceptance, while

@@ -274,7 +274,9 @@ Continuations prepare their own worktree and use the plain preset. A host withou
 can run Claude for an unfamiliar preset.
 
 An absent offer, missing preset or unavailable feature returns `AGENT_NOT_OFFERED`.
-`available: false` returns `AGENT_NOT_INSTALLED`. These are final failures before dispatch.
+`available: false` returns `AGENT_NOT_INSTALLED`. Batch and maintenance repair children
+then require `turn_ids: true` for these programs. Otherwise `source.resolve` returns
+`AGENT_TURN_IDS_NOT_OFFERED` before preparing any resources. These are final failures before dispatch.
 A failed discovery read preserves its error and blocks dispatch. Neither Claude nor Codex
 requires this read. A confined program start additionally requires a verified host account
 because the program controls when to ask for approval.

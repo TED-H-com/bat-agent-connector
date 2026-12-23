@@ -77,8 +77,9 @@ blank to use the default if the host has no model list.
 
 Antigravity and Grok decide when to ask for approval. In an idle session,
 **Session permissions** changes how BAT answers those requests. A confined
-start requires a host account verified by Connector. Batches and maintenance
-repairs require Claude or Codex.
+start requires a host account verified by Connector. You can use Antigravity or Grok for a batch
+or maintenance repair if the host supplies turn IDs for these agents. On other hosts,
+start the package as a single session or choose Claude or Codex.
 
 If the host withdraws an agent or cannot find its program, Connector refuses
 the start before creating a worktree. If the host reports an unexpected

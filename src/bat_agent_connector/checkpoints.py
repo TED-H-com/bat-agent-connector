@@ -567,7 +567,7 @@ async def start_in_worktree(ctx: OpContext, *, host: str, workspace: str, agent:
                 _start_frame_check=frame_check, _creation_fields=creation_fields,
                 _on_reservation=record_reservation if creation_fields is not None else None)
         except confinement.ConfinementRefused as exc:
-            if exc.code in {"AGENT_NOT_OFFERED", "AGENT_NOT_INSTALLED"}:
+            if exc.code in {"AGENT_NOT_OFFERED", "AGENT_NOT_INSTALLED", "AGENT_TURN_IDS_NOT_OFFERED"}:
                 raise  # Final refusal, even if the offer changed after preparation.
             if (exc.sent is False or exc.code in confinement.START_IDENTITY_MISMATCH_CODES
                     or exc.code in {"CONFINEMENT_MISMATCH", "CONFINEMENT_START_UNSETTLED", "START_IN_PROGRESS"}):
