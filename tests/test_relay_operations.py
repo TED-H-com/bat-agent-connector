@@ -429,3 +429,12 @@ async def test_new_task_ownership_after_manual_selection_refuses_fallback_frame(
     out = await create(d, target={'host': 'h1', 'session_id': source}, params={'message': WORDS, 'start_if_missing': True})
     assert out['status'] == 'failed' and not api.write_frames(mock), out
     assert out['error_code'] == 'TASK_OWNED_CONTROL_REQUIRED'
+
+
+async def test_unsupported_relay_names_all_managed_agents(daemon, mock):
+    mock.ws_doc['terminals'][0]['agentPreset'] = 'unknown'
+    adopt(SID, agent_preset='unknown')
+    out = await create(daemon)
+    assert out['error_code'] == 'RELAY_AGENT_UNSUPPORTED', out
+    assert not api.write_frames(mock)
+    assert out['status_reason'] == 'relay supports managed claude, codex, agy or grok only'

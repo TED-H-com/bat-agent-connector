@@ -16,7 +16,7 @@ from . import (
     session_permissions,
     task_control,
 )
-from .agent_kinds import SESSION_KINDS
+from .agent_kinds import SESSION_KINDS, listed
 from .errors import ResourceReadOnly, TaskControlRefused
 from .operations import RERUN, ActionDef, Cancelled, NeedsAttention, OperationError, StepFailed, Wait
 from .relay import build_relay
@@ -253,7 +253,7 @@ async def select(ops, target, params, pre, *, ctx=None):
                 'source_branch': branch, 'base_commit': head}
     kind = service.agent_kind(tab.get('agentPreset'))
     if kind not in SESSION_KINDS:
-        raise StepFailed('RELAY_AGENT_UNSUPPORTED', 'relay supports managed Claude or Codex only')
+        raise StepFailed('RELAY_AGENT_UNSUPPORTED', f'relay supports managed {listed(SESSION_KINDS)} only')
     bound_task = task_binding(api_actions._admit_session(ops, None, {'host': host, 'session_id': sid}, {}, pre))
     original = record(host, sid)
     check_source(pinned)
