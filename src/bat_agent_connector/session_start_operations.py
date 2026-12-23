@@ -551,7 +551,7 @@ async def _run(ctx):
                     return None
                 if registry.get_turn(host, sid, mid):
                     return {'host': host, 'session_id': sid, 'message_id': mid, 'accepted': True, 'settled_by': 'accepted_turn_record'}
-                state = await service._live_state(client, sid, 'claude', await service._meta(client, sid))
+                state = await service._live_state(client, sid, 'claude', await service._meta(client, sid), mid)
                 if any(isinstance(m, dict) and m.get('role') == 'user' and m.get('id') == mid and m.get('content') == prompt
                        for m in (state or {}).get('messages', [])):
                     return {'host': host, 'session_id': sid, 'message_id': mid, 'accepted': True, 'settled_by': 'exact_echo'}

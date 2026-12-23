@@ -20,7 +20,7 @@ from .operations import (
     StepFailed,
     Wait,
 )
-from .relay import build_relay, parse_fanout, status_footer
+from .relay import build_relay, latest_fanout, parse_fanout, status_footer
 from .safety import Audit, audit_error_outcome
 
 ACTIONS = frozenset({'fanout.plan', 'fanout.start'})
@@ -118,8 +118,7 @@ async def resolve(ops, action, target, params, *, ctx=None):
         before = relay.record(host, sid)
         relay.check_source(pinned)
         read = await service.session_read(fleet, host, sid, last_n=6, max_chars=60000, max_message_chars=40000)
-        replies = [m.get('text') or '' for m in reversed(read['messages']) if m.get('role') not in ('user', 'system')]
-        block = next((t for t in replies if 'bat-fanout' in t.lower()), None)
+        block = latest_fanout(read)
         parsed = parse_fanout(block, cap)
         selector = selector or tab.get('workspaceId')
         meta = await service._meta(client, sid)

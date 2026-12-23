@@ -25,7 +25,7 @@ from .fleet import Fleet
 from .iso_time import parse_datetime
 from .redact import redact
 from .safety import Audit, audit_error_outcome, audit_reply_outcome
-from .summarize import clip, is_tool, iso_local, summarize_message, summarize_pending, ts_to_ms
+from .summarize import CLIPPED, clip, is_tool, iso_local, summarize_message, summarize_pending, ts_to_ms
 
 MAX_LAST_N = 100
 MAX_READ_CHARS = 60_000
@@ -562,11 +562,25 @@ def _is_user(m: dict) -> bool:
     return m.get("role") == "user" or m.get("type") == "user"
 
 
-async def _live_state(c: BatClient, sid: str, kind: str | None, meta: dict | None) -> dict | None:
+async def _live_state(
+    c: BatClient, sid: str, kind: str | None, meta: dict | None, marker: Any = None,
+) -> dict | None:
     if not _state_safe(kind, meta):
         return None
-    st = await c.invoke("claude:get-session-state", {"sessionId": sid})
-    return st if isinstance(st, dict) else None
+    if marker is None:
+        st = await c.invoke("claude:get-session-state", {"sessionId": sid})
+        return st if isinstance(st, dict) else None
+
+    def echo(row):
+        return _is_user(row) and row.get("id") == marker
+
+    history = await live_history.read(
+        c, sid, need=lambda h: not any(echo(m) for m in h.rows),
+        details=lambda h: filter(echo, h.rows),
+    )
+    if history.key or history.issue:
+        return {**(history.state or {}), "messages": [] if history.issue else history.rows}
+    return history.state
 
 
 def _progress_after(state: dict | None, meta: dict | None, cursor: dict, turn: dict | None = None) -> dict:
@@ -625,7 +639,7 @@ async def _find_turn_marker(
     for i in range(tries):
         try:
             meta = await _meta(c, sid)
-            st = await _live_state(c, sid, kind, meta)
+            st = await _live_state(c, sid, kind, meta, message_id)
         except BatError:
             st = None
         for m in reversed([m for m in (st or {}).get("messages") or [] if isinstance(m, dict)]):
@@ -652,6 +666,7 @@ async def session_read(
     index_reading: bool = False,
     *,
     turn_slice: bool = False,
+    review_users: bool = False,
 ) -> dict:
     last_n = max(1, min(MAX_LAST_N, int(last_n)))
     offset = max(0, int(offset))
@@ -673,11 +688,13 @@ async def session_read(
         return reversed(history.rows[:max(0, end)])
 
     def need_live(history):
-        if index_reading or turn_slice or after not in (None, ""):
+        if review_users or index_reading or turn_slice or after not in (None, ""):
             return True
         return sum(visible_row(m) for m in requested(history)) < last_n
 
     def details(history):
+        if review_users:
+            return filter(_is_user, history.rows)
         if turn_slice:
             return reversed(history.rows)
         if index_reading:
@@ -712,7 +729,7 @@ async def session_read(
     def need_archive() -> bool:
         if history.issue or history.before:
             return False
-        if index_reading:
+        if index_reading or (review_users and history.key):
             return not archive_complete
         if isinstance(after, str) and (after.startswith("batc-") or turn):
             return not any(m.get("id") == after and _is_user(m) for m in newest_first)
@@ -759,6 +776,13 @@ async def session_read(
         else:
             selected = [m for m in selected if _msg_ms(m) > turn.get("boundary_ms", 0)]
     slice_info: dict[str, Any] = {}
+    if review_users and (history.key or history.issue):
+        users = [m for m in chronological if _is_user(m)]
+        slice_info["_review_users"] = []
+        if archive_complete and not history.incomplete and len(users) == 1 and not live_history.preview(users[0]):
+            user = summarize_message(users[0], include_tools=False, max_chars=max_message_chars)
+            if user:
+                slice_info["_review_users"].append(user)
     if turn_slice:
         slice_items = [
             s
@@ -804,6 +828,8 @@ async def session_read(
         has_more = has_more or bool(history.before or history.issue or archive_reason)
     if history.issue:
         slice_info["history_issue"] = history.issue
+    elif history.had_previews and any(CLIPPED.search(m["text"]) for m in out_msgs):
+        slice_info["history_issue"] = "detail_bounded"
     pending = None
     if state:
         pending = summarize_pending(state.get("pendingAskUser"), "ask_user") or summarize_pending(
@@ -980,7 +1006,7 @@ async def _wait_after(
 
     async def check() -> dict:
         meta = await _meta(c, sid)
-        state = await _live_state(c, sid, kind, meta)
+        state = await _live_state(c, sid, kind, meta, after)
         cursor = _cursor(after, [m for m in (state or {}).get("messages") or [] if isinstance(m, dict)],
                          exact_id=turn is not None)
         marker.update(cursor or {})

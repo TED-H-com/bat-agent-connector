@@ -24,6 +24,7 @@ from .errors import (
 from .model_router import MinimalReviewGate, ModelRouter
 from .operations import AMBIGUOUS, AmbiguousOutcome, StepFailed, _error_code
 from .relay import parse_status
+from .summarize import CLIPPED as _CLIPPED
 from .task_journal import Journal
 from .task_recipes import limits, verification_reworks
 
@@ -73,7 +74,6 @@ def reviewer_prompt(task: dict, candidate: str, tree: str) -> str:
     )
 
 
-_CLIPPED = re.compile(r" \u2026\[\+\d+ chars\]\s*$")
 _HIGH_LINE = re.compile(r"(?im)^\s*(?:[-*]\s*)?(?:high|critical)(?:[- ]severity)?\s*:(?!\s*(?:none|n/?a|0)\b)")
 _HIGH_SEVERITIES = {"high", "critical", "blocker"}
 
@@ -138,7 +138,8 @@ _QUOTA = re.compile(r"quota (?:exhausted|exceeded)|usage limit reached|out of cr
 def classify_read(read: dict) -> str:
     if read.get("pending"):
         return "waiting_permission" if read["pending"].get("kind") == "permission" else "needs_ted"
-    output = "\n".join(str(m.get("text") or "") for m in read.get("messages") or [] if m.get("role") != "user")
+    output = "\n".join(str(m.get("text") or "") for m in read.get("messages") or []
+                       if m.get("role") != "user" and not (read.get("history_issue") and _CLIPPED.search(str(m.get("text") or ""))))
     if _QUOTA.search(output):
         return "quota_limited"
     if read.get("turn_done") is not True:

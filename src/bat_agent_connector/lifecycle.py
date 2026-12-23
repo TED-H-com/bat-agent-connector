@@ -21,7 +21,7 @@ import time
 import uuid
 from typing import Any
 
-from . import confinement, registry, resource_policy, service, task_control, verification
+from . import confinement, live_history, registry, resource_policy, service, task_control, verification
 from .agent_kinds import SESSION_KINDS
 from .errors import (
     BatError,
@@ -46,7 +46,7 @@ from .orchestrate import (
 from .orchestrate import (
     _guard as _orch_guard,
 )
-from .relay import build_relay, parse_fanout, parse_status, status_footer
+from .relay import build_relay, latest_fanout, parse_fanout, parse_status, status_footer
 from .safety import Audit, audit_error_outcome, audit_reply_outcome
 from .service import (
     _err,
@@ -61,7 +61,7 @@ from .service import (
 from .service import (
     _guard as _write_guard,
 )
-from .summarize import clip, is_tool, iso_local, ts_to_ms
+from .summarize import CLIPPED, clip, is_tool, iso_local, ts_to_ms
 from .triage import (
     QUOTA_PATTERNS,
     _msg_text,
@@ -318,9 +318,9 @@ async def _first_user_prompt(c, sid: str, fallback_msgs: list[dict]) -> str | No
         for role, t in _texts(msgs):
             if role == "user":
                 return t
-    for role, t in _texts(fallback_msgs):
-        if role == "user":
-            return t
+    for message in await live_history.beginning(c, sid, fallback_msgs):
+        if _role(message) == "user" and (text := _msg_text(message)):
+            return None if live_history.preview(message) else text
     return None
 
 
@@ -1044,7 +1044,7 @@ def risk_checks(diff: str) -> list[str]:
 def test_evidence(msgs: list[dict]) -> dict:
     runs = []
     for m in msgs:
-        if not is_tool(m):
+        if not is_tool(m) or live_history.preview(m):
             continue
         inp = m.get("input")
         cmd = inp.get("command") if isinstance(inp, dict) else (inp if isinstance(inp, str) else None)
@@ -1117,7 +1117,7 @@ def _final_output(msgs: list[dict]) -> str:
     for m in reversed(msgs):
         t = _msg_text(m)
         if t and _role(m) not in ("user", "system"):
-            return t
+            return "" if live_history.preview(m) else t
     return ""
 
 
@@ -1610,9 +1610,11 @@ async def _quota_stopped(fleet: Fleet, host: str, sid: str) -> bool:
     from .service import session_read
     from .triage import QUOTA_PATTERNS, match_any
 
-    msgs = (await session_read(fleet, host, sid, last_n=2))["messages"]
+    read = await session_read(fleet, host, sid, last_n=2)
+    msgs = read["messages"]
     last = next((m for m in reversed(msgs) if m.get("role") not in ("user", "system")), None)
-    return bool(last and match_any(QUOTA_PATTERNS, last.get("text") or ""))
+    text = (last or {}).get("text") or ""
+    return bool(not (read.get("history_issue") and CLIPPED.search(text)) and match_any(QUOTA_PATTERNS, text))
 
 
 async def session_relay(
@@ -1762,8 +1764,7 @@ async def fanout_from_plan(
 
     r = await session_read(fleet, host, session_id, last_n=6, max_chars=60_000, max_message_chars=40_000)
     ws_name = workspace or r.get("workspace")
-    replies = [m.get("text") or "" for m in reversed(r["messages"]) if m.get("role") not in ("user", "system")]
-    src = next((t for t in replies if "bat-fanout" in t.lower()), None)
+    src = latest_fanout(r)
     if src is None:
         raise WriteRefused("no ```bat-fanout block in the session's recent replies (not finished yet?)")
     cap = fleet.config.safety.max_start_per_call

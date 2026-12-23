@@ -113,7 +113,7 @@ async def test_echo_readback_sees_original_prompt(mock, fleet_factory):
     live = paged(mock)
     live[0] = dict(large("request"), role="user", id=MARKER)
     client = fleet_factory().client("h1")
-    state = await service._live_state(client, SID, "claude", mock.metas[SID])
+    state = await service._live_state(client, SID, "claude", mock.metas[SID], MARKER)
     assert state["messages"][0] == live[0]
     marker = await service._find_turn_marker(client, SID, "claude", MARKER, None, tries=1)
     assert marker["marker_source"] == "sent_message"
@@ -360,3 +360,38 @@ async def test_archive_overlap_does_not_repeat_on_next_offset(mock, fleet_factor
     assert [m["id"] for m in older["messages"] + page["messages"]] == [
         *(f"old-{i}" for i in range(1, 8)), "r0",
     ]
+
+
+async def test_preview_quota_cannot_change_task_state(mock, fleet_factory):
+    live = paged(mock, 1)
+    mock.unavailable_rows.add((SID, 0))
+    live[0] = large("quota exhausted")
+    result = await read(fleet_factory())
+    assert task_core.classify_read(result) == "running"
+
+
+async def test_unavailable_newer_plan_cannot_replay_an_older_plan(mock, fleet_factory):
+    live = paged(mock, 2)
+    mock.unavailable_rows.add((SID, 1))
+    live[0]["content"] = PLAN
+    live[1] = dict(large("x" * 5000 + PLAN), id="newer")
+    with pytest.raises(BatError):
+        await lifecycle.fanout_from_plan(fleet_factory(), "h1", SID, dry_run=True)
+
+
+async def test_unavailable_status_cannot_prove_completion(mock, fleet_factory):
+    live = paged(mock, 1)
+    live[0] = large("BAT-STATUS: MILESTONE done")
+    mock.unavailable_rows.add((SID, 0))
+    snap = await triage.session_snapshot(fleet_factory().client("h1"), {"id": SID}, mock.metas[SID])
+    assert triage.classify_messages(snap["messages"])["state"] == "unknown"
+    assert not lifecycle._final_output(snap["messages"])
+
+
+async def test_legacy_quota_and_plan_keep_their_previous_text_limits(mock, fleet_factory):
+    fleet = fleet_factory()
+    mock.states[SID]["messages"] = [dict(rows(1)[0], content="quota exhausted\n" + PLAN + "x" * 45000)]
+    assert await lifecycle._quota_stopped(fleet, "h1", SID)
+    assert task_core.classify_read(await read(fleet)) == "quota_limited"
+    result = await lifecycle.fanout_from_plan(fleet, "h1", SID, dry_run=True)
+    assert result["plan"][0]["prompt"] == "build"

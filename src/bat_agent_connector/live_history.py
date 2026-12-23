@@ -53,6 +53,16 @@ class History:
     skipped: int = 0
     windowed: bool = False
     issue: str | None = None
+    had_previews: bool = False
+
+    def tail(self, size):
+        """Keep the page signal even when a snapshot narrows BAT's window."""
+        recent = self.rows[-size:]
+        if recent and (self.issue or self.before or (self.key and len(self.rows) > size)):
+            total = self.before + len(self.rows)
+            marker = {"key": self.key, "before": total - len(recent), "total": total}
+            recent[0] = {**recent[0], "remotePage": marker}
+        return recent
 
     @property
     def incomplete(self):
@@ -184,6 +194,7 @@ async def read(
             if history.key:
                 positions = {id(row): i for i, row in enumerate(rows) if preview(row)}
                 if positions:
+                    history.had_previews = True
                     for row in details(history):
                         if id(row) not in positions:
                             continue
@@ -207,3 +218,14 @@ async def read(
             if preview(row):
                 _clip_preview(row)
         return history
+
+
+async def beginning(client, sid, recent):
+    """Resolve a snapshot's first user turn only within its original version."""
+    if not recent or "remotePage" not in recent[0]:
+        return recent
+    marker = recent[0]["remotePage"]
+    if not isinstance(marker, dict) or not marker.get("key"):
+        return []
+    history = await read(client, sid, details=lambda h: (m for m in h.rows if m.get("role") == "user"))
+    return history.rows if not history.incomplete and history.key == marker["key"] else []
