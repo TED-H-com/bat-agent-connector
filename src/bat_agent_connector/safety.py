@@ -10,6 +10,7 @@ import re
 import time
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from os import fdopen
 from pathlib import Path
 from threading import current_thread
@@ -38,7 +39,7 @@ class _ResultAuditSink:
 def result_audit_sink(sink, *, effects: list | None = None):
     """Bind an execution-local sink; it buffers warnings, never performs an external effect.
 
-    ``effects`` receives the reports of ``report_effect`` while the binding is active."""
+    ``effects`` receives explicit effects and frame reports while the binding is active."""
     binding = _ResultAuditSink(sink, effects)
     token = _result_sink.set(binding)
     try:
@@ -54,29 +55,58 @@ def report_effect(name: str, *, completed: bool = True) -> None:
     Called after the effect's own success by the lowest function that performs it. Tasks and threads
     started inside the step carry its binding; a nested step binds its own. Without an active binding
     nothing happens. It never raises and performs no I/O: the step writes the names in the transaction
-    that settles it. ``completed=False`` notes a host frame answered with an error, so a later refusal
-    of that channel cannot withdraw an earlier completed frame of the same channel.
+    that settles it.
     """
     binding = _result_sink.get()
     if binding is not None and binding.active and isinstance(binding.effects, list):
         binding.effects.append([name, completed is True])
 
 
-def _withdraw_effect(name: str) -> None:
-    """A reviewed site classified the latest frame of this channel as refused inside a normal reply."""
+@dataclass
+class FrameReport:
+    """One write attempt. Only a valid reply can advance it beyond transport."""
+
+    channel: str
+    state: str = "unanswered"
+    task: asyncio.Task | None = None
+
+    def on_transport(self, fence):
+        def sent():
+            if fence:
+                fence()
+            binding = _result_sink.get()
+            if binding is not None and binding.active and isinstance(binding.effects, list):
+                self.task = asyncio.current_task()
+                binding.effects.append(self)
+        return sent
+
+
+def settle_frame(channel: str, outcome: str) -> None:
+    """Classify only the latest attempt in this task, including when that attempt lost its reply."""
     binding = _result_sink.get()
     if binding is None or not binding.active or not isinstance(binding.effects, list):
         return
     for report in reversed(binding.effects):
-        if report[0] == name:
-            report[1] = False
+        if isinstance(report, FrameReport) and report.channel == channel:
+            try:
+                if report.task is not asyncio.current_task():
+                    continue
+            except RuntimeError:  # outside the sending event loop
+                return
+            if report.state == "answered":
+                report.state = outcome
             return
 
 
-def effect_names(reports: list) -> list[str]:
-    """Completed effect names in the order observed, without duplicates, at most ``EFFECT_LIMIT``."""
+def effect_names(reports: list, *, succeeded: bool = False) -> list[str]:
+    """Only successful steps vouch for replies without a more specific classification."""
     names: list[str] = []
-    for name, completed in reports:
+    for report in reports:
+        if isinstance(report, FrameReport):
+            name = report.channel
+            completed = report.state == "accepted" or (succeeded and report.state == "answered")
+        else:
+            name, completed = report
         if completed and name not in names:
             names.append(name)
     return names[:EFFECT_LIMIT]
@@ -187,8 +217,8 @@ class Audit:
         """
         if fields.get("phase") not in POST_EFFECT_PHASES or effect_outcome not in AUDIT_EFFECT_OUTCOMES:
             raise ValueError("invalid post-effect audit classification")
-        if effect_outcome == "error" and effect_sent is True and isinstance(fields.get("channel"), str):
-            _withdraw_effect(fields["channel"])
+        if effect_sent is True and isinstance(fields.get("channel"), str):
+            settle_frame(fields["channel"], effect_outcome)
         binding = _result_sink.get()
         sink = (binding.collect if effect_sent and binding is not None and binding.active
                 and binding.thread is current_thread() else None)

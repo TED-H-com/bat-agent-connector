@@ -50,7 +50,7 @@ from .errors import (
 )
 from .redact import redact
 from .resource_policy import WriteGrant, check_grant
-from .safety import report_effect
+from .safety import FrameReport, settle_frame
 
 log = logging.getLogger("bat_agent_connector.client")
 
@@ -620,21 +620,21 @@ class BatClient:
                         before_send()
                     if frame_guard:
                         frame_guard(frame)
-                    reply = await self._roundtrip(frame, timeout, on_transport=on_transport)
+                    report = FrameReport(canonical) if write else None
+                    reply = await self._roundtrip(frame, timeout, on_transport=(
+                        report.on_transport(on_transport) if report else on_transport))
                 self.last_used = time.monotonic()
                 if reply.get("type") == "invoke-error":
                     err = redact(reply.get("error"))
                     _record_invoke_error(canonical, err)
-                    if write:
-                        report_effect(canonical, completed=False)
                     if BUSY_TEXT in err and attempt + 1 < attempts:
                         await _retry_pause(0.5 * (attempt + 1))
                         continue
                     raise InvokeError(f"{self.host.name}: {canonical}: {err}")
                 if canonical == "claude:get-session-meta" and (reply.get("type") != "invoke-result" or "result" not in reply):
                     raise InvokeError("session metadata reply does not prove presence or absence")
-                if write:
-                    report_effect(canonical)
+                if report and reply.get("type") == "invoke-result" and "result" in reply:
+                    report.state = "answered"
                 return reply.get("result")
             # ProfileOutOfStep escaping a client call proves this call sent nothing.
             except ProfileOutOfStep as refusal:
@@ -695,8 +695,9 @@ class BatClient:
                                  "channel": channel, "params": params}
                         if before_send:
                             before_send()
-                        reply = await self._roundtrip(frame, self._default_timeout(channel),
-                                                      on_transport=on_transport)
+                        report = FrameReport(channel) if write else None
+                        reply = await self._roundtrip(frame, self._default_timeout(channel), on_transport=(
+                            report.on_transport(on_transport) if report else on_transport))
                 if state is None:
                     # Another caller's reconnect is still waiting for its hello; connect()
                     # returns after it. This connection is left open.
@@ -707,8 +708,6 @@ class BatClient:
                 if reply.get("type") == "invoke-error":
                     err = redact(reply.get("error"))
                     _record_invoke_error(channel, err)
-                    if write:
-                        report_effect(channel, completed=False)
                     if BUSY_TEXT in err and attempt + 1 < attempts:
                         await _retry_pause(0.5 * (attempt + 1))
                         continue
@@ -717,8 +716,8 @@ class BatClient:
                     if reply.get("type") != "invoke-result":
                         raise ValueError("invalid_reply")
                     result = check(bac.parse_envelope(reply.get("result")), state)
-                    if write:
-                        report_effect(channel)
+                    if report:
+                        report.state = "answered"
                     return result
                 except ValueError:
                     _record_invoke_error(channel, "invalid BAC reply")
@@ -862,6 +861,8 @@ class BatClient:
                 "workspace:save", {"profileId": profile_id, "data": json.dumps(new_doc)}, None,
                 before_send=save_gate, before_frame=before_frame, on_transport=on_transport
             )
+            if saved is not True:
+                settle_frame("workspace:save", "error" if saved is False else "unknown")
             _, after = await load()
             ids_after = {t.get("id") for t in after.get("terminals") or [] if isinstance(t, dict)}
             lost = [
@@ -955,6 +956,8 @@ class BatClient:
                 return {"appended": True, "saved": True, "route": "bac",
                         "source": result["source"], "window_id": result["windowId"],
                         "revision": result["revision"]}
+            # Identical registration confirms presence, not a change by this frame.
+            settle_frame(channel, "unknown")
             return present(result["revision"])
         return {"appended": False, "saved": False,
                 "reason": "workspace kept changing; gave up to avoid clobbering", "route": "bac"}

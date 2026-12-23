@@ -265,3 +265,15 @@ async def test_storage_error_before_the_unsent_input_fact_ends_not_sent(bat_worl
     # The input step is settled; only the dedicated process exit remains to be observed, as for any unsent input.
     assert "pm.bat.send" not in (out["status_reason"] or ""), out["status_reason"]
     assert "claude:send-message" not in mock.channels()
+
+
+@pytest.mark.parametrize("reply", [{"accepted": False}, {}])
+async def test_unconfirmed_pm_send_has_no_completed_frame(bat_world, mock, reply):
+    ops, _, _, _ = bat_world
+    target = await prepared(ops)
+    mock.handlers["claude:send-message"] = lambda params: reply
+    out = await request(ops, target)
+    row = ops.db.execute("SELECT status,effects FROM operation_steps WHERE operation_id=? AND name='pm.bat.send'",
+                         (out["operation_id"],)).fetchone()
+    assert row["status"] == "uncertain"
+    assert row["effects"] is None

@@ -37,7 +37,7 @@ from .agent_kinds import PRESETS, PROGRAM_KINDS, SESSION_KINDS, SIDECAR_KINDS, U
 from .errors import BatError, ResourceReadOnly, WriteRefused
 from .fleet import Fleet
 from .resource_policy import WriteGrant
-from .safety import Audit, audit_error_outcome, audit_reply_outcome
+from .safety import Audit, audit_error_outcome, audit_reply_outcome, settle_frame
 from .service import _err, _meta, _resolve_session, _workspace, _write_lock, agent_kind
 
 MERGED_KINDS = {"ancestor", "patch-equivalent"}
@@ -81,7 +81,7 @@ async def _wt_status(c, t: dict, *, rehydrate: WriteGrant | None = None) -> tupl
     if isinstance(snap, dict) and snap:
         return snap, False
     if rehydrate is not None and t.get("worktreePath") and t.get("worktreeBranch"):
-        await c.invoke(
+        reply = await c.invoke(
             "worktree:rehydrate",
             {
                 "sessionId": t["id"],
@@ -91,6 +91,7 @@ async def _wt_status(c, t: dict, *, rehydrate: WriteGrant | None = None) -> tupl
             },
             grant=rehydrate,
         )
+        settle_frame("worktree:rehydrate", audit_reply_outcome(reply, key="success"))
         st = await c.invoke("worktree:status", {"sessionId": t["id"]})
         return (st if isinstance(st, dict) else None), True
     return None, False

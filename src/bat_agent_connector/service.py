@@ -25,7 +25,7 @@ from .errors import BatError, ConnectionLost, InvokeError, InvokeTimeout, TaskCo
 from .fleet import Fleet
 from .iso_time import parse_datetime
 from .redact import redact
-from .safety import Audit, audit_error_outcome, audit_reply_outcome
+from .safety import Audit, audit_error_outcome, audit_reply_outcome, settle_frame
 from .summarize import clip, is_tool, iso_local, summarize_message, summarize_pending, ts_to_ms
 
 MAX_LAST_N = 100
@@ -1270,11 +1270,12 @@ async def session_send(
                         orchestration_operations.check_child(_operation_context)
                     if _task_guard:
                         _task_guard.check()
-                await c.invoke("claude:client-resume", params, grant=grant,
-                               before_send=resume_gate if relay else (_task_guard.check if _task_guard else None),
-                               **({"before_frame": resume_frame} if relay else {}),
-                               frame_guard=lambda frame: confinement.guard_resume_frame(host, sid, kind or "claude", frame),
-                               on_transport=resume_transport)
+                resume_reply = await c.invoke(
+                    "claude:client-resume", params, grant=grant,
+                    before_send=resume_gate if relay else (_task_guard.check if _task_guard else None),
+                    **({"before_frame": resume_frame} if relay else {}),
+                    frame_guard=lambda frame: confinement.guard_resume_frame(host, sid, kind or "claude", frame),
+                    on_transport=resume_transport)
             except BatError as e:
                 log_error("bat-session", "session.resume.failed", e)
                 audit.record_after_effect(effect_sent=resume_transported, effect_outcome=audit_error_outcome(e),
@@ -1288,6 +1289,7 @@ async def session_send(
                     error=_err(e),
                 )
                 raise
+            settle_frame("claude:client-resume", audit_reply_outcome(resume_reply))
             resumed = True
             meta = await _meta(c, sid)
         confinement.guard_loaded(host, sid, meta)
@@ -1363,6 +1365,7 @@ async def session_send(
             raise
         r = r if isinstance(r, dict) else {"result": r}
         if _task_guard and not isinstance(r.get("accepted", r.get("ok")), bool):
+            settle_frame("claude:send-message", "unknown")
             raise ValueError("BAT send reply has no boolean acceptance result")
         audit.record_after_effect(effect_sent=send_transported, effect_outcome=audit_reply_outcome(r.get("accepted", r.get("ok"))),
             actor=fleet.actor,

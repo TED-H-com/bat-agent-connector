@@ -21,6 +21,7 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
+from copy import copy
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -343,7 +344,7 @@ class OpContext:
         from .safety import result_audit_sink
 
         warnings = {}
-        effects = []  # reports of the outside effects that completed while this step ran
+        effects = []  # explicit effects and individual write attempts
         def collect(identity, warning):
             effect_id = hashlib.sha256(_canonical([name, identity]).encode()).hexdigest()
             warnings.setdefault(effect_id, warning)
@@ -481,7 +482,7 @@ class OpContext:
             # The call returned and only its receipt is missing: note the reply, with the audit warnings
             # that belong to the same transaction. The action's handler may still settle this error itself.
             pending = _audit_warnings.get()
-            self.unrecorded[name] = (response, dict(pending[2]), [list(report) for report in pending[4]])
+            self.unrecorded[name] = (response, dict(pending[2]), [copy(report) for report in pending[4]])
             raise
         return response
 
@@ -723,7 +724,7 @@ class OperationService:
                 external_ref=COALESCE(?,external_ref),effects=COALESCE(?,effects) WHERE operation_id=? AND name=?""",
                             (_canonical({**response, **({"reconciled": True} if reconciled else {})}),
                              time.time(), response.get("external_ref"),
-                             self._step_effects(operation_id, name, reconciled=reconciled), operation_id, name))
+                             self._step_effects(operation_id, name, succeeded=True, reconciled=reconciled), operation_id, name))
             self._observation_event(operation_id, "operation.step.succeeded", {"step": name, "response": response, "reconciled": reconciled})
             self._record_audit_warnings(operation_id)
         self._unrecorded.pop((operation_id, name), None)
@@ -738,7 +739,8 @@ class OperationService:
             self._observation_event(operation_id, "operation.step." + status, {"step": name, "status": status, "error_code": (error or {}).get("code")})
             self._record_audit_warnings(operation_id)
 
-    def _step_effects(self, operation_id: str, name: str, *, reconciled: bool = False) -> str | None:
+    def _step_effects(self, operation_id: str, name: str, *, succeeded: bool = False,
+                      reconciled: bool = False) -> str | None:
         """The effects this step observed, merged with those already on its row; None when nothing was observed.
 
         Only the binding of this very step counts: a local effect or a nested step settles under its own name.
@@ -748,7 +750,7 @@ class OperationService:
 
         pending = _audit_warnings.get()
         own = pending is not None and pending[0] is self and pending[1] == operation_id and pending[3] == name
-        names = effect_names(pending[4]) if own else []
+        names = effect_names(pending[4], succeeded=succeeded) if own else []
         if reconciled and "reconciled" not in names:
             names.append("reconciled")
         if not names:

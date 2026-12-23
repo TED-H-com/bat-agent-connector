@@ -238,7 +238,7 @@ def test_reporting_without_a_binding_does_nothing():
 
     assert safety.report_effect("claude:send-message") is None
     assert safety.report_effect("claude:send-message", completed=False) is None
-    safety._withdraw_effect("claude:send-message")
+    safety.settle_frame("claude:send-message", "error")
     reports = []
     with safety.result_audit_sink(lambda *a: None, effects=reports):
         safety.report_effect("worktree:create")
@@ -294,15 +294,20 @@ async def test_a_refusal_in_the_reply_withdraws_only_the_latest_frame_of_its_cha
 
     async def run(ctx):
         async def send():
-            safety.report_effect("claude:set-permission-mode")
-            safety.report_effect("claude:send-message")
-            safety.report_effect("claude:send-message", completed=False)  # answered with an error
+            def frame(channel, answered=True):
+                report = safety.FrameReport(channel)
+                report.on_transport(None)()
+                if answered:
+                    report.state = "answered"
+            frame("claude:set-permission-mode")
+            frame("claude:send-message")
+            frame("claude:send-message", answered=False)  # answered with an error
             audit.record_after_effect(effect_sent=True, effect_outcome="error", channel="claude:send-message",
                                       phase="result")
-            safety.report_effect("claude:interrupt-turn")
+            frame("claude:interrupt-turn")
             audit.record_after_effect(effect_sent=True, effect_outcome="error", channel="claude:interrupt-turn",
                                       phase="result")
-            safety.report_effect("claude:abort-session")
+            frame("claude:abort-session")
             audit.record_after_effect(effect_sent=True, effect_outcome="unknown", channel="claude:abort-session",
                                       phase="result")
             audit.record_after_effect(effect_sent=False, effect_outcome="error", channel="claude:set-permission-mode",
@@ -316,7 +321,7 @@ async def test_a_refusal_in_the_reply_withdraws_only_the_latest_frame_of_its_cha
         op, _ = ops.create(SYNTHETIC, action="fixture", idempotency_key="withdraw")
         await settle_operations(ops)
         assert step_effects(ops, op["operation_id"]) == {
-            "send": ["claude:set-permission-mode", "claude:send-message", "claude:abort-session"]}
+            "send": ["claude:set-permission-mode", "claude:send-message"]}
     finally:
         journal.close()
 
@@ -780,3 +785,19 @@ async def test_legacy_failure_text_keeps_cli_json_and_mcp_error(served, mock, mo
         assert mock.channels().count("worktree:create") == 1
     finally:
         await fleet.close()
+
+
+@pytest.mark.parametrize("reply", [{"ok": False}, {}])
+async def test_resume_without_a_confirmed_reply_does_not_count(daemon, mock, reply):
+    adopt(api.MANUAL)
+    resume_first(mock)
+    resume = mock.handlers["claude:client-resume"]
+    def unconfirmed(params):
+        resume(params)
+        return reply
+    mock.handlers["claude:client-resume"] = unconfirmed
+    mock.echo_sends = True
+    out = await direct_send(daemon)
+    assert out["status"] == "succeeded", out
+    assert step_effects(daemon.ops, out["operation_id"]) == {"send": ["claude:send-message"]}
+    await daemon.fleet.close()

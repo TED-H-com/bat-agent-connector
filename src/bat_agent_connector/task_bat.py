@@ -34,7 +34,7 @@ from .errors import BatError, TaskControlRefused, TaskDispatchCancelled, TaskIde
 from .fleet import Fleet
 from .operations import AMBIGUOUS, AmbiguousOutcome, StepFailed, _error_code
 from .redact import redact_secrets
-from .safety import Audit, report_effect
+from .safety import Audit, audit_reply_outcome, report_effect, settle_frame
 from .task_handoff import history_excerpt, ledger_summary, original_words_archive
 from .task_verifier import ObservedVerifier, VerificationSettings, classify_failure, failure_tail
 
@@ -360,6 +360,10 @@ class BatTaskAdapter:
                     "claude:start-session", {"sessionId": sid, "options": opts}, retry_on_disconnect=False,
                     grant=grant, before_send=before_start, before_frame=before_start_frame,
                     on_transport=start_frame.on_transport)
+                outcome = audit_reply_outcome(started, key="ok")
+                if outcome == "accepted" and started.get("sessionId") != sid:
+                    outcome = "unknown"
+                settle_frame("claude:start-session", outcome)
                 if (not isinstance(started, dict) or started.get("ok") is False
                         or started.get("sessionId") != sid):
                     raise WriteRefused("BAT reviewer start did not confirm the reserved session ID")

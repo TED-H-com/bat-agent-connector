@@ -3415,3 +3415,33 @@ async def test_event_webhook_settings_require_loopback_and_private_secret(task_c
     finally:
         await daemon.fleet.close()
         daemon.journal.close()
+
+
+@pytest.mark.parametrize("reply", [{"ok": False}, {}, {"ok": True, "sessionId": "different"}])
+@authenticated_task_test
+async def test_reviewer_metadata_recovery_does_not_confirm_the_start_frame(
+        task_controller, fleet_factory, mock, tmp_path, monkeypatch, reply):
+    from bat_agent_connector import safety
+
+    fleet = fleet_factory(writes=True, orchestrate=True, tabs=False, safety={"write_min_interval_s": 0})
+    journal = task_controller(Journal(tmp_path / "tasks.db"))
+    task = journal.submit(project="p", host="h1", workspace="demo-project", original_words=WORDS,
+                          idempotency_key="review-start")
+    adapter = task_bat.BatTaskAdapter(fleet, ObservedVerifier(VerificationSettings()), journal)
+    try:
+        await adapter.start(task, role="lead", agent="claude", session_id="original")
+        journal.add_branch(task["task_id"], session_id="original", provider="claude", role="lead", reason="start")
+        journal.change(task["task_id"], "dispatching", fields={"session_id": "original"})
+        task = journal.change(task["task_id"], "accepted")
+        dispatch = mock.dispatch
+        def unconfirmed(channel, params):
+            result = dispatch(channel, params)
+            return reply if channel == "claude:start-session" else result
+        monkeypatch.setattr(mock, "dispatch", unconfirmed)
+        reports = []
+        with safety.result_audit_sink(lambda *args: None, effects=reports):
+            assert await adapter.start(task, role="reviewer", agent="codex", session_id="review") == "review"
+        assert safety.effect_names(reports, succeeded=True) == []
+    finally:
+        await fleet.close()
+        journal.close()
