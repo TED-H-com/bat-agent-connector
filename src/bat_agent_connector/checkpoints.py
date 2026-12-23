@@ -25,10 +25,8 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable
 
-from bat_agent_connector import hidden_process
-
 from . import artifacts, confinement, orchestrate, registry, resource_policy, service
-from ._bounded import capture
+from ._bounded import PIPE, exchange, process_scope
 from .agent_kinds import PRESETS, SESSION_KINDS, UNLISTED_AGENT
 from .api_auth import Principal
 from .errors import BatError
@@ -99,61 +97,41 @@ async def _run(argv: tuple[str, ...], timeout_s: float | None = None) -> str:
             return await _run_locked(argv, check, timeout_s)
         finally:
             _LOCKED_CHECK.reset(token)
-    proc = await hidden_process.create_subprocess_exec(*argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     try:
-        out, err = await asyncio.wait_for(capture(proc), timeout_s or GIT_TIMEOUT_S)
+        code, out, err = await exchange(argv, timeout_s=timeout_s or GIT_TIMEOUT_S)
     except asyncio.TimeoutError:
         raise AmbiguousOutcome("git script timed out") from None
     except ValueError:
         raise AmbiguousOutcome("git script output exceeds capture limit") from None
-    if proc.returncode == 255 and argv[0] == "ssh":
+    if code == 255 and argv[0] == "ssh":
         raise AmbiguousOutcome("ssh connection failed")
-    if proc.returncode != 0:
+    if code != 0:
         raise GitCommandFailed(redact((err or out).decode(errors="replace").strip()[-800:]) or "git script failed")
     return out.decode(errors="replace").strip()
 
 
 async def _run_locked(argv, check, timeout_s):
     """Keep the host's directory flock while the connector checks BAT; permit only on an explicit reply."""
-    proc = await hidden_process.create_subprocess_exec(*argv, stdin=asyncio.subprocess.PIPE,
-                                               stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-    async def exchange():
-        first = await proc.stdout.readline()
-        if first.strip() == b'{"locked": true}':
-            await check()
-            proc.stdin.write(b'{"proceed": true}\n')
-            await proc.stdin.drain()
+    timeout = timeout_s or GIT_TIMEOUT_S
+    async with process_scope(argv, stdin=PIPE) as proc:
+        async def locked_exchange():
+            first = await proc.stdout.readline()
+            if first.strip() == b'{"locked": true}':
+                await check()
+                return await exchange(proc, timeout_s=timeout, request=b'{"proceed": true}\n')
             proc.stdin.close()
-            return await capture(proc)
-        proc.stdin.close()
-        out, err = await capture(proc)
-        return first + out, err  # a host refusal before the gate, with no mutation
-    try:
-        out, err = await asyncio.wait_for(exchange(), timeout_s or GIT_TIMEOUT_S)
-    except asyncio.TimeoutError:
-        proc.stdin.close()
-        if proc.returncode is None:
-            proc.kill()
-        with contextlib.suppress(ValueError):
-            await capture(proc)
-        raise AmbiguousOutcome("locked git script timed out") from None
-    except ValueError:
-        proc.stdin.close()
-        if proc.returncode is None:
-            proc.kill()
-        with contextlib.suppress(ValueError):
-            await capture(proc)
-        raise AmbiguousOutcome("locked git script output exceeds capture limit") from None
-    except BaseException:
-        proc.stdin.close()
-        if proc.returncode is None:
-            proc.kill()
-        with contextlib.suppress(ValueError):
-            await capture(proc)
-        raise
-    if proc.returncode == 255 and argv[0] == "ssh":
+            code, out, err = await exchange(proc, timeout_s=timeout)
+            return code, first + out, err  # a host refusal before the gate, with no mutation
+
+        try:
+            code, out, err = await asyncio.wait_for(locked_exchange(), timeout)
+        except asyncio.TimeoutError:
+            raise AmbiguousOutcome("locked git script timed out") from None
+        except ValueError:
+            raise AmbiguousOutcome("locked git script output exceeds capture limit") from None
+    if code == 255 and argv[0] == "ssh":
         raise AmbiguousOutcome("ssh connection failed during locked check")
-    if proc.returncode != 0:
+    if code != 0:
         raise GitCommandFailed(redact((err or out).decode(errors="replace").strip()[-800:]) or "locked git script failed")
     return out.decode(errors="replace").strip()
 
