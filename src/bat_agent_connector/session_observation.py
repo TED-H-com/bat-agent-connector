@@ -7,15 +7,16 @@ import json
 import math
 import os
 import time
+import unicodedata
 from collections import Counter
 from urllib.parse import urlsplit
 
-from . import api_auth, registry, service
+from . import api_auth, pm_read_cache, registry, service, session_placement
 from .errors import BatError, WriteRefused
 from .fleet import Fleet
 from .operations import OperationError
 
-METHODS = {"session_read", "session_wait"}
+METHODS = {"session_read", "session_wait", session_placement.METHOD}
 READ_DEADLINE = 30.0
 TRANSPORT_MARGIN = 5.0
 REAUTH_S = 10.0
@@ -35,6 +36,14 @@ def validate(method: str, params: dict) -> dict:
     """Validate before clients/frames; preserve the legacy numeric clamp behavior."""
     if method not in METHODS or not isinstance(params, dict):
         invalid("expected a session observation request")
+    if method == session_placement.METHOD:
+        if set(params) != {"host", "session_id"}:
+            invalid("supply only host and session_id")
+        for name, value in params.items():
+            if (not isinstance(value, str) or not 1 <= len(value) <= 512
+                    or any(unicodedata.category(c) in {"Cc", "Cs"} for c in value)):
+                invalid(f"{name} must be a non-empty bounded string without controls")
+        return dict(params)
     allowed = _COMMON | (_READ if method == "session_read" else _WAIT)
     if set(params) - allowed:
         invalid("unknown session observation field")
@@ -203,11 +212,17 @@ class SessionObservation:
                 except (BatError, ValueError, OverflowError):
                     invalid("after must be a recorded turn marker or timestamp")
 
+        placement = None
+
         def authorize():
             from .pm_source_lineage import require_session
-            require_session(self.daemon.journal.db, principal, host, params["session_id"])
+            db = self.daemon.journal.db
+            with pm_read_cache.scope(db, principal, fresh=True):
+                require_session(db, principal, host, params["session_id"])
             if check_authorization is not None and not check_authorization():
                 raise OperationError("FORBIDDEN", "observation credential expired, changed or was revoked", 403)
+            if placement is not None:
+                placement.check_target()
 
         authorize()
         if self._closed:
@@ -221,8 +236,12 @@ class SessionObservation:
         if (self.active >= MAX_ACTIVE or self.by_actor[actor] >= MAX_PER_ACTOR
                 or self.by_host[host] >= MAX_PER_HOST):
             raise OperationError("OBSERVATION_BUSY", "too many active session observations", 429)
-        fleet = Fleet(self.daemon.fleet.config, read_only=True, idle_timeout=0, actor=actor)
-        fleet.confinement_journal = self.daemon.journal
+        fleet = None
+        if method == session_placement.METHOD:
+            placement = session_placement.Placement(self.daemon, **params)
+        else:
+            fleet = Fleet(self.daemon.fleet.config, read_only=True, idle_timeout=0, actor=actor)
+            fleet.confinement_journal = self.daemon.journal
         self.active += 1
         self.by_actor[actor] += 1
         self.by_host[host] += 1
@@ -230,13 +249,15 @@ class SessionObservation:
         self._tasks.add(current)
         work = hangup = None
         try:
-            fn = service.session_read if method == "session_read" else service.session_wait
-            if method == "session_read":
+            started = time.monotonic()
+            if placement:
+                work = asyncio.create_task(placement.read())
+            elif method == "session_read":
                 from .session_reading import begin_observation
                 read_generation = begin_observation(self.daemon.journal)
-            kwargs = {**params, "index_reading": True} if method == "session_read" else params
-            started = time.monotonic()
-            work = asyncio.create_task(fn(fleet, **kwargs))
+                work = asyncio.create_task(service.session_read(fleet, **params, index_reading=True))
+            else:
+                work = asyncio.create_task(service.session_wait(fleet, **params))
             hangup = asyncio.create_task(reader.read(1)) if reader is not None else None
             pending = {work, hangup} if hangup else {work}
             while True:
@@ -253,6 +274,8 @@ class SessionObservation:
                 authorize()  # Including the last read, before returning any body.
                 if work in done:
                     result = await work
+                    if placement:
+                        break
                     from .pm_source_lineage import require_document
                     require_document(self.daemon.journal.db, principal, result)
                     if method == "session_read":
@@ -264,7 +287,10 @@ class SessionObservation:
                 writer.close()
             raise
         except asyncio.TimeoutError:
-            raise OperationError("OBSERVATION_TIMEOUT", "session observation exceeded its wall deadline", 504) from None
+            if placement:
+                result = placement.result("unavailable", "timeout")
+            else:
+                raise OperationError("OBSERVATION_TIMEOUT", "session observation exceeded its wall deadline", 504) from None
         finally:
             for task in (work, hangup):
                 if task is not None:
@@ -273,7 +299,8 @@ class SessionObservation:
                 await asyncio.gather(*(task for task in (work, hangup) if task is not None), return_exceptions=True)
             finally:
                 try:
-                    await fleet.close()
+                    if fleet is not None:
+                        await fleet.close()
                 finally:
                     self.active -= 1
                     for counter, key in ((self.by_actor, actor), (self.by_host, host)):
@@ -281,6 +308,9 @@ class SessionObservation:
                         if not counter[key]:
                             del counter[key]
                     self._tasks.discard(current)
+        # Joining the socket watcher may have yielded to a credential or configuration change.
+        authorize()
+        return result
 
     async def close(self):
         self._closed = True

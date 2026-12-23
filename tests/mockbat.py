@@ -92,6 +92,10 @@ class MockBac:
         self.locate_error = None
         self.result_override = {}
         self.busy_replies = 0
+        self.locate_gate = None
+        self.disconnect_locate = False
+        self.locate_host_id = None
+        self.failed_profiles = []
         self.drop_feature_replies = False
         self.extra_locations = []
         self.before_append = None
@@ -470,7 +474,7 @@ class MockBac:
             details = (
                 {"maxBytes": 520192}
                 if err == "WORKSPACE_TOO_LARGE"
-                else {"profileIds": []}
+                else {"profileIds": self.failed_profiles}
                 if err == "LOCATION_UNAVAILABLE"
                 else {}
             )
@@ -531,7 +535,7 @@ class MockBac:
         return {
             "ok": True,
             "value": {
-                "hostId": self.host_id,
+                "hostId": self.locate_host_id or self.host_id,
                 "locationRevision": self.revision([["default", "persisted", None, rev]]),
                 "disposition": disposition,
                 "consistency": "sequential",
@@ -567,7 +571,9 @@ class MockBac:
             if self.hello_result is not _BAC_DEFAULT:
                 result = self.hello_result
         elif is_feature:
-            if result is self.CLOSE:
+            if channel == "bac:session-locate" and self.locate_gate is not None:
+                await self.locate_gate.wait()
+            if result is self.CLOSE or (channel == "bac:session-locate" and self.disconnect_locate):
                 await ws.close()
                 return negotiated
             if self.drop_feature_replies:

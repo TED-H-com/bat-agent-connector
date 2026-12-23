@@ -85,16 +85,17 @@ def _key(value):
 
 
 @contextmanager
-def scope(db, principal=None):
+def scope(db, principal=None, *, fresh=False):
     """Join this database's scope; callers hold the snapshot for its lifetime.
 
+    Use fresh=True to isolate reauthorization from any preceding read.
     A nested scope can select another principal without changing the owner's
     memo. A scope entered without a transaction stays disabled throughout.
     """
     parent = frame = _CURRENT.get()
     while frame is not None and frame.scope.db is not db:
         frame = frame.parent
-    opened = frame is None
+    opened = fresh or frame is None
     identity = frame.principal if principal is None and not opened else _key(principal)
     current = _Scope(db) if opened else frame.scope
     token = _CURRENT.set(_Frame(current, identity, parent))

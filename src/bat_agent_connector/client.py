@@ -36,6 +36,7 @@ from .connection_sources import profile_source
 from .errlog import log_error
 from .errors import (
     AuthError,
+    BacInvalidReply,
     BacOutcomeUnknown,
     BacReplyError,
     BacUnavailable,
@@ -711,7 +712,7 @@ class BatClient:
                     if write:
                         raise BacOutcomeUnknown(
                             f"{self.host.name}: {channel}: invalid BAC reply") from None
-                    raise InvokeError(f"{self.host.name}: {channel}: invalid BAC reply") from None
+                    raise BacInvalidReply(f"{self.host.name}: {channel}: invalid BAC reply") from None
             except ProfileOutOfStep as refusal:
                 if last_exc is not None:
                     raise last_exc from refusal

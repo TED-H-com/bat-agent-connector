@@ -33,6 +33,10 @@ class InvokeError(BatError):
     """The host returned invoke-error."""
 
 
+class BacInvalidReply(InvokeError):
+    """A BAC read returned a malformed envelope or value."""
+
+
 class BacUnavailable(BatError):
     """The BAC feature this request needs cannot be used here. Nothing was sent."""
 

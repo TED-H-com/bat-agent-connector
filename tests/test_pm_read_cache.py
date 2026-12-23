@@ -1337,3 +1337,13 @@ def test_traversal_budget_refusals_do_not_survive_in_the_request_memo(db, monkey
         assert leaf(db, OWNER) is True
         assert leaf(db, OWNER) is True
         assert decisions == [False, True]
+
+
+def test_fresh_authorization_does_not_share_outer_answers(db, reader):
+    read, calls = reader
+    with _snapshot(db), pm_read_cache.scope(db, OWNER):
+        read(db)
+        with pm_read_cache.scope(db, OWNER, fresh=True):
+            read(db)
+        read(db)
+        assert calls == ["row", "row"]
