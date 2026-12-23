@@ -21,6 +21,11 @@ def source_digest(*, kind, profile_reference, association, availability_reason, 
     url, pin = association["url"], association["fingerprint"]
     if setup_endpoint(url) != url:
         raise ValueError("Invalid endpoint")
+    if kind == "bat_local_host":
+        # Only the form the resolver produces for the connection shared on this computer.
+        port = re.fullmatch(r"wss://127\.0\.0\.1:([1-9][0-9]{0,4})/", url)
+        if profile_reference is not None or not port or int(port.group(1)) > 65535:
+            raise ValueError("Invalid endpoint")
     if not isinstance(pin, str) or not re.fullmatch(r"[0-9A-F]{64}", pin):
         raise ValueError("Invalid fingerprint")
     if not isinstance(availability_reason, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", availability_reason):

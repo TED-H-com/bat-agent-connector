@@ -246,6 +246,23 @@ async def test_connection_selectors_and_configuration_match(installed, mock, sha
     await connections.review(call, update)
 
 
+async def test_presented_descriptor_of_this_computer_with_remote_address(installed, call):
+    daemon = installed[0]
+    digest = "a" * 64
+    presented = {"reference": "source_" + digest, "source_digest": digest, "kind": "bat_local_host",
+        "policy_version": 1, "profile_reference": None,
+        "association": {"url": "wss://bat.example:9876/", "fingerprint": "A" * 64},
+        "availability_reason": "SOURCE_AVAILABLE"}
+    body = connections.intent({"source": presented, "source_reference": presented["reference"],
+        "remote_profile_id": "default", "label": "Example", "preferences": {}, "service_ref": None, "workspace_ref": None})
+    status, response = await call("POST", connections.PREVIEW, body)
+    assert status == 422 and response["error"]["code"] == "INVALID_PARAMS"
+    status, response = await call("POST", APPLY, body, key="presented-remote")
+    assert status == 422 and response["error"]["code"] == "INVALID_PARAMS"
+    assert daemon.journal.db.execute("SELECT count(*) FROM operations").fetchone()[0] == 0
+    assert daemon.journal.db.execute("SELECT count(*) FROM connection_bindings").fetchone()[0] == 0
+
+
 async def test_candidate_uses_the_exact_verified_directory(mock, call, shared, monkeypatch):
     request = await discover(call)
     alternate = shared.parent / "alternate"
