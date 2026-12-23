@@ -392,8 +392,20 @@ async def test_remote_stdout_limit_includes_json_whitespace(remote):
                 await host.read(source, {}, {})
 
 
-async def test_remote_stderr_drain_obeys_deadline(remote):
+async def test_remote_stderr_drain_obeys_deadline(remote, monkeypatch):
     import asyncio
+
+    from bat_agent_connector import hidden_process
+
+    spawn = hidden_process.create_subprocess_exec
+    child = None
+
+    async def capture(*args, **kwargs):
+        nonlocal child
+        child = await spawn(*args, **kwargs)
+        return child
+
+    monkeypatch.setattr(hidden_process, "create_subprocess_exec", capture)
 
     d, _wid, source = remote
     host = d.usage_collector.remote
@@ -401,3 +413,5 @@ async def test_remote_stderr_drain_obeys_deadline(remote):
     host.timeout_s = 0.5
     with pytest.raises(UsageInvalid, match="host_unreachable"):
         await asyncio.wait_for(host.read(source, {}, {}), 5)
+    assert child.returncode is not None
+    assert child.stdout.at_eof() and child.stderr.at_eof()

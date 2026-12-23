@@ -45,7 +45,6 @@ class UsageHost:
         request = json.dumps({"version": VERSION, "cursor": cursor, "parser": parser}).encode()
         if len(request) > REQUEST_BYTES:
             raise UsageInvalid("invalid_reply")
-        process = None
         try:
             process = await hidden_process.create_subprocess_exec(*self.argv(source), stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
@@ -76,7 +75,16 @@ class UsageHost:
                     raise UsageInvalid("host_unreachable")
                 return out
 
-            out = await asyncio.wait_for(exchange(), self.timeout_s)
+            try:
+                out = await asyncio.wait_for(exchange(), self.timeout_s)
+            finally:
+                if process.returncode is None:
+                    process.kill()
+                # A cancelled reader can leave a full pipe paused past process exit.
+                for stream in (process.stdout, process.stderr):
+                    if not stream.at_eof():
+                        await bounded(stream, 0, discard_excess=True)
+                await process.wait()
             try:
                 result = json.loads(out)
                 if isinstance(result, dict) and set(result) == {"version", "error"}:
@@ -90,7 +98,3 @@ class UsageHost:
                 raise UsageInvalid("invalid_reply") from None
         except (OSError, asyncio.TimeoutError):
             raise UsageInvalid("host_unreachable") from None
-        finally:
-            if process is not None and process.returncode is None:
-                process.kill()
-                await process.wait()
