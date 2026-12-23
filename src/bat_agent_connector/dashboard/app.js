@@ -47,7 +47,7 @@ var sessionAgents = new Map([
 	}]
 ]);
 var SESSION_KINDS = [...sessionAgents.keys()];
-SESSION_KINDS.filter((id) => sessionAgents.get(id).program);
+var PROGRAM_KINDS = SESSION_KINDS.filter((id) => sessionAgents.get(id).program);
 SESSION_KINDS.filter((id) => sessionAgents.get(id).sidecar);
 var NATIVE_TURN_KINDS = SESSION_KINDS.filter((id) => sessionAgents.get(id).nativeTurn);
 var CODEX_FIRST = ["codex", ...SESSION_KINDS.filter((id) => id !== "codex")];
@@ -3168,6 +3168,7 @@ var init_ui_strings = __esmMin((() => {
 	for (const lang of ["en", "zh-TW"]) for (const [key, row] of Object.entries(statusVocabulary)) uiStrings[lang]["ui_status_" + key] = row[lang];
 	reasonLabels = Object.freeze({
 		AGENT_NOT_OFFERED: ["Agent or start mode not offered", "未提供代理或啟動方式"],
+		AGENT_TURN_IDS_NOT_OFFERED: ["Host does not provide turn IDs", "主機未提供回合識別碼"],
 		AGENT_NOT_INSTALLED: ["Agent program not found", "找不到代理程式"],
 		START_SESSION_MISMATCH: ["Unexpected session", "工作階段不符"],
 		CONFINEMENT_UNSUPPORTED: ["Confinement unavailable", "不支援所需隔離"],
@@ -6270,7 +6271,9 @@ var init_pm_package_handoff_strings = __esmMin((() => {
 			ph_rationale: "Why use this implementation base?",
 			ph_prompt: "Instructions for this implementation",
 			ph_agent: "Agent",
-			ph_agent_help: "Choose a session agent. Connector checks the destination when you submit. Batches and maintenance repairs require Claude or Codex.",
+			ph_agent_help: "Choose a session agent. Connector checks the destination when you submit. Batches and maintenance repairs with Antigravity or Grok require a host that provides turn IDs.",
+			ph_batch_unknown_turn_ids: "The host has not yet confirmed turn IDs for this agent. Review the base again or choose Claude or Codex for a batch or repair.",
+			ph_batch_no_turn_ids: "This host does not provide turn IDs for this agent. Start a single session or choose Claude or Codex for a batch or repair.",
 			ph_options: "Session options",
 			ph_start: "Start implementation",
 			ph_sources: "Fixed versions and original sources",
@@ -6314,7 +6317,9 @@ var init_pm_package_handoff_strings = __esmMin((() => {
 			ph_rationale: "為何使用這個實作基底？",
 			ph_prompt: "這次實作的指示",
 			ph_agent: "代理",
-			ph_agent_help: "選擇工作階段代理。送出時會核對目的地能否啟動。批次執行與維護修復限用 Claude 或 Codex。",
+			ph_agent_help: "選擇工作階段代理。送出時會核對目的地能否啟動。批次執行與維護修復選用 Antigravity 或 Grok 時，主機需提供回合識別碼。",
+			ph_batch_unknown_turn_ids: "尚未確認主機是否提供此代理的回合識別碼。請重新核對基底，或為批次執行與維護修復改選 Claude 或 Codex。",
+			ph_batch_no_turn_ids: "這台主機未提供回合識別碼。可啟動單一工作階段，或為批次執行與維護修復改選 Claude 或 Codex。",
 			ph_options: "工作階段選項",
 			ph_start: "開始實作",
 			ph_sources: "固定版本與原始來源",
@@ -11561,6 +11566,7 @@ var init_i18n = __esmMin((() => {
 			error_generic: "無法完成此要求，請查看詳細資料。",
 			error_generic_short: "無法完成此要求。",
 			error_code_AGENT_NOT_OFFERED: "這台主機未提供所選的代理或啟動方式。未送出啟動要求。",
+			error_code_AGENT_TURN_IDS_NOT_OFFERED: "這台主機未提供此代理的回合識別碼，批次執行與維護修復需要這項資訊。未送出啟動要求。可將工作包當作單一工作階段啟動，或改選 Claude 或 Codex。",
 			error_code_AGENT_NOT_INSTALLED: "這台主機尚未安裝所選的代理，或找不到執行檔。未送出啟動要求。",
 			error_code_START_SESSION_MISMATCH: "主機回報的工作階段與要求不符。已保留工作階段，未送出指示。請查看原始操作。",
 			error_code_CONFINEMENT_UNSUPPORTED: "這台主機無法依要求隔離工作階段。以隔離模式啟動 Antigravity 或 Grok 需要 Connector 已驗證的主機帳號。",
@@ -13423,6 +13429,7 @@ var init_i18n = __esmMin((() => {
 			error_generic: "This request could not be completed. Check Details.",
 			error_generic_short: "This request could not be completed.",
 			error_code_AGENT_NOT_OFFERED: "This host does not offer the selected agent or start mode. No start request was sent.",
+			error_code_AGENT_TURN_IDS_NOT_OFFERED: "This host does not provide turn IDs for this agent. Batches and maintenance repairs need them. No start request was sent. Start the package as a single session or choose Claude or Codex.",
 			error_code_AGENT_NOT_INSTALLED: "The selected agent is not installed or could not be found on this host. No start request was sent.",
 			error_code_START_SESSION_MISMATCH: "The host reported an unexpected session. The session was kept and no instructions were sent. Check the original operation.",
 			error_code_CONFINEMENT_UNSUPPORTED: "The host cannot provide the requested confinement. Antigravity and Grok require a verified host account for a confined start.",
@@ -17119,6 +17126,7 @@ function errorPresentation(error, t, { summary, fallback } = {}) {
 var startErrors = new Set([
 	"AGENT_NOT_OFFERED",
 	"AGENT_NOT_INSTALLED",
+	"AGENT_TURN_IDS_NOT_OFFERED",
 	"START_SESSION_MISMATCH",
 	"CONFINEMENT_UNSUPPORTED"
 ]);
@@ -43187,9 +43195,559 @@ function workspaceRegister({ h, t, api, alive, namespace, workspaceId, errorBox,
 		requirementIds: () => rows.flatMap((row) => [...row.related?.requirement_ids || [], ...row.source?.kind === "requirement" ? [row.source.id] : []])
 	};
 }
+// src/model-preferences.js
+var fields$1 = [
+	"initial_agent",
+	"initial_model",
+	"last_agent",
+	"last_model",
+	"hidden",
+	"order"
+];
+var modelKey = (model) => `${model.agent}:${model.id}`;
+var copyPreferences = (prefs) => Object.fromEntries(fields$1.map((key) => [key, Array.isArray(prefs[key]) ? [...prefs[key]] : prefs[key] ?? null]));
+var date$1 = (value) => timeStamp(value);
+var equal$10 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+var validPreferences = (value) => value && typeof value === "object" && fields$1.every((key) => key in value) && ["initial_agent", "last_agent"].every((key) => value[key] === null || SESSION_KINDS.includes(value[key])) && ["initial_model", "last_model"].every((key) => value[key] === null || typeof value[key] === "string" && value[key].length <= 256) && ["hidden", "order"].every((key) => Array.isArray(value[key]) && value[key].length <= 1e3 && value[key].every((id) => typeof id === "string" && id.length <= 300));
+var validDraft = (value) => value && Number.isInteger(value.revision) && value.revision >= 0 && validPreferences(value.params);
+function orderedModels(doc, current = "") {
+	const prefs = doc.model_preferences, catalog = doc.model_catalog;
+	const order = new Map((prefs.order || []).map((id, i) => [id, i]));
+	return (catalog.models || []).filter((model) => model.available !== false && (!prefs.hidden?.includes(modelKey(model)) || model.id === current)).sort((a, b) => (order.get(modelKey(a)) ?? 9999) - (order.get(modelKey(b)) ?? 9999));
+}
+function agentAvailability(select, catalog, t, mode) {
+	for (const option of select.options) {
+		const kind = sessionAgents.get(option.value);
+		if (!kind) continue;
+		const row = catalog?.agents?.find((agent) => agent.id === option.value);
+		let reason = "";
+		if (row?.stale) reason = "agent_catalog_stale";
+		else if (row?.available === false) reason = "agent_not_installed";
+		else if (row?.start_modes && (mode ? !row.start_modes.includes(mode) : !row.start_modes.length)) reason = "agent_mode_unavailable";
+		else if (!row && catalog && (kind.program || catalog.status === "available" && !catalog.stale)) reason = "agent_not_offered";
+		option.disabled = Boolean(reason);
+		option.textContent = reason ? kind.label + " · " + t(reason) : kind.label;
+	}
+}
+function unavailableCatalog(catalog, t) {
+	return t("models_catalog_unavailable", { reason: catalog.reason === "no_observed_session" ? t("models_unobserved") : catalog.reason || catalog.status });
+}
+async function readHostPreferences(api, t, host, agent, force = false) {
+	const doc = await api("GET", `/hosts/${encodeURIComponent(host)}/preferences?agent=${encodeURIComponent(agent)}${force ? "&refresh=1" : ""}`);
+	if (doc.version !== 1 || doc.host !== host || doc.model_catalog?.agent !== agent || !doc.model_preferences) throw Error(t("models_invalid"));
+	return doc;
+}
+function modelChoice({ h, t, api, caps, guard, host, agent, model, startMode, onAvailabilityChange, submit = null, storageKey = "" }) {
+	let doc = null, serial = 0, currentHost = "", busy = false;
+	const list = h("datalist", { id: `models-${crypto.randomUUID()}` }), note = h("p", {
+		class: "muted",
+		role: "status"
+	});
+	const unavailable = () => Boolean(agent.selectedOptions[0]?.disabled);
+	const canChoose = (id) => id && [...agent.options].some((option) => option.value === id && !option.disabled);
+	const availability = h("p", {
+		class: "note warn",
+		hidden: true
+	});
+	const current = h("p", {
+		class: "model-current muted",
+		hidden: true
+	});
+	if (caps()?.features?.host_preferences?.version === 1) model.setAttribute("list", list.id);
+	model.setAttribute("title", model.value);
+	const choose = (role) => {
+		if (!doc || model.disabled || agent.disabled) return;
+		const prefs = doc.model_preferences, selectedAgent = prefs[`${role}_agent`], selectedModel = prefs[`${role}_model`];
+		if (!canChoose(selectedAgent)) return;
+		agent.value = selectedAgent;
+		agent.dispatchEvent(new Event("change", { bubbles: true }));
+		model.value = selectedModel || "";
+		model.dispatchEvent(new Event("input", { bubbles: true }));
+		update();
+	};
+	const initial = h("button", {
+		class: "mini",
+		type: "button",
+		onclick: () => choose("initial")
+	}, t("models_use_initial"));
+	const last = h("button", {
+		class: "mini",
+		type: "button",
+		onclick: () => choose("last")
+	}, t("models_use_last"));
+	const remember = h("button", {
+		class: "mini",
+		type: "button",
+		hidden: !submit,
+		onclick: async () => {
+			if (!doc || busy || model.disabled) return;
+			busy = true;
+			update();
+			try {
+				guard();
+				const op = await submit("preferences.models.update", { host: currentHost }, {
+					last_agent: agent.value,
+					last_model: model.value || null
+				}, { expected_revision: doc.model_preferences.revision }, `${storageKey}.last-model`);
+				guard();
+				if (op.status !== "succeeded") throw Error(op.status_reason || t("models_pending"));
+				await refresh(true);
+			} catch (error) {
+				note.textContent = errorPresentation(error, t, { fallback: "error_generic_short" }).summary;
+			} finally {
+				busy = false;
+				update();
+			}
+		}
+	}, t("models_remember_last"));
+	const box = h("div", {
+		class: "model-choice",
+		hidden: true
+	}, list, availability, current, note, h("div", { class: "actions" }, initial, last, remember));
+	function update() {
+		box.hidden = caps()?.features?.host_preferences?.version !== 1 || !host();
+		if (currentHost !== host()) {
+			currentHost = host();
+			serial++;
+			doc = null;
+			list.replaceChildren();
+			note.textContent = "";
+			agentAvailability(agent, null, t, startMode);
+		}
+		availability.hidden = !unavailable();
+		availability.textContent = unavailable() ? agent.selectedOptions[0].textContent : "";
+		initial.disabled = busy || model.disabled || !canChoose(doc?.model_preferences.initial_agent);
+		last.disabled = busy || model.disabled || !canChoose(doc?.model_preferences.last_agent);
+		remember.disabled = busy || model.disabled || unavailable() || !doc || !caps()?.actions?.some((action) => action.action === "preferences.models.update" && action.allowed);
+		model.title = model.value;
+		current.hidden = !model.value;
+		current.textContent = model.value;
+		current.title = model.value;
+		current.setAttribute("aria-label", t("models_current", { model: model.value }));
+	}
+	async function refresh(force = false) {
+		update();
+		if (box.hidden) return;
+		const selectedHost = host(), selectedAgent = agent.value, request = ++serial;
+		if (doc?.model_catalog.agent !== selectedAgent) {
+			list.replaceChildren();
+			note.textContent = "";
+		}
+		try {
+			const next = await readHostPreferences(api, t, selectedHost, selectedAgent, force);
+			guard();
+			if (request !== serial || selectedHost !== host() || selectedAgent !== agent.value) return;
+			doc = next;
+			agentAvailability(agent, doc.agent_catalog, t, startMode);
+			list.replaceChildren(...orderedModels(doc, model.value).map((value) => h("option", {
+				value: value.id,
+				label: value.label || value.id
+			})));
+			const known = doc.model_catalog.models?.some((value) => value.id === model.value);
+			note.textContent = model.value && !known ? t("models_unknown_current", { model: model.value }) : doc.model_catalog.status !== "available" ? unavailableCatalog(doc.model_catalog, t) : t(doc.model_catalog.stale ? "models_catalog_stale" : "models_catalog_ready", {
+				host: selectedHost,
+				count: list.childElementCount
+			});
+			onAvailabilityChange();
+		} catch (error) {
+			try {
+				guard();
+				if (request === serial) {
+					doc = null;
+					list.replaceChildren();
+					note.textContent = errorPresentation(error, t, { fallback: "error_generic_short" }).summary;
+					update();
+				}
+			} catch {}
+		}
+	}
+	agent.addEventListener("change", () => refresh());
+	model.addEventListener("input", () => {
+		update();
+		if (doc && model.value && !doc.model_catalog.models?.some((value) => value.id === model.value)) note.textContent = t("models_unknown_current", { model: model.value });
+	});
+	return {
+		box,
+		refresh,
+		update,
+		unavailable
+	};
+}
+function modelPreferencesPanel({ h, t, api, caps, guard, submit, storageKey, onEvents, errorBox }) {
+	let doc = null, draft = null, intent = null, busy = false, serial = 0, loadedHost = "", refreshing = false, pressed = null;
+	let drafts = {};
+	try {
+		drafts = JSON.parse(localStorage.getItem(storageKey) || "{}");
+		if (!drafts || Array.isArray(drafts) || typeof drafts !== "object") drafts = {};
+	} catch {}
+	const host = h("select", { "aria-label": t("models_host") }, h("option", { value: "" }, t("start_choose_host")), ...(caps()?.hosts || []).map((value) => h("option", { value: value.host }, value.host)));
+	if (caps()?.hosts?.length === 1) host.value = caps().hosts[0].host;
+	const catalogAgent = h("select", { "aria-label": t("models_catalog_agent") }, ...agentOptions(h));
+	const status = h("p", {
+		class: "muted",
+		role: "status"
+	}), statusDetails = h("div"), evidence = h("div"), usage = h("div"), rows = h("div"), form = h("div", { class: "capture-fields" });
+	const inputs = {};
+	const showError = (error) => {
+		const presentation = errorPresentation(error, t);
+		status.textContent = presentation.summary;
+		statusDetails.replaceChildren(errorDetails(presentation) || "");
+	};
+	const clearError = () => {
+		statusDetails.replaceChildren();
+	};
+	const persist = () => {
+		guard();
+		if (loadedHost) drafts[loadedHost] = {
+			draft,
+			intent
+		};
+		localStorage.setItem(storageKey, JSON.stringify(drafts));
+	};
+	const modified = () => {
+		if (!draft || intent || busy || doc?.host !== host.value) return;
+		for (const key of [
+			"initial_agent",
+			"initial_model",
+			"last_agent",
+			"last_model"
+		]) draft.params[key] = inputs[key].value || null;
+		try {
+			persist();
+			status.textContent = t("models_unsaved");
+			clearError();
+		} catch (error) {
+			showError(error);
+		}
+		update();
+	};
+	for (const role of ["initial", "last"]) {
+		const agent = h("select", { "aria-label": t(`models_${role}_agent`) }, h("option", { value: "" }, t("models_no_preference")), ...agentOptions(h));
+		const model = h("input", {
+			"aria-label": t(`models_${role}_model`),
+			maxlength: 256
+		});
+		inputs[`${role}_agent`] = agent;
+		inputs[`${role}_model`] = model;
+		agent.addEventListener("change", modified);
+		model.addEventListener("input", modified);
+		form.append(h("label", {}, t(`models_${role}_agent`), agent), h("label", {}, t(`models_${role}_model`), model));
+	}
+	const refresh = iconButton({
+		icon: "refresh-cw",
+		label: t("models_refresh"),
+		class: "secondary",
+		type: "button",
+		onclick: () => {
+			if (busy || refreshing) return;
+			refreshing = true;
+			pressed = refresh;
+			Promise.resolve(load(true)).finally(() => {
+				refreshing = false;
+				const button = pressed;
+				pressed = null;
+				update();
+				settle(button);
+			});
+		}
+	});
+	const reset = h("button", {
+		class: "secondary",
+		type: "button",
+		onclick: () => {
+			if (!draft || busy || intent || doc?.host !== host.value) return;
+			draft.params.hidden = [];
+			draft.params.order = [];
+			try {
+				persist();
+				status.textContent = t("models_unsaved");
+				clearError();
+				renderRows();
+				update();
+			} catch (error) {
+				showError(error);
+			}
+		}
+	}, t("models_reset_display"));
+	const discard = h("button", {
+		class: "secondary",
+		type: "button",
+		onclick: () => {
+			if (busy || intent || doc?.host !== host.value) return;
+			try {
+				guard();
+				const next = { ...drafts };
+				delete next[loadedHost];
+				localStorage.setItem(storageKey, JSON.stringify(next));
+				drafts = next;
+				draft = null;
+				load(true);
+			} catch (error) {
+				showError(error);
+			}
+		}
+	}, t("models_reload_saved"));
+	const save = h("button", {
+		class: "primary",
+		type: "button",
+		onclick: async () => {
+			if (busy || refreshing) return;
+			if (!draft || !doc || doc.host !== host.value) return;
+			busy = true;
+			pressed = save;
+			try {
+				guard();
+				intent ||= {
+					params: copyPreferences(draft.params),
+					revision: draft.revision
+				};
+				persist();
+				update();
+				const op = await submit("preferences.models.update", { host: loadedHost }, intent.params, { expected_revision: intent.revision }, `${storageKey}.${loadedHost}`);
+				guard();
+				if (op.status === "succeeded") {
+					intent = null;
+					draft = null;
+					delete drafts[loadedHost];
+					localStorage.setItem(storageKey, JSON.stringify(drafts));
+					status.textContent = t("models_saved");
+					clearError();
+					await load(false);
+				} else {
+					if (["failed", "cancelled"].includes(op.status)) {
+						intent = null;
+						persist();
+					}
+					status.textContent = op.status_reason || t("models_pending");
+					clearError();
+				}
+			} catch (error) {
+				try {
+					guard();
+					if (error.code === "VERSION_CONFLICT" && error.status === 409) {
+						intent = null;
+						persist();
+					}
+					showError(error);
+				} catch {}
+			} finally {
+				busy = false;
+				const button = pressed;
+				pressed = null;
+				update();
+				settle(button);
+			}
+		}
+	}, t("save"));
+	const box = h("details", {
+		class: "panel model-preferences",
+		"data-model-preferences": ""
+	}, h("summary", {}, t("models_title")), h("p", { class: "muted" }, t("models_personal", { actor: caps()?.actor || "" })), h("div", { class: "capture-fields" }, h("label", {}, t("models_host"), host), h("label", {}, t("models_catalog_agent"), catalogAgent)), h("div", { class: "actions" }, refresh), status, statusDetails, evidence, form, rows, h("div", { class: "actions" }, save, reset, discard), h("h2", {}, t("models_usage")), usage);
+	function shownEnabled(node) {
+		return node && !node.disabled && !node.hidden && node.getClientRects().length > 0;
+	}
+	function arm(button, blocked) {
+		if ((busy || refreshing) && (button === pressed || !blocked)) {
+			button.disabled = false;
+			button.setAttribute("aria-disabled", "true");
+		} else {
+			button.removeAttribute("aria-disabled");
+			button.disabled = Boolean(blocked);
+		}
+	}
+	function settle(button) {
+		try {
+			guard();
+		} catch {
+			return;
+		}
+		if (!box.isConnected || !button) return;
+		const active = document.activeElement;
+		if (active !== button && active !== document.body) return;
+		if (!button.hidden && !button.disabled) return;
+		if (button === save) {
+			status.tabIndex = -1;
+			status.focus({ preventScroll: true });
+			return;
+		}
+		const group = button.closest(".actions") || button.parentElement;
+		const controls = group ? [...group.querySelectorAll("button, input, select, a")] : [];
+		const next = controls.slice(controls.indexOf(button) + 1).find(shownEnabled);
+		if (next) {
+			next.focus({ preventScroll: true });
+			return;
+		}
+		status.tabIndex = -1;
+		status.focus({ preventScroll: true });
+	}
+	function update() {
+		const locked = busy || Boolean(intent), coherent = doc?.host === host.value;
+		for (const input of Object.values(inputs)) input.disabled = locked || !draft || !coherent;
+		host.disabled = locked;
+		catalogAgent.disabled = busy;
+		save.textContent = t(intent ? "permissions_retry" : "save");
+		arm(save, !draft || !coherent || !caps()?.actions?.some((action) => action.action === "preferences.models.update" && action.allowed));
+		reset.disabled = discard.disabled = locked || !draft || !coherent;
+		arm(refresh, !host.value);
+		for (const input of rows.querySelectorAll("input,button")) input.disabled = locked || !coherent || input.dataset.boundary === "true";
+		if ([refresh, save].some((button) => button.getAttribute("aria-disabled") === "true")) status.setAttribute("aria-busy", "true");
+		else status.removeAttribute("aria-busy");
+	}
+	function renderRows() {
+		const focused = document.activeElement?.dataset.modelControl;
+		const prefs = draft?.params;
+		if (!doc || !prefs) {
+			rows.replaceChildren();
+			return;
+		}
+		const catalog = doc.model_catalog, order = new Map(prefs.order.map((id, i) => [id, i]));
+		const models = [...catalog.models].sort((a, b) => (order.get(modelKey(a)) ?? 9999) - (order.get(modelKey(b)) ?? 9999));
+		const change = (action) => {
+			if (busy || intent || doc?.host !== host.value) return;
+			action();
+			try {
+				persist();
+				status.textContent = t("models_unsaved");
+				clearError();
+				renderRows();
+				update();
+			} catch (error) {
+				showError(error);
+			}
+		};
+		rows.replaceChildren(h("h2", {}, t("models_display")), h("p", { class: "muted" }, t("models_display_help")), ...models.map((model, i) => {
+			const id = modelKey(model);
+			const visible = h("input", {
+				type: "checkbox",
+				checked: !prefs.hidden.includes(id),
+				"data-model-control": `${id}.visible`,
+				onchange: () => change(() => {
+					prefs.hidden = visible.checked ? prefs.hidden.filter((value) => value !== id) : [...new Set([...prefs.hidden, id])];
+				})
+			});
+			const move = (delta) => change(() => {
+				if (i + delta < 0 || i + delta >= models.length) return;
+				const next = models.map(modelKey);
+				[next[i], next[i + delta]] = [next[i + delta], next[i]];
+				prefs.order = [...next, ...prefs.order.filter((value) => !next.includes(value))];
+			});
+			return h("div", { class: "row" }, h("label", {
+				class: "grow",
+				title: model.id
+			}, visible, " ", model.label || model.id, h("code", {}, ` · ${model.id}`)), h("button", {
+				class: "mini",
+				type: "button",
+				disabled: i === 0,
+				"data-boundary": String(i === 0),
+				"aria-label": t("models_move_up", { model: model.id }),
+				"data-model-control": `${id}.up`,
+				onclick: () => move(-1)
+			}, "↑"), h("button", {
+				class: "mini",
+				type: "button",
+				disabled: i === models.length - 1,
+				"data-boundary": String(i === models.length - 1),
+				"aria-label": t("models_move_down", { model: model.id }),
+				"data-model-control": `${id}.down`,
+				onclick: () => move(1)
+			}, "↓"));
+		}));
+		if (!models.length) rows.append(h("p", { class: "muted" }, unavailableCatalog(catalog, t)));
+		[...rows.querySelectorAll("[data-model-control]")].find((node) => node.dataset.modelControl === focused)?.focus({ preventScroll: true });
+	}
+	function showUsage(value) {
+		usage.replaceChildren(h("p", { class: "muted" }, timeLabel(t, "models_source", {
+			source: value.source || "bat_host",
+			time: date$1(value.observed_at)
+		})));
+		if (value.status !== "available") usage.append(h("p", { class: "note" }, t("models_usage_unavailable", { reason: value.reason || value.status })));
+		for (const provider of value.providers || []) {
+			const row = h("section", { class: "panel" }, h("strong", {}, provider.provider), h("p", { class: "muted" }, t("models_host_account", { account: provider.account_email || t("obs_unknown") })), h("p", { class: "muted" }, provider.plan_type, provider.plan_type ? " · " : "", date$1(provider.fetched_at)));
+			if (provider.stale) row.append(h("p", { class: "note warn" }, t("models_usage_stale", { reason: provider.reason || "unknown" })));
+			for (const [key, label] of [["five_hour", "models_five_hour"], ["seven_day", "models_seven_day"]]) {
+				const window = provider[key], known = typeof window?.utilization === "number" && window.utilization >= 0 && window.utilization <= 1;
+				row.append(h("p", {}, t(label), ": ", known ? `${Math.round(window.utilization * 100)}%` : t("obs_unknown"), " · ", timeLabel(t, "models_resets", { time: date$1(window?.resets_at) })));
+			}
+			usage.append(row);
+		}
+	}
+	async function load(force = false) {
+		const selected = host.value, agent = catalogAgent.value, request = ++serial;
+		const pickers = [
+			catalogAgent,
+			inputs.initial_agent,
+			inputs.last_agent
+		];
+		if (doc?.host !== selected) for (const picker of pickers) agentAvailability(picker, null, t);
+		update();
+		if (!selected) return;
+		try {
+			const next = await readHostPreferences(api, t, selected, agent, force);
+			guard();
+			if (request !== serial || selected !== host.value || agent !== catalogAgent.value) return;
+			if (!Number.isInteger(next.model_preferences.revision) || !validPreferences(copyPreferences(next.model_preferences)) || !Array.isArray(next.model_catalog?.models)) throw Error(t("models_invalid"));
+			doc = next;
+			for (const picker of pickers) agentAvailability(picker, doc.agent_catalog, t);
+			if (loadedHost !== selected || !draft) {
+				const saved = drafts[selected], valid = validDraft(saved?.draft);
+				draft = valid ? saved.draft : {
+					params: copyPreferences(next.model_preferences),
+					revision: next.model_preferences.revision
+				};
+				intent = valid && validDraft(saved.intent) ? saved.intent : null;
+				loadedHost = selected;
+				for (const [key, input] of Object.entries(inputs)) input.value = draft.params[key] || "";
+			}
+			evidence.replaceChildren(...[
+				h("p", { class: "muted" }, timeLabel(t, "models_source", {
+					source: next.model_catalog.source || "bat_host",
+					time: date$1(next.model_catalog.observed_at)
+				})),
+				next.model_catalog.stale ? h("p", { class: "note warn" }, t("models_catalog_stale", { host: selected })) : null,
+				...(next.unknown_models || []).map((model) => h("p", { class: "note" }, t("models_unknown_current", { model: `${model.agent}:${model.id}` })))
+			].filter(Boolean));
+			if (draft.revision !== next.model_preferences.revision) status.textContent = t("models_conflict");
+			else if (!equal$10(draft.params, copyPreferences(next.model_preferences))) status.textContent = t("models_unsaved");
+			clearError();
+			renderRows();
+			showUsage(next.usage);
+			update();
+		} catch (error) {
+			try {
+				guard();
+				if (request === serial) {
+					errorBox?.(error);
+					const presentation = errorPresentation(error, t);
+					status.textContent = `${t("models_not_refreshed")} ${presentation.summary}`;
+					statusDetails.replaceChildren(errorDetails(presentation) || "");
+				}
+			} catch {}
+		}
+	}
+	host.addEventListener("change", () => load());
+	catalogAgent.addEventListener("change", () => load());
+	box.addEventListener("toggle", () => {
+		if (box.open && !doc) load();
+	});
+	const off = onEvents((event) => box.open && event.resource_type === "preferences" && event.resource_id === host.value ? load() : void 0);
+	update();
+	return {
+		box,
+		dispose() {
+			serial++;
+			off();
+		}
+	};
+}
 // src/pm-package-handoff.js
 var contract = "pm-engineering-handoff/v1";
-var equal$10 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+var equal$9 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function batchAgentReason(agent, catalog) {
+	if (NATIVE_TURN_KINDS.includes(agent)) return "";
+	const row = PROGRAM_KINDS.includes(agent) && Array.isArray(catalog?.agents) && catalog.agents.find((item) => item?.id === agent);
+	if (row && !row.stale && typeof row.turn_ids === "boolean") return row.turn_ids ? "" : "ph_batch_no_turn_ids";
+	return "ph_batch_unknown_turn_ids";
+}
 function workspacePackageHandoff({ h, t, api, alive, workspaceId, workspace, caps, permitted, form, input, labelled, errorBox, namespace, onSourceFailure = () => {}, onReviewChange = () => {} }) {
 	let active = null, prepared = null, serial = 0, reading = false, editor = null, qualityCatalog = [], broken = false;
 	const editors = new Map(), facts = h("div"), status = h("div", { role: "status" }), editorView = h("div"), outcome = h("div");
@@ -43268,7 +43826,7 @@ function workspacePackageHandoff({ h, t, api, alive, workspaceId, workspace, cap
 		if (value?.version !== 1 || value.workspace_id !== workspaceId || value.package_id !== row.package_id || value.document_digest !== row.document_digest || value.ready_for !== "engineering_handoff_review" || value.execution_authorized !== false || value.execution_available !== false || value.dispatch_readiness !== "separate_fixed_handoff_admission" || handoff?.contract !== contract || handoff.action !== "repository.continue" || handoff.code_basis_required !== true || handoff.compatibility !== "unverified" || !["bounded_full_prompt", "bounded_full_prompt_or_fixed_spec_artifact"].includes(handoff.source_materialization) || !Array.isArray(value.checks)) throw Error(t("ph_invalid"));
 		const waiting = value.checks.filter((check) => check.status !== "passed" && check.check !== "spec_code_alignment");
 		const batch = caps()?.features?.pm_workspaces?.work_batches;
-		const canWait = qualityAvailable() && batch?.version === 1 && batch.actions?.includes("pm.work_batch.start") && batch.profiles?.includes("accepted_requirements_v1") && waiting.every((check) => check.status === "blocked" && row.document.requirements.some((req) => req.depends_on?.length && check.check === `dependency:${req.id}` && equal$10(check.requirement_ids, req.depends_on)));
+		const canWait = qualityAvailable() && batch?.version === 1 && batch.actions?.includes("pm.work_batch.start") && batch.profiles?.includes("accepted_requirements_v1") && waiting.every((check) => check.status === "blocked" && row.document.requirements.some((req) => req.depends_on?.length && check.check === `dependency:${req.id}` && equal$9(check.requirement_ids, req.depends_on)));
 		if (waiting.length && !canWait) throw Object.assign(Error(t("ph_blocked")), { code: "PM_HANDOFF_BLOCKED" });
 		return waiting.length === 0;
 	}
@@ -43294,7 +43852,7 @@ function workspacePackageHandoff({ h, t, api, alive, workspaceId, workspace, cap
 		if (!active || !prepared || !editor || editor.locked() || reading || !write() || !hostReady(active)) return null;
 		try {
 			const values = editor.values();
-			if (!NATIVE_TURN_KINDS.includes(values.agent) || !equal$10(JSON.parse(values.review), prepared.fixed) || !values.basis.trim() || !values.prompt.trim()) return null;
+			if (batchAgentReason(values.agent, prepared.agentCatalog) || !equal$9(JSON.parse(values.review), prepared.fixed) || !values.basis.trim() || !values.prompt.trim()) return null;
 			return structuredClone({
 				title: active.document.title,
 				handoff: {
@@ -43396,6 +43954,11 @@ function workspacePackageHandoff({ h, t, api, alive, workspaceId, workspace, cap
 			});
 			const agent = h("select", { "aria-label": t("ph_agent") }, ...agentOptions(h));
 			agent.dataset.pmDefault = "claude";
+			const batchNote = h("p", {
+				class: "muted",
+				role: "status",
+				hidden: true
+			});
 			const warning = h("p", {
 				class: "muted",
 				hidden: true
@@ -43403,7 +43966,7 @@ function workspacePackageHandoff({ h, t, api, alive, workspaceId, workspace, cap
 			let value = null, syncing = false;
 			const matches = () => {
 				try {
-					return Boolean(prepared && active?.package_id === row.package_id && equal$10(JSON.parse(fixed.value), prepared.fixed));
+					return Boolean(prepared && active?.package_id === row.package_id && equal$9(JSON.parse(fixed.value), prepared.fixed));
 				} catch {
 					return false;
 				}
@@ -43456,7 +44019,7 @@ function workspacePackageHandoff({ h, t, api, alive, workspaceId, workspace, cap
 					outcome.replaceChildren(h("p", {}, t("ph_started")), h("a", { href: `#/session/${encodeURIComponent(result.host)}/${encodeURIComponent(result.session_id)}` }, t("ph_open")));
 					update();
 				},
-				extra: h("div", { class: "pm-fields" }, warning, qualityBox, specBox, labelled("ph_rationale", basis), labelled("ph_prompt", prompt), labelled("ph_agent", agent), disclosure({ element: h("details", {}, h("summary", {}, t("ph_options")), labelled("start_title", title), labelled("start_model", model)) }))
+				extra: h("div", { class: "pm-fields" }, warning, qualityBox, specBox, labelled("ph_rationale", basis), labelled("ph_prompt", prompt), labelled("ph_agent", agent), batchNote, disclosure({ element: h("details", {}, h("summary", {}, t("ph_options")), labelled("start_title", title), labelled("start_model", model)) }))
 			});
 			const original = value.update;
 			value.update = () => {
@@ -43468,6 +44031,9 @@ function workspacePackageHandoff({ h, t, api, alive, workspaceId, workspace, cap
 						value.changed();
 					}
 					original();
+					const reason = batchAgentReason(agent.value, prepared?.agentCatalog);
+					batchNote.hidden = !reason;
+					batchNote.textContent = reason ? t(reason) : "";
 					warning.hidden = value.locked() || !fixed.value || matches();
 					for (const node of qualityBox.querySelectorAll("select")) node.disabled = value.locked() || !authorized() || reading;
 					specBox.hidden = !fixedArtifacts() && !spec.value;
@@ -43484,6 +44050,7 @@ function workspacePackageHandoff({ h, t, api, alive, workspaceId, workspace, cap
 					syncing = false;
 				}
 			};
+			agent.addEventListener("change", value.update);
 			value.box.addEventListener("input", onReviewChange);
 			value.box.addEventListener("change", onReviewChange);
 			value.qualityBox = qualityBox;
@@ -43538,7 +44105,7 @@ function workspacePackageHandoff({ h, t, api, alive, workspaceId, workspace, cap
 	function selectedQuality(row) {
 		const refs = boundedQualityMap(JSON.parse(editor.fields.quality_selection.value || "{}")), needed = prerequisites(row);
 		if (Object.keys(refs).some((rid) => !needed.includes(rid))) throw Error(t("ph_invalid"));
-		for (const [rid, ref] of Object.entries(refs)) if (!qualityCatalog.some((item) => matchesRequirementReview(item.review, row, [rid]) && item.package.document.requirements.some((value) => value.id === rid) && equal$10(requirementSelection(item.review, item.package, [rid]), ref))) throw Error(t("ph_quality_missing"));
+		for (const [rid, ref] of Object.entries(refs)) if (!qualityCatalog.some((item) => matchesRequirementReview(item.review, row, [rid]) && item.package.document.requirements.some((value) => value.id === rid) && equal$9(requirementSelection(item.review, item.package, [rid]), ref))) throw Error(t("ph_quality_missing"));
 		return refs;
 	}
 	async function inspect() {
@@ -43623,6 +44190,14 @@ function workspacePackageHandoff({ h, t, api, alive, workspaceId, workspace, cap
 					}
 				}
 			};
+			if (caps()?.features?.host_preferences?.version === 1) {
+				const reviewed = prepared;
+				readHostPreferences(api, t, code.host, editor.fields.agent.value).then((doc) => {
+					if (!valid(ticket) || prepared !== reviewed) return;
+					reviewed.agentCatalog = doc.agent_catalog;
+					update();
+				}, () => {});
+			}
 			const proof = disclosure({ element: h("details", {}, h("summary", {}, t("ph_sources")), h("p", { class: "muted" }, t("ph_separate")), h("p", { class: "mono" }, `${t("ph_base")}: ${code.source_sha}`), ...(row.document.sources?.documents || []).map((source) => h("p", { class: "mono" }, `${t("ph_spec")}: ${source.path} · ${source.commit_sha} · SHA-256 ${source.sha256}`)), h("p", { class: "mono" }, `${code.host} · ${code.workspace_id}`), h("p", { class: "mono" }, row.package_id), h("p", { class: "mono" }, row.document_digest), h("p", { class: "mono" }, work.work_fingerprint)) });
 			place(facts, "replaceChildren", h("h4", {}, t("ph_reviewed")), readyForStart ? null : h("p", { class: "muted" }, t("ph_batch_waiting")), h("p", {}, project.name, " · ", code.repository, " · ", code.source_ref.replace(/^refs\/heads\//, "")), h("p", {}, code.host, " · ", response.preview.workspace.name || t("ph_workspace")), h("p", { class: "muted" }, `${t("ph_project_version")} ${project.version}`), fixedSpec ? h("p", { class: "pm-source" }, t("ph_fixed_attachment"), ": ", fixedSpec.materialization_id, " · ", fixedSpec.artifact_ref.artifact_id, " · ", fixedSpec.document_digest) : null, specs.filtered ? h("p", { class: "muted" }, t("ph_spec_filtered")) : null, proof);
 			status.replaceChildren();
@@ -48099,7 +48674,7 @@ function workProfilePicker({ t, api, alive, namespace, workspaceId, workId, caps
 	};
 }
 // src/pm-work-start.js
-var equal$9 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+var equal$8 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 var PRECONDITION_KEYS = [
 	"expected_work_item_fingerprint",
 	"expected_work_version",
@@ -48820,7 +49395,7 @@ function workStartPanel({ h, t, api, alive, namespace, workspaceId, caps, permit
 			if (!agent.value || !profiles.verified()) return false;
 			if (!prepared || !reviewInput.value) return false;
 			try {
-				if (!equal$9(JSON.parse(reviewInput.value), prepared.fixed)) return false;
+				if (!equal$8(JSON.parse(reviewInput.value), prepared.fixed)) return false;
 			} catch {
 				return false;
 			}
@@ -65293,7 +65868,7 @@ function parsePullRequest(value) {
 var object$6 = (v) => v && typeof v === "object" && !Array.isArray(v);
 var version$1 = (v) => Number.isSafeInteger(v) && v >= 0;
 var opId$4 = (v) => typeof v === "string" && /^op_[0-9a-f]{32}$/.test(v);
-var equal$8 = (a, b) => a === b || Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => equal$8(v, b[i])) || object$6(a) && object$6(b) && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => equal$8(a[k], b[k]));
+var equal$7 = (a, b) => a === b || Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => equal$7(v, b[i])) || object$6(a) && object$6(b) && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => equal$7(a[k], b[k]));
 function validLabels(v) {
 	return Array.isArray(v) && v.length <= 8 && new Set(v).size === v.length && v.every((x) => typeof x === "string" && x === x.trim() && [...x].length >= 1 && [...x].length <= 40 && !/[\p{C}\u2028\u2029]/u.test(x));
 }
@@ -65338,7 +65913,7 @@ function settleFocus$2(before, buttons, candidate, root, region) {
 }
 function sessionLabelsPanel({ h, t, api, caps, guard, target, storageKey, errorBox, opStatus }) {
 	const path = `/sessions/${encodeURIComponent(target.host)}/${encodeURIComponent(target.session_id)}`;
-	const valid = (request) => request?.action === "session.labels.set" && equal$8(request.target, target) && object$6(request.params) && Object.keys(request.params).length === 1 && validLabels(request.params.labels) && object$6(request.preconditions) && Object.keys(request.preconditions).length === 1 && version$1(request.preconditions.expected_version);
+	const valid = (request) => request?.action === "session.labels.set" && equal$7(request.target, target) && object$6(request.params) && Object.keys(request.params).length === 1 && validLabels(request.params.labels) && object$6(request.preconditions) && Object.keys(request.preconditions).length === 1 && version$1(request.preconditions.expected_version);
 	let saved = {}, current = null, operation = null, busy = false, submission = null, refreshing = null, readable = false, damaged = false;
 	try {
 		const raw = JSON.parse(localStorage.getItem(storageKey));
@@ -65400,16 +65975,16 @@ function sessionLabelsPanel({ h, t, api, caps, guard, target, storageKey, errorB
 	const accept = (candidate) => {
 		guard();
 		const intent = saved.intent;
-		if (!intent || !opId$4(candidate?.operation_id) || candidate.action !== "session.labels.set" || !equal$8(candidate.target, target) || candidate.actor !== caps()?.actor || intent.operation_id && candidate.operation_id !== intent.operation_id || intent.key && candidate.idempotency_key !== intent.key || intent.request && !equal$8({
+		if (!intent || !opId$4(candidate?.operation_id) || candidate.action !== "session.labels.set" || !equal$7(candidate.target, target) || candidate.actor !== caps()?.actor || intent.operation_id && candidate.operation_id !== intent.operation_id || intent.key && candidate.idempotency_key !== intent.key || intent.request && !equal$7({
 			action: candidate.action,
 			target: candidate.target,
 			params: candidate.params,
 			preconditions: candidate.preconditions
 		}, intent.request)) throw Error(t("labels_wrong_receipt"));
-		if (candidate.status === "succeeded" && (!equal$8({
+		if (candidate.status === "succeeded" && (!equal$7({
 			host: candidate.result?.host,
 			session_id: candidate.result?.session_id
-		}, target) || !metadata(candidate.result?.connector_metadata) || intent.request && (!equal$8(candidate.result.connector_metadata.labels, intent.request.params.labels) || candidate.result.connector_metadata.version !== intent.request.preconditions.expected_version + 1))) throw Error(t("labels_wrong_receipt"));
+		}, target) || !metadata(candidate.result?.connector_metadata) || intent.request && (!equal$7(candidate.result.connector_metadata.labels, intent.request.params.labels) || candidate.result.connector_metadata.version !== intent.request.preconditions.expected_version + 1))) throw Error(t("labels_wrong_receipt"));
 		operation = candidate;
 		intent.operation_id = candidate.operation_id;
 		persist();
@@ -66627,546 +67202,6 @@ function treeInteractions({ h, t, row, scope, siblings, index, key, run, open, g
 		open();
 	});
 	return handle;
-}
-// src/model-preferences.js
-var fields$1 = [
-	"initial_agent",
-	"initial_model",
-	"last_agent",
-	"last_model",
-	"hidden",
-	"order"
-];
-var modelKey = (model) => `${model.agent}:${model.id}`;
-var copyPreferences = (prefs) => Object.fromEntries(fields$1.map((key) => [key, Array.isArray(prefs[key]) ? [...prefs[key]] : prefs[key] ?? null]));
-var date$1 = (value) => timeStamp(value);
-var equal$7 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-var validPreferences = (value) => value && typeof value === "object" && fields$1.every((key) => key in value) && ["initial_agent", "last_agent"].every((key) => value[key] === null || SESSION_KINDS.includes(value[key])) && ["initial_model", "last_model"].every((key) => value[key] === null || typeof value[key] === "string" && value[key].length <= 256) && ["hidden", "order"].every((key) => Array.isArray(value[key]) && value[key].length <= 1e3 && value[key].every((id) => typeof id === "string" && id.length <= 300));
-var validDraft = (value) => value && Number.isInteger(value.revision) && value.revision >= 0 && validPreferences(value.params);
-function orderedModels(doc, current = "") {
-	const prefs = doc.model_preferences, catalog = doc.model_catalog;
-	const order = new Map((prefs.order || []).map((id, i) => [id, i]));
-	return (catalog.models || []).filter((model) => model.available !== false && (!prefs.hidden?.includes(modelKey(model)) || model.id === current)).sort((a, b) => (order.get(modelKey(a)) ?? 9999) - (order.get(modelKey(b)) ?? 9999));
-}
-function agentAvailability(select, catalog, t, mode) {
-	for (const option of select.options) {
-		const kind = sessionAgents.get(option.value);
-		if (!kind) continue;
-		const row = catalog?.agents?.find((agent) => agent.id === option.value);
-		let reason = "";
-		if (row?.stale) reason = "agent_catalog_stale";
-		else if (row?.available === false) reason = "agent_not_installed";
-		else if (row?.start_modes && (mode ? !row.start_modes.includes(mode) : !row.start_modes.length)) reason = "agent_mode_unavailable";
-		else if (!row && catalog && (kind.program || catalog.status === "available" && !catalog.stale)) reason = "agent_not_offered";
-		option.disabled = Boolean(reason);
-		option.textContent = reason ? kind.label + " · " + t(reason) : kind.label;
-	}
-}
-function unavailableCatalog(catalog, t) {
-	return t("models_catalog_unavailable", { reason: catalog.reason === "no_observed_session" ? t("models_unobserved") : catalog.reason || catalog.status });
-}
-function modelChoice({ h, t, api, caps, guard, host, agent, model, startMode, onAvailabilityChange, submit = null, storageKey = "" }) {
-	let doc = null, serial = 0, currentHost = "", busy = false;
-	const list = h("datalist", { id: `models-${crypto.randomUUID()}` }), note = h("p", {
-		class: "muted",
-		role: "status"
-	});
-	const unavailable = () => Boolean(agent.selectedOptions[0]?.disabled);
-	const canChoose = (id) => id && [...agent.options].some((option) => option.value === id && !option.disabled);
-	const availability = h("p", {
-		class: "note warn",
-		hidden: true
-	});
-	const current = h("p", {
-		class: "model-current muted",
-		hidden: true
-	});
-	if (caps()?.features?.host_preferences?.version === 1) model.setAttribute("list", list.id);
-	model.setAttribute("title", model.value);
-	const choose = (role) => {
-		if (!doc || model.disabled || agent.disabled) return;
-		const prefs = doc.model_preferences, selectedAgent = prefs[`${role}_agent`], selectedModel = prefs[`${role}_model`];
-		if (!canChoose(selectedAgent)) return;
-		agent.value = selectedAgent;
-		agent.dispatchEvent(new Event("change", { bubbles: true }));
-		model.value = selectedModel || "";
-		model.dispatchEvent(new Event("input", { bubbles: true }));
-		update();
-	};
-	const initial = h("button", {
-		class: "mini",
-		type: "button",
-		onclick: () => choose("initial")
-	}, t("models_use_initial"));
-	const last = h("button", {
-		class: "mini",
-		type: "button",
-		onclick: () => choose("last")
-	}, t("models_use_last"));
-	const remember = h("button", {
-		class: "mini",
-		type: "button",
-		hidden: !submit,
-		onclick: async () => {
-			if (!doc || busy || model.disabled) return;
-			busy = true;
-			update();
-			try {
-				guard();
-				const op = await submit("preferences.models.update", { host: currentHost }, {
-					last_agent: agent.value,
-					last_model: model.value || null
-				}, { expected_revision: doc.model_preferences.revision }, `${storageKey}.last-model`);
-				guard();
-				if (op.status !== "succeeded") throw Error(op.status_reason || t("models_pending"));
-				await refresh(true);
-			} catch (error) {
-				note.textContent = errorPresentation(error, t, { fallback: "error_generic_short" }).summary;
-			} finally {
-				busy = false;
-				update();
-			}
-		}
-	}, t("models_remember_last"));
-	const box = h("div", {
-		class: "model-choice",
-		hidden: true
-	}, list, availability, current, note, h("div", { class: "actions" }, initial, last, remember));
-	function update() {
-		box.hidden = caps()?.features?.host_preferences?.version !== 1 || !host();
-		if (currentHost !== host()) {
-			currentHost = host();
-			serial++;
-			doc = null;
-			list.replaceChildren();
-			note.textContent = "";
-			agentAvailability(agent, null, t, startMode);
-		}
-		availability.hidden = !unavailable();
-		availability.textContent = unavailable() ? agent.selectedOptions[0].textContent : "";
-		initial.disabled = busy || model.disabled || !canChoose(doc?.model_preferences.initial_agent);
-		last.disabled = busy || model.disabled || !canChoose(doc?.model_preferences.last_agent);
-		remember.disabled = busy || model.disabled || unavailable() || !doc || !caps()?.actions?.some((action) => action.action === "preferences.models.update" && action.allowed);
-		model.title = model.value;
-		current.hidden = !model.value;
-		current.textContent = model.value;
-		current.title = model.value;
-		current.setAttribute("aria-label", t("models_current", { model: model.value }));
-	}
-	async function refresh(force = false) {
-		update();
-		if (box.hidden) return;
-		const selectedHost = host(), selectedAgent = agent.value, request = ++serial;
-		if (doc?.model_catalog.agent !== selectedAgent) {
-			list.replaceChildren();
-			note.textContent = "";
-		}
-		try {
-			const next = await api("GET", `/hosts/${encodeURIComponent(selectedHost)}/preferences?agent=${encodeURIComponent(selectedAgent)}${force ? "&refresh=1" : ""}`);
-			guard();
-			if (request !== serial || selectedHost !== host() || selectedAgent !== agent.value) return;
-			if (next.version !== 1 || next.host !== selectedHost || next.model_catalog?.agent !== selectedAgent || !next.model_preferences) throw Error(t("models_invalid"));
-			doc = next;
-			agentAvailability(agent, doc.agent_catalog, t, startMode);
-			list.replaceChildren(...orderedModels(doc, model.value).map((value) => h("option", {
-				value: value.id,
-				label: value.label || value.id
-			})));
-			const known = doc.model_catalog.models?.some((value) => value.id === model.value);
-			note.textContent = model.value && !known ? t("models_unknown_current", { model: model.value }) : doc.model_catalog.status !== "available" ? unavailableCatalog(doc.model_catalog, t) : t(doc.model_catalog.stale ? "models_catalog_stale" : "models_catalog_ready", {
-				host: selectedHost,
-				count: list.childElementCount
-			});
-			onAvailabilityChange();
-		} catch (error) {
-			try {
-				guard();
-				if (request === serial) {
-					doc = null;
-					list.replaceChildren();
-					note.textContent = errorPresentation(error, t, { fallback: "error_generic_short" }).summary;
-					update();
-				}
-			} catch {}
-		}
-	}
-	agent.addEventListener("change", () => refresh());
-	model.addEventListener("input", () => {
-		update();
-		if (doc && model.value && !doc.model_catalog.models?.some((value) => value.id === model.value)) note.textContent = t("models_unknown_current", { model: model.value });
-	});
-	return {
-		box,
-		refresh,
-		update,
-		unavailable
-	};
-}
-function modelPreferencesPanel({ h, t, api, caps, guard, submit, storageKey, onEvents, errorBox }) {
-	let doc = null, draft = null, intent = null, busy = false, serial = 0, loadedHost = "", refreshing = false, pressed = null;
-	let drafts = {};
-	try {
-		drafts = JSON.parse(localStorage.getItem(storageKey) || "{}");
-		if (!drafts || Array.isArray(drafts) || typeof drafts !== "object") drafts = {};
-	} catch {}
-	const host = h("select", { "aria-label": t("models_host") }, h("option", { value: "" }, t("start_choose_host")), ...(caps()?.hosts || []).map((value) => h("option", { value: value.host }, value.host)));
-	if (caps()?.hosts?.length === 1) host.value = caps().hosts[0].host;
-	const catalogAgent = h("select", { "aria-label": t("models_catalog_agent") }, ...agentOptions(h));
-	const status = h("p", {
-		class: "muted",
-		role: "status"
-	}), statusDetails = h("div"), evidence = h("div"), usage = h("div"), rows = h("div"), form = h("div", { class: "capture-fields" });
-	const inputs = {};
-	const showError = (error) => {
-		const presentation = errorPresentation(error, t);
-		status.textContent = presentation.summary;
-		statusDetails.replaceChildren(errorDetails(presentation) || "");
-	};
-	const clearError = () => {
-		statusDetails.replaceChildren();
-	};
-	const persist = () => {
-		guard();
-		if (loadedHost) drafts[loadedHost] = {
-			draft,
-			intent
-		};
-		localStorage.setItem(storageKey, JSON.stringify(drafts));
-	};
-	const modified = () => {
-		if (!draft || intent || busy || doc?.host !== host.value) return;
-		for (const key of [
-			"initial_agent",
-			"initial_model",
-			"last_agent",
-			"last_model"
-		]) draft.params[key] = inputs[key].value || null;
-		try {
-			persist();
-			status.textContent = t("models_unsaved");
-			clearError();
-		} catch (error) {
-			showError(error);
-		}
-		update();
-	};
-	for (const role of ["initial", "last"]) {
-		const agent = h("select", { "aria-label": t(`models_${role}_agent`) }, h("option", { value: "" }, t("models_no_preference")), ...agentOptions(h));
-		const model = h("input", {
-			"aria-label": t(`models_${role}_model`),
-			maxlength: 256
-		});
-		inputs[`${role}_agent`] = agent;
-		inputs[`${role}_model`] = model;
-		agent.addEventListener("change", modified);
-		model.addEventListener("input", modified);
-		form.append(h("label", {}, t(`models_${role}_agent`), agent), h("label", {}, t(`models_${role}_model`), model));
-	}
-	const refresh = iconButton({
-		icon: "refresh-cw",
-		label: t("models_refresh"),
-		class: "secondary",
-		type: "button",
-		onclick: () => {
-			if (busy || refreshing) return;
-			refreshing = true;
-			pressed = refresh;
-			Promise.resolve(load(true)).finally(() => {
-				refreshing = false;
-				const button = pressed;
-				pressed = null;
-				update();
-				settle(button);
-			});
-		}
-	});
-	const reset = h("button", {
-		class: "secondary",
-		type: "button",
-		onclick: () => {
-			if (!draft || busy || intent || doc?.host !== host.value) return;
-			draft.params.hidden = [];
-			draft.params.order = [];
-			try {
-				persist();
-				status.textContent = t("models_unsaved");
-				clearError();
-				renderRows();
-				update();
-			} catch (error) {
-				showError(error);
-			}
-		}
-	}, t("models_reset_display"));
-	const discard = h("button", {
-		class: "secondary",
-		type: "button",
-		onclick: () => {
-			if (busy || intent || doc?.host !== host.value) return;
-			try {
-				guard();
-				const next = { ...drafts };
-				delete next[loadedHost];
-				localStorage.setItem(storageKey, JSON.stringify(next));
-				drafts = next;
-				draft = null;
-				load(true);
-			} catch (error) {
-				showError(error);
-			}
-		}
-	}, t("models_reload_saved"));
-	const save = h("button", {
-		class: "primary",
-		type: "button",
-		onclick: async () => {
-			if (busy || refreshing) return;
-			if (!draft || !doc || doc.host !== host.value) return;
-			busy = true;
-			pressed = save;
-			try {
-				guard();
-				intent ||= {
-					params: copyPreferences(draft.params),
-					revision: draft.revision
-				};
-				persist();
-				update();
-				const op = await submit("preferences.models.update", { host: loadedHost }, intent.params, { expected_revision: intent.revision }, `${storageKey}.${loadedHost}`);
-				guard();
-				if (op.status === "succeeded") {
-					intent = null;
-					draft = null;
-					delete drafts[loadedHost];
-					localStorage.setItem(storageKey, JSON.stringify(drafts));
-					status.textContent = t("models_saved");
-					clearError();
-					await load(false);
-				} else {
-					if (["failed", "cancelled"].includes(op.status)) {
-						intent = null;
-						persist();
-					}
-					status.textContent = op.status_reason || t("models_pending");
-					clearError();
-				}
-			} catch (error) {
-				try {
-					guard();
-					if (error.code === "VERSION_CONFLICT" && error.status === 409) {
-						intent = null;
-						persist();
-					}
-					showError(error);
-				} catch {}
-			} finally {
-				busy = false;
-				const button = pressed;
-				pressed = null;
-				update();
-				settle(button);
-			}
-		}
-	}, t("save"));
-	const box = h("details", {
-		class: "panel model-preferences",
-		"data-model-preferences": ""
-	}, h("summary", {}, t("models_title")), h("p", { class: "muted" }, t("models_personal", { actor: caps()?.actor || "" })), h("div", { class: "capture-fields" }, h("label", {}, t("models_host"), host), h("label", {}, t("models_catalog_agent"), catalogAgent)), h("div", { class: "actions" }, refresh), status, statusDetails, evidence, form, rows, h("div", { class: "actions" }, save, reset, discard), h("h2", {}, t("models_usage")), usage);
-	function shownEnabled(node) {
-		return node && !node.disabled && !node.hidden && node.getClientRects().length > 0;
-	}
-	function arm(button, blocked) {
-		if ((busy || refreshing) && (button === pressed || !blocked)) {
-			button.disabled = false;
-			button.setAttribute("aria-disabled", "true");
-		} else {
-			button.removeAttribute("aria-disabled");
-			button.disabled = Boolean(blocked);
-		}
-	}
-	function settle(button) {
-		try {
-			guard();
-		} catch {
-			return;
-		}
-		if (!box.isConnected || !button) return;
-		const active = document.activeElement;
-		if (active !== button && active !== document.body) return;
-		if (!button.hidden && !button.disabled) return;
-		if (button === save) {
-			status.tabIndex = -1;
-			status.focus({ preventScroll: true });
-			return;
-		}
-		const group = button.closest(".actions") || button.parentElement;
-		const controls = group ? [...group.querySelectorAll("button, input, select, a")] : [];
-		const next = controls.slice(controls.indexOf(button) + 1).find(shownEnabled);
-		if (next) {
-			next.focus({ preventScroll: true });
-			return;
-		}
-		status.tabIndex = -1;
-		status.focus({ preventScroll: true });
-	}
-	function update() {
-		const locked = busy || Boolean(intent), coherent = doc?.host === host.value;
-		for (const input of Object.values(inputs)) input.disabled = locked || !draft || !coherent;
-		host.disabled = locked;
-		catalogAgent.disabled = busy;
-		save.textContent = t(intent ? "permissions_retry" : "save");
-		arm(save, !draft || !coherent || !caps()?.actions?.some((action) => action.action === "preferences.models.update" && action.allowed));
-		reset.disabled = discard.disabled = locked || !draft || !coherent;
-		arm(refresh, !host.value);
-		for (const input of rows.querySelectorAll("input,button")) input.disabled = locked || !coherent || input.dataset.boundary === "true";
-		if ([refresh, save].some((button) => button.getAttribute("aria-disabled") === "true")) status.setAttribute("aria-busy", "true");
-		else status.removeAttribute("aria-busy");
-	}
-	function renderRows() {
-		const focused = document.activeElement?.dataset.modelControl;
-		const prefs = draft?.params;
-		if (!doc || !prefs) {
-			rows.replaceChildren();
-			return;
-		}
-		const catalog = doc.model_catalog, order = new Map(prefs.order.map((id, i) => [id, i]));
-		const models = [...catalog.models].sort((a, b) => (order.get(modelKey(a)) ?? 9999) - (order.get(modelKey(b)) ?? 9999));
-		const change = (action) => {
-			if (busy || intent || doc?.host !== host.value) return;
-			action();
-			try {
-				persist();
-				status.textContent = t("models_unsaved");
-				clearError();
-				renderRows();
-				update();
-			} catch (error) {
-				showError(error);
-			}
-		};
-		rows.replaceChildren(h("h2", {}, t("models_display")), h("p", { class: "muted" }, t("models_display_help")), ...models.map((model, i) => {
-			const id = modelKey(model);
-			const visible = h("input", {
-				type: "checkbox",
-				checked: !prefs.hidden.includes(id),
-				"data-model-control": `${id}.visible`,
-				onchange: () => change(() => {
-					prefs.hidden = visible.checked ? prefs.hidden.filter((value) => value !== id) : [...new Set([...prefs.hidden, id])];
-				})
-			});
-			const move = (delta) => change(() => {
-				if (i + delta < 0 || i + delta >= models.length) return;
-				const next = models.map(modelKey);
-				[next[i], next[i + delta]] = [next[i + delta], next[i]];
-				prefs.order = [...next, ...prefs.order.filter((value) => !next.includes(value))];
-			});
-			return h("div", { class: "row" }, h("label", {
-				class: "grow",
-				title: model.id
-			}, visible, " ", model.label || model.id, h("code", {}, ` · ${model.id}`)), h("button", {
-				class: "mini",
-				type: "button",
-				disabled: i === 0,
-				"data-boundary": String(i === 0),
-				"aria-label": t("models_move_up", { model: model.id }),
-				"data-model-control": `${id}.up`,
-				onclick: () => move(-1)
-			}, "↑"), h("button", {
-				class: "mini",
-				type: "button",
-				disabled: i === models.length - 1,
-				"data-boundary": String(i === models.length - 1),
-				"aria-label": t("models_move_down", { model: model.id }),
-				"data-model-control": `${id}.down`,
-				onclick: () => move(1)
-			}, "↓"));
-		}));
-		if (!models.length) rows.append(h("p", { class: "muted" }, unavailableCatalog(catalog, t)));
-		[...rows.querySelectorAll("[data-model-control]")].find((node) => node.dataset.modelControl === focused)?.focus({ preventScroll: true });
-	}
-	function showUsage(value) {
-		usage.replaceChildren(h("p", { class: "muted" }, timeLabel(t, "models_source", {
-			source: value.source || "bat_host",
-			time: date$1(value.observed_at)
-		})));
-		if (value.status !== "available") usage.append(h("p", { class: "note" }, t("models_usage_unavailable", { reason: value.reason || value.status })));
-		for (const provider of value.providers || []) {
-			const row = h("section", { class: "panel" }, h("strong", {}, provider.provider), h("p", { class: "muted" }, t("models_host_account", { account: provider.account_email || t("obs_unknown") })), h("p", { class: "muted" }, provider.plan_type, provider.plan_type ? " · " : "", date$1(provider.fetched_at)));
-			if (provider.stale) row.append(h("p", { class: "note warn" }, t("models_usage_stale", { reason: provider.reason || "unknown" })));
-			for (const [key, label] of [["five_hour", "models_five_hour"], ["seven_day", "models_seven_day"]]) {
-				const window = provider[key], known = typeof window?.utilization === "number" && window.utilization >= 0 && window.utilization <= 1;
-				row.append(h("p", {}, t(label), ": ", known ? `${Math.round(window.utilization * 100)}%` : t("obs_unknown"), " · ", timeLabel(t, "models_resets", { time: date$1(window?.resets_at) })));
-			}
-			usage.append(row);
-		}
-	}
-	async function load(force = false) {
-		const selected = host.value, agent = catalogAgent.value, request = ++serial;
-		const pickers = [
-			catalogAgent,
-			inputs.initial_agent,
-			inputs.last_agent
-		];
-		if (doc?.host !== selected) for (const picker of pickers) agentAvailability(picker, null, t);
-		update();
-		if (!selected) return;
-		try {
-			const next = await api("GET", `/hosts/${encodeURIComponent(selected)}/preferences?agent=${agent}${force ? "&refresh=1" : ""}`);
-			guard();
-			if (request !== serial || selected !== host.value || agent !== catalogAgent.value) return;
-			if (next.version !== 1 || next.host !== selected || !Number.isInteger(next.model_preferences?.revision) || next.model_catalog?.agent !== agent || !validPreferences(copyPreferences(next.model_preferences)) || !Array.isArray(next.model_catalog?.models)) throw Error(t("models_invalid"));
-			doc = next;
-			for (const picker of pickers) agentAvailability(picker, doc.agent_catalog, t);
-			if (loadedHost !== selected || !draft) {
-				const saved = drafts[selected], valid = validDraft(saved?.draft);
-				draft = valid ? saved.draft : {
-					params: copyPreferences(next.model_preferences),
-					revision: next.model_preferences.revision
-				};
-				intent = valid && validDraft(saved.intent) ? saved.intent : null;
-				loadedHost = selected;
-				for (const [key, input] of Object.entries(inputs)) input.value = draft.params[key] || "";
-			}
-			evidence.replaceChildren(...[
-				h("p", { class: "muted" }, timeLabel(t, "models_source", {
-					source: next.model_catalog.source || "bat_host",
-					time: date$1(next.model_catalog.observed_at)
-				})),
-				next.model_catalog.stale ? h("p", { class: "note warn" }, t("models_catalog_stale", { host: selected })) : null,
-				...(next.unknown_models || []).map((model) => h("p", { class: "note" }, t("models_unknown_current", { model: `${model.agent}:${model.id}` })))
-			].filter(Boolean));
-			if (draft.revision !== next.model_preferences.revision) status.textContent = t("models_conflict");
-			else if (!equal$7(draft.params, copyPreferences(next.model_preferences))) status.textContent = t("models_unsaved");
-			clearError();
-			renderRows();
-			showUsage(next.usage);
-			update();
-		} catch (error) {
-			try {
-				guard();
-				if (request === serial) {
-					errorBox?.(error);
-					const presentation = errorPresentation(error, t);
-					status.textContent = `${t("models_not_refreshed")} ${presentation.summary}`;
-					statusDetails.replaceChildren(errorDetails(presentation) || "");
-				}
-			} catch {}
-		}
-	}
-	host.addEventListener("change", () => load());
-	catalogAgent.addEventListener("change", () => load());
-	box.addEventListener("toggle", () => {
-		if (box.open && !doc) load();
-	});
-	const off = onEvents((event) => box.open && event.resource_type === "preferences" && event.resource_id === host.value ? load() : void 0);
-	update();
-	return {
-		box,
-		dispose() {
-			serial++;
-			off();
-		}
-	};
 }
 // src/project-skills.js
 var digest$4 = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);

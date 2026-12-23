@@ -41,6 +41,12 @@ function unavailableCatalog(catalog, t) {
   return t('models_catalog_unavailable', {reason});
 }
 
+export async function readHostPreferences(api, t, host, agent, force = false) {
+  const doc = await api('GET', `/hosts/${encodeURIComponent(host)}/preferences?agent=${encodeURIComponent(agent)}${force ? '&refresh=1' : ''}`);
+  if (doc.version !== 1 || doc.host !== host || doc.model_catalog?.agent !== agent || !doc.model_preferences) throw Error(t('models_invalid'));
+  return doc;
+}
+
 export function modelChoice({h, t, api, caps, guard, host, agent, model, startMode, onAvailabilityChange, submit = null, storageKey = ''}) {
   let doc = null, serial = 0, currentHost = '', busy = false;
   const list = h('datalist', {id: `models-${crypto.randomUUID()}`}), note = h('p', {class: 'muted', role: 'status'});
@@ -91,9 +97,8 @@ export function modelChoice({h, t, api, caps, guard, host, agent, model, startMo
     const selectedHost = host(), selectedAgent = agent.value, request = ++serial;
     if (doc?.model_catalog.agent !== selectedAgent) {list.replaceChildren(); note.textContent = '';}
     try {
-      const next = await api('GET', `/hosts/${encodeURIComponent(selectedHost)}/preferences?agent=${encodeURIComponent(selectedAgent)}${force ? '&refresh=1' : ''}`);
+      const next = await readHostPreferences(api, t, selectedHost, selectedAgent, force);
       guard(); if (request !== serial || selectedHost !== host() || selectedAgent !== agent.value) return;
-      if (next.version !== 1 || next.host !== selectedHost || next.model_catalog?.agent !== selectedAgent || !next.model_preferences) throw Error(t('models_invalid'));
       doc = next;
       agentAvailability(agent, doc.agent_catalog, t, startMode);
       list.replaceChildren(...orderedModels(doc, model.value).map(value => h('option', {value: value.id, label: value.label || value.id})));
@@ -276,9 +281,9 @@ export function modelPreferencesPanel({h, t, api, caps, guard, submit, storageKe
     update();
     if (!selected) return;
     try {
-      const next = await api('GET', `/hosts/${encodeURIComponent(selected)}/preferences?agent=${agent}${force ? '&refresh=1' : ''}`);
+      const next = await readHostPreferences(api, t, selected, agent, force);
       guard(); if (request !== serial || selected !== host.value || agent !== catalogAgent.value) return;
-      if (next.version !== 1 || next.host !== selected || !Number.isInteger(next.model_preferences?.revision) || next.model_catalog?.agent !== agent || !validPreferences(copyPreferences(next.model_preferences)) || !Array.isArray(next.model_catalog?.models)) throw Error(t('models_invalid'));
+      if (!Number.isInteger(next.model_preferences.revision) || !validPreferences(copyPreferences(next.model_preferences)) || !Array.isArray(next.model_catalog?.models)) throw Error(t('models_invalid'));
       doc = next;
       for (const picker of pickers) agentAvailability(picker, doc.agent_catalog, t);
       if (loadedHost !== selected || !draft) {

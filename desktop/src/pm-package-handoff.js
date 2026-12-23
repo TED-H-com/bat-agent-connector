@@ -1,4 +1,5 @@
-import {agentOptions, NATIVE_TURN_KINDS} from './session-agents.js';
+import {agentOptions, NATIVE_TURN_KINDS, PROGRAM_KINDS} from './session-agents.js';
+import {readHostPreferences} from './model-preferences.js';
 import {dispatchExplanation} from './work-paths.js';
 import {place} from './ui/dom.js';
 import {button, disclosure, sectionCard} from './ui/components.js';
@@ -9,6 +10,13 @@ import {checkSpecMaterialization,readSpecMaterializations,fixedSpecSelection} fr
 // One fixed PM contract enters the existing repository.continue action.
 const contract='pm-engineering-handoff/v1';
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+export function batchAgentReason(agent, catalog) {
+  if (NATIVE_TURN_KINDS.includes(agent)) return '';
+  const row = PROGRAM_KINDS.includes(agent) && Array.isArray(catalog?.agents) && catalog.agents.find(item => item?.id === agent);
+  if (row && !row.stale && typeof row.turn_ids === 'boolean') return row.turn_ids ? '' : 'ph_batch_no_turn_ids';
+  return 'ph_batch_unknown_turn_ids';
+}
+
 export function workspacePackageHandoff({h,t,api,alive,workspaceId,workspace,caps,permitted,form,input,labelled,errorBox,namespace,onSourceFailure=()=>{},onReviewChange=()=>{}}){
   let active=null,prepared=null,serial=0,reading=false,editor=null,qualityCatalog=[],broken=false;
   const editors=new Map(),facts=h('div'),status=h('div',{role:'status'}),editorView=h('div'),outcome=h('div');
@@ -74,7 +82,7 @@ export function workspacePackageHandoff({h,t,api,alive,workspaceId,workspace,cap
   };
   function batchSelection(){
     if(!active||!prepared||!editor||editor.locked()||reading||!write()||!hostReady(active))return null;
-    try{const values=editor.values();if(!NATIVE_TURN_KINDS.includes(values.agent)||!equal(JSON.parse(values.review),prepared.fixed)||!values.basis.trim()||!values.prompt.trim())return null;
+    try{const values=editor.values();if(batchAgentReason(values.agent,prepared.agentCatalog)||!equal(JSON.parse(values.review),prepared.fixed)||!values.basis.trim()||!values.prompt.trim())return null;
       return structuredClone({title:active.document.title,handoff:{target:target(active),params:handoffParams(values),preconditions:prepared.fixed.preconditions}});
     }catch{return null;}
   }
@@ -101,6 +109,7 @@ export function workspacePackageHandoff({h,t,api,alive,workspaceId,workspace,cap
       const specBox=h('div',{},labelled('ph_spec_attachment',spec),h('p',{class:'muted'},t('ph_spec_help')));
       spec.addEventListener('change',()=>{if(value?.locked())return;prepared=null;facts.replaceChildren();update();});
       const agent=h('select',{'aria-label':t('ph_agent')},...agentOptions(h));agent.dataset.pmDefault='claude';
+      const batchNote=h('p',{class:'muted',role:'status',hidden:true});
       const warning=h('p',{class:'muted',hidden:true},t('ph_stale'));
       let value=null,syncing=false;
       const matches=()=>{try{return Boolean(prepared&&active?.package_id===row.package_id&&equal(JSON.parse(fixed.value),prepared.fixed));}catch{return false;}};
@@ -117,17 +126,21 @@ export function workspacePackageHandoff({h,t,api,alive,workspaceId,workspace,cap
           if(!resultMatches(result))throw Error(t('ph_invalid'));
           prepared=null;facts.replaceChildren();outcome.replaceChildren(h('p',{},t('ph_started')),
             h('a',{href:`#/session/${encodeURIComponent(result.host)}/${encodeURIComponent(result.session_id)}`},t('ph_open')));update();
-        },extra:h('div',{class:'pm-fields'},warning,qualityBox,specBox,labelled('ph_rationale',basis),labelled('ph_prompt',prompt),labelled('ph_agent',agent),
+        },extra:h('div',{class:'pm-fields'},warning,qualityBox,specBox,labelled('ph_rationale',basis),labelled('ph_prompt',prompt),labelled('ph_agent',agent),batchNote,
           disclosure({element:h('details',{},h('summary',{},t('ph_options')),labelled('start_title',title),labelled('start_model',model))}))});
       const original=value.update;
       value.update=()=>{if(syncing)return;syncing=true;try{
         if(!value.locked()&&!fixed.value&&prepared&&active?.package_id===row.package_id){fixed.value=JSON.stringify(prepared.fixed);value.changed();}
-        original();warning.hidden=value.locked()||!fixed.value||matches();
+        original();
+        const reason=batchAgentReason(agent.value,prepared?.agentCatalog);
+        batchNote.hidden=!reason;batchNote.textContent=reason?t(reason):'';
+        warning.hidden=value.locked()||!fixed.value||matches();
         for(const node of qualityBox.querySelectorAll('select'))node.disabled=value.locked()||!authorized()||reading;
         specBox.hidden=!fixedArtifacts()&&!spec.value;spec.disabled=value.locked()||!authorized()||!fixedArtifacts()||reading;
         if(!value.locked()&&authorized())for(const field of [basis,prompt,agent,title,model])field.disabled=false;
         if(value===editor)useReview.hidden=value.locked()||!prepared||matches();
       }finally{syncing=false;}};
+      agent.addEventListener('change',value.update);
       value.box.addEventListener('input',onReviewChange);value.box.addEventListener('change',onReviewChange);
       value.qualityBox=qualityBox;editors.set(row.package_id,value);
     }
@@ -194,6 +207,13 @@ export function workspacePackageHandoff({h,t,api,alive,workspaceId,workspace,cap
       prepared={row,project,readyForStart,fixed:{params:{source_ref:code.source_ref,source_sha:code.source_sha,project_id:work.project_id,work_item_id:work.work_item_id,
         pm_package_ref:{workspace_id:workspaceId,package_id:id,document_digest:row.document_digest},...(hasQuality?{pm_requirement_quality_refs:quality}:{}),...(fixedSpec?fixedSpecSelection(fixedSpec,workspaceId):{})},
         preconditions:{repository_id:code.repository_id,binding_digest:code.binding_digest,expected_project_version:project.version,expected_work_item_fingerprint:work.work_fingerprint}}};
+      if(caps()?.features?.host_preferences?.version===1){
+        const reviewed=prepared;
+        void readHostPreferences(api,t,code.host,editor.fields.agent.value).then(doc=>{
+          if(!valid(ticket)||prepared!==reviewed)return;
+          reviewed.agentCatalog=doc.agent_catalog;update();
+        },()=>{}); // An unavailable catalog leaves single-session starts available.
+      }
       const proof=disclosure({element:h('details',{},h('summary',{},t('ph_sources')),h('p',{class:'muted'},t('ph_separate')),h('p',{class:'mono'},`${t('ph_base')}: ${code.source_sha}`),
         ...(row.document.sources?.documents||[]).map(source=>h('p',{class:'mono'},`${t('ph_spec')}: ${source.path} · ${source.commit_sha} · SHA-256 ${source.sha256}`)),
         h('p',{class:'mono'},`${code.host} · ${code.workspace_id}`),h('p',{class:'mono'},row.package_id),h('p',{class:'mono'},row.document_digest),h('p',{class:'mono'},work.work_fingerprint))});

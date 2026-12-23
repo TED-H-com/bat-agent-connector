@@ -133,3 +133,54 @@ test('Grok can implement one package but cannot supply a batch or repair handoff
   await agent.selectOption('codex');
   await expect(panel(page).getByRole('button', {name:'Add reviewed handoff'})).toBeEnabled();
 });
+
+for (const locale of ['en', 'zh-TW']) {
+  for (const offered of ['agy', 'grok']) test(`batch selection follows the package host's program turn IDs for ${offered} in ${locale}`, async ({page}) => {
+    const f = batchFixture(), dispatch = f.dispatch, zh = locale === 'zh-TW';
+    const host = f.base.row.document.code_source.host;
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => release = resolve);
+    const reads: string[] = [];
+    f.dispatch = async input => {
+      const url = new URL(input.path, 'http://fixture');
+      if (url.pathname === `/hosts/${host}/preferences`) {
+        reads.push(input.path);
+        await pending;
+        const agents = ['agy', 'grok'].map(id => ({id, turn_ids:id === offered, stale:false}));
+        return {status:200, data:{version:1, host, agent_catalog:{agents}, model_preferences:{},
+          model_catalog:{agent:url.searchParams.get('agent'), models:[]}}};
+      }
+      const result = await dispatch(input);
+      if (url.pathname === '/capabilities') result.data.features.host_preferences = {version:1};
+      return result;
+    };
+    await mountBatch(page, f, locale);
+    const form = handoff(page);
+    await form.getByRole('button', {name:zh?'核對基底':'Review base', exact:true}).click();
+    await expect(form.getByRole('heading', {name:zh?'已核對實作基底':'Reviewed implementation base', exact:true})).toBeVisible();
+    await form.getByLabel(zh?'為何使用這個實作基底？':'Why use this implementation base?', {exact:true}).fill('Reviewed base');
+    await form.getByLabel(zh?'這次實作的指示':'Instructions for this implementation', {exact:true}).fill('Verify delivery');
+    const agent = form.getByLabel(zh?'代理':'Agent', {exact:true});
+    const add = panel(page).getByRole('button', {name:zh?'加入已核對的交接':'Add reviewed handoff', exact:true});
+    const single = form.locator('button[type=submit]');
+    for (const kind of ['claude','codex','agy','grok']) {
+      await agent.selectOption(kind);
+      await expect(add).toBeEnabled({enabled:kind === 'claude' || kind === 'codex'});
+      await expect(single).toBeEnabled();
+    }
+    await expect(form).toContainText(zh?'尚未確認':'not yet confirmed');
+    await agent.selectOption(offered === 'agy' ? 'grok' : 'agy');
+    release();
+    await expect(form).toContainText(zh?'未提供回合識別碼':'does not provide turn IDs');
+    await expect(add).toBeDisabled();
+    for (const kind of ['claude','codex',offered]) {
+      await agent.selectOption(kind);
+      await expect(add).toBeEnabled();
+    }
+    expect(reads).toHaveLength(1);
+    await add.click();
+    await expect(start(page).locator('.pm-batch-entry')).toHaveCount(1);
+    expect(await page.evaluate(() => (window as any).batchSelection().handoff.params.agent)).toBe(offered);
+    expect(f.state.writes).toHaveLength(0);
+  });
+}
