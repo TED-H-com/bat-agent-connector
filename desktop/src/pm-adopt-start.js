@@ -1,3 +1,4 @@
+import {SESSION_KINDS, sessionAgents} from './session-agents.js';
 import {h} from './ui/dom.js';
 import {button, disclosure, statusPill} from './ui/components.js';
 
@@ -15,7 +16,7 @@ export const landingNavigationKey = (namespace,workspaceId,id) => `batc.pm.${nam
 
 // A read result can only complete the exact reviewed selection. Its ready rows
 // supply all execution values; the client never invents a scope or destination.
-export function checkedAdoptPreview(value, body, target, baseline) {
+export function checkedAdoptPreview(value, body, target, baseline, agents = SESSION_KINDS) {
   if (!record(value) || value.workspace_id !== target.workspace_id || value.thread_id !== target.thread_id
       || value.proposal_id !== body.proposal_id || typeof value.adoptable !== 'boolean'
       || !Array.isArray(value.works) || value.works.length !== body.works.length
@@ -29,7 +30,7 @@ export function checkedAdoptPreview(value, body, target, baseline) {
         || typeof row.readiness?.ready !== 'boolean') throw Error('loop_preview_mismatch');
     if (!row.readiness.ready) return;
     if (!exact(pre,['work_item_id',...workKeys]) || pre.work_item_id !== row.work_item_id
-        || !['claude','codex'].includes(row.agent) || !['pull_request','reviewable_changes'].includes(row.delivery)
+        || !agents.includes(row.agent) || !['pull_request','reviewable_changes'].includes(row.delivery)
         || typeof row.instruction !== 'string' || !row.instruction.trim() || row.instruction.length > 4000
         || selected.instruction !== undefined && row.instruction !== selected.instruction
         || row.model != null && (typeof row.model !== 'string' || !row.model.trim() || row.model.length > 128)
@@ -180,14 +181,14 @@ export function adoptStartReview({t,api,alive,form,caps,namespace,workspaceId,th
     try{
       const value=await api('POST',`${base}/threads/${encodeURIComponent(threadId)}/adopt-and-start-preview`,sent);
       if(!live(own)||before!==fingerprint())return;
-      prepared=checkedAdoptPreview(value,sent,target,baseline);
+      prepared=checkedAdoptPreview(value,sent,target,baseline,cap()?.agents);
       const works=selected().map(row=>({...row,instruction:prepared.value.works.find(item=>item.work_item_id===row.work_item_id)?.instruction||row.instruction}));
       request.set('selection',JSON.stringify({...draft(),works}));signature=fingerprint();
       for(const row of prepared.value.works){const node=nodes.get(row.work_item_id);if(!node)continue;
         const ready=row.readiness.ready,pill=statusPill(ready?'accepted':'blocked');pill.textContent=t(ready?'loop_preview_ready':'loop_preview_blocked');
         const key='wst_error_'+row.readiness.blocking_code;
         const reason=!ready?t(key)===key?t('loop_preview_blocked'):t(key):'';
-        node.observed.replaceChildren(pill,...(reason?[h('p',{},reason)]:[]),...(ready?[h('p',{class:'muted'},t('loop_work_resolved'),' · ',[row.agent,row.model].filter(Boolean).join(' · '),' · ',row.code_target.repository,' · ',row.code_target.source_ref),disclosure({label:t('pd_details'),body:h('code',{class:'mono'},JSON.stringify(row.code_target))})]:[]));
+        node.observed.replaceChildren(pill,...(reason?[h('p',{},reason)]:[]),...(ready?[h('p',{class:'muted'},t('loop_work_resolved'),' · ',[sessionAgents.get(row.agent)?.label ?? row.agent,row.model].filter(Boolean).join(' · '),' · ',row.code_target.repository,' · ',row.code_target.source_ref),disclosure({label:t('pd_details'),body:h('code',{class:'mono'},JSON.stringify(row.code_target))})]:[]));
       }
       status.textContent=prepared.works.length?t('loop_preview_ready'):t('loop_preview_blocked');render();
     }catch(error){if(live(own)){prepared=null;if(error.message==='loop_preview_mismatch')error=Error(t('loop_preview_mismatch'));status.replaceChildren(errorBox(error,{sourceRefresh:false, within:status}));}}

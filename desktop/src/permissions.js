@@ -1,3 +1,4 @@
+import {sessionAgents} from './session-agents.js';
 import {disclosure} from "./ui/components.js";
 // This form records requested policy, never an inferred live permission mode.
 const record = value => value && typeof value === "object" && !Array.isArray(value);
@@ -110,7 +111,7 @@ export function permissionsPanel({h, t, api, caps, guard, errorBox, opStatus, st
         operation?.status_reason ? ` · ${operation.status_reason}` : ""));
       result.append(h("p", {class: "muted"}, t("permissions_fixed")));
       if (operation?.status === "succeeded") result.append(h("p", {class: "muted"}, t("permissions_accepted"),
-        operation.result?.agent_kind === "codex" ? " " + t("permissions_next_turn") : ""));
+        sessionAgents.get(operation.result?.agent_kind)?.nextTurn ? " " + t("permissions_next_turn") : ""));
       if (!saved.intent.request && !saved.intent.operation_id) result.append(h("p", {class: "error"}, t("permissions_damaged")));
     }
   }

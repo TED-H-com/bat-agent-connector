@@ -1,3 +1,4 @@
+import {agentOptions} from './session-agents.js';
 import {button, disclosure, statusPill} from './ui/components.js';
 import {timeStamp, timeLabel} from './ui/stamps.js';
 import {sessionHref} from './session-navigation.js';
@@ -336,13 +337,8 @@ export function workStartPanel({h, t, api, alive, namespace, workspaceId, caps, 
     instruction.value = defaultInstruction;
     instruction.dataset.pmDefault = defaultInstruction;
 
-    const agent = h('select', {'aria-label': t('wst_agent')});
-    const agentList = capability()?.agents || ['claude', 'codex'];
-    for (const a of agentList) {
-      agent.append(h('option', {value: a}, a === 'claude' ? 'Claude' : a === 'codex' ? 'Codex' : a));
-    }
-    agent.value = 'claude';
-    agent.dataset.pmDefault = 'claude';
+    const agent = h('select', {'aria-label': t('wst_agent')}, ...agentOptions(h, {offered: capability()?.agents}));
+    agent.dataset.pmDefault = agent.value;
 
     const delivery = h('select', {'aria-label': t('wst_delivery')});
     const deliveryList = capability()?.delivery_goals || ['pull_request', 'reviewable_changes'];
@@ -806,7 +802,7 @@ export function workStartPanel({h, t, api, alive, namespace, workspaceId, caps, 
 
     const canSubmit = () => {
       if (!writer(card) || !startable(card) || checking || loading) return false;
-      if (!profiles.verified()) return false;
+      if (!agent.value || !profiles.verified()) return false;
       if (!prepared || !reviewInput.value) return false;
       try {
         if (!equal(JSON.parse(reviewInput.value), prepared.fixed)) return false;

@@ -1,3 +1,4 @@
+import {SESSION_KINDS, agentOptions} from './session-agents.js';
 import {skeleton} from './ui/components.js';
 // One fixed standalone start. Reload and events only read accepted operations.
 import {composerShortcut} from './composer-shortcut.js';
@@ -42,7 +43,7 @@ function validRequest(r) {
   return r?.action === "session.start" && object(r.target) && Object.keys(r.target).length === 2 &&
     text(r.target.host, 256) && text(r.target.workspace, 256) && object(r.params) &&
     Object.keys(r.params).every(k => ["agent", "model", "title", "prompt", "use_worktree"].includes(k)) &&
-    ["claude", "codex"].includes(r.params.agent) && r.params.use_worktree === true &&
+    SESSION_KINDS.includes(r.params.agent) && r.params.use_worktree === true &&
     ["model", "title", "prompt"].every(k => !(k in r.params) || text(r.params[k], k === "prompt" ? 20000 : 256)) &&
     object(r.preconditions) && Object.keys(r.preconditions).length === 0;
 }
@@ -50,7 +51,7 @@ export function sessionStartPanel({h, t, api, caps, guard, ready, errorBox, opSt
   let raw;
   try {raw = JSON.parse(localStorage.getItem(storageKey));} catch { /* no saved draft */ }
   let saved = Object.fromEntries(fields.map(k => [k, typeof raw?.[k] === "string" ? raw[k] : k === "agent" ? "claude" : ""]));
-  if (!["claude", "codex"].includes(saved.agent)) saved.agent = "claude";
+  if (!saved.agent) saved.agent = "claude";
   if (raw?.intent) {
     const valid = validRequest(raw.intent.request) && text(raw.intent.key, 200);
     saved.intent = {request: valid ? raw.intent.request : null, key: valid ? raw.intent.key : null,
@@ -75,7 +76,7 @@ export function sessionStartPanel({h, t, api, caps, guard, ready, errorBox, opSt
     ...(caps()?.hosts || []).map(x => h("option", {value: x.host}, x.host)));
   if (saved.host && ![...host.options].some(o => o.value === saved.host)) host.append(h("option", {value: saved.host}, saved.host));
   const workspace = h("select", {"aria-label": t("start_workspace")});
-  const agent = h("select", {"aria-label": t("start_agent")}, h("option", {value: "claude"}, "Claude"), h("option", {value: "codex"}, "Codex"));
+  const agent = h("select", {"aria-label": t("start_agent")}, ...agentOptions(h, {selected: saved.agent}));
   const model = h("input", {"aria-label": t("start_model"), maxlength: 256, placeholder: t("start_model_default")});
   const title = h("input", {"aria-label": t("start_title"), maxlength: 256});
   const prompt = h("textarea", {"aria-label": t("start_prompt"), maxlength: 20000, rows: 6});

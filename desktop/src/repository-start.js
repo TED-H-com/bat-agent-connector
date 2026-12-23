@@ -1,3 +1,4 @@
+import {SESSION_KINDS, agentOptions} from './session-agents.js';
 // One explicitly published head and one new managed session. Central owns every effect.
 import {composerShortcut} from './composer-shortcut.js';
 import {modelChoice} from './model-preferences.js';
@@ -34,7 +35,7 @@ const requestPreconditions = r => {
 };
 const validRequest = r => r?.action === 'repository.continue' && target(r.target) && requestPreconditions(r) && object(r.params) &&
   Object.keys(r.params).every(k => ['agent', 'prompt', 'title', 'model', 'artifacts', 'project_id', 'work_item_id', 'source_ref', 'source_sha'].includes(k)) &&
-  ref(r.params.source_ref) && sha(r.params.source_sha) && ['claude', 'codex'].includes(r.params.agent) &&
+  ref(r.params.source_ref) && sha(r.params.source_sha) && SESSION_KINDS.includes(r.params.agent) &&
   typeof r.params.prompt === 'string' && r.params.prompt.trim() && r.params.prompt.length <= 12000 &&
   ['title', 'model'].every(k => !(k in r.params) || text(r.params[k], 256)) &&
   (!('artifacts' in r.params) || artifactRefs(r.params.artifacts));
@@ -50,7 +51,7 @@ export function repositoryStartPanel({h, t, api, caps, guard, ready, errorBox, o
       !digest(repairSeed.expected_work_item_fingerprint) || typeof repairSeed.prompt !== 'string' || !repairSeed.prompt.trim())) throw new Error(t('repair_unavailable'));
   let raw; try {raw = JSON.parse(localStorage.getItem(storageKey));} catch { /* new draft */ }
   let saved = {target: target(raw?.target) ? raw.target : null, source_ref: typeof raw?.source_ref === 'string' ? raw.source_ref : '',
-    agent: ['claude', 'codex'].includes(raw?.agent) ? raw.agent : 'claude', prompt: typeof raw?.prompt === 'string' ? raw.prompt : '',
+    agent: typeof raw?.agent === 'string' && raw.agent ? raw.agent : 'claude', prompt: typeof raw?.prompt === 'string' ? raw.prompt : '',
     model: typeof raw?.model === 'string' ? raw.model : '', title: typeof raw?.title === 'string' ? raw.title : ''};
   if (raw?.intent) {
     const valid = validRequest(raw.intent.request) && text(raw.intent.key, 200) && (!project || raw.intent.request.params.project_id === project) &&
@@ -78,7 +79,7 @@ export function repositoryStartPanel({h, t, api, caps, guard, ready, errorBox, o
   const projectStatus = h('div', {role: 'status', 'data-dispatch-project': ''});
   const binding = h('select', {'aria-label': t('pub_binding')}), sourceRef = h('input', {'aria-label': t('pub_ref'), maxlength: 211, placeholder: 'main'});
   const branchHelp = h('p', {class: 'muted', 'aria-live': 'polite'});
-  const agent = h('select', {'aria-label': t('start_agent')}, h('option', {value: 'claude'}, 'Claude'), h('option', {value: 'codex'}, 'Codex'));
+  const agent = h('select', {'aria-label': t('start_agent')}, ...agentOptions(h, {selected: saved.agent}));
   const prompt = h('textarea', {'aria-label': t('pub_prompt'), maxlength: 12000, rows: 5}), title = h('input', {'aria-label': t('start_title'), maxlength: 256});
   const model = h('input', {'aria-label': t('start_model'), maxlength: 256, placeholder: t('start_model_default')});
   const inputs = {source_ref: sourceRef, agent, prompt, title, model};

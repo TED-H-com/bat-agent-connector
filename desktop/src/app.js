@@ -1,3 +1,4 @@
+import {agentOptions, sessionAgents} from './session-agents.js';
 import {healthSummaryContent} from './health-summary.js';
 import {managedServiceControls} from "./managed-service.js";
 import {startupRoleChoice} from "./startup-role.js";
@@ -2474,7 +2475,7 @@ async function viewSession(main, host, sid, context = null) {
     if (managed && row.provenance === "connector_managed") {
       const links = [];
       if (state.caps?.actions?.some(a => a.action === "session.relay")) links.push(h("a", {href: `#/orchestrate/relay/${encodeURIComponent(host)}/${encodeURIComponent(sid)}`}, t("orch_relay")));
-      if (row.agent_kind === "claude" && !data.relations_summary?.length && state.caps?.actions?.some(a => a.action === "session.failover"))
+      if (sessionAgents.get(row.agent_kind)?.failover && !data.relations_summary?.length && state.caps?.actions?.some(a => a.action === "session.failover"))
         links.push(h("a", {href: `#/orchestrate/failover/${encodeURIComponent(host)}/${encodeURIComponent(sid)}`}, t("orch_failover")));
       if (links.length) metadata.append(h("div", {class: "actions"}, ...links));
     }
@@ -2737,7 +2738,7 @@ function checkpointPanel(host, sid, {namespace = state.namespace, manual = () =>
   const row = cp => rows.get(cp.checkpoint_id) || rows.set(cp.checkpoint_id, buildRow(cp)).get(cp.checkpoint_id);
   const buildRow = cp => {
     const instr = h("textarea", { placeholder: t("continue_placeholder"), "aria-label": t("continue_placeholder") });
-    const agent = h("select", { "aria-label": t("checkpoint_agent") }, h("option", { value: "claude" }, "Claude"), h("option", { value: "codex" }, "Codex"));
+    const agent = h("select", { "aria-label": t("checkpoint_agent") }, ...agentOptions(h));
     const out = h("div", { class: "muted session-checkpoint-result" });
     const draft = attachmentDraft(`continue.${cp.checkpoint_id}`, instr, cp.artifacts || []);
     draft.bindFields({agent});
@@ -3458,7 +3459,7 @@ function repairControl(op) {
   let repair = null;
   if (conflict && (state.caps?.scopes || []).includes("start")) {
     const agent = h("select", { "aria-label": t("agent") },
-      h("option", { value: "claude" }, "Claude"), h("option", { value: "codex" }, "Codex"));
+      ...agentOptions(h));
     let starting = false;
     const go = h("button", { class: "secondary", onclick: async () => {
       if (starting) return;
@@ -4826,7 +4827,7 @@ function continueFrom(w, checkpointId, notice, children = []) {
     w.steps.length ? `${t("steps_title")}:\n${w.steps.map(s => `- [${s.done ? "x" : " "}] ${s.text}`).join("\n")}` : ""]
     .filter(Boolean).join("\n\n");
   const instr = h("textarea", { "aria-label": t("start_from_checkpoint") }, text);
-  const agent = h("select", { "aria-label": t("agent") }, h("option", { value: "claude" }, "Claude"), h("option", { value: "codex" }, "Codex"));
+  const agent = h("select", { "aria-label": t("agent") }, ...agentOptions(h));
   const out = h("div", {"data-work-start-status": ""});
   const draft = attachmentDraft(`continue.${checkpointId}.${w.work_item_id}`, instr, (w.attachments || []).filter(x => x.role === "input"));
   draft.bindFields({agent});

@@ -1,13 +1,14 @@
+import {CODEX_FIRST, sessionAgents} from './session-agents.js';
 // Daily usage bars. Totals are never rebuilt from input, cache, output or reasoning.
-const CLI_ORDER = ['codex', 'claude', 'grok', 'gemini', 'bat', 'pm'];
-const CLI_LABEL = {codex: 'Codex', claude: 'Claude', grok: 'Grok', gemini: 'Gemini', bat: 'BAT', pm: 'PM'};
+const CLI_ORDER = [...CODEX_FIRST, 'gemini', 'bat', 'pm'];
+const CLI_LABEL = {gemini: 'Gemini', bat: 'BAT', pm: 'PM'};
 
 export function cliName(cli) {
-  return Object.hasOwn(CLI_LABEL, cli) ? CLI_LABEL[cli] : (typeof cli === 'string' ? cli : '');
+  return sessionAgents.get(cli)?.label ?? (Object.hasOwn(CLI_LABEL, cli) ? CLI_LABEL[cli] : typeof cli === 'string' ? cli : '');
 }
 
 export function cliClass(cli) {
-  return Object.hasOwn(CLI_LABEL, cli) ? cli : 'other';
+  return CLI_ORDER.includes(cli) ? cli : 'other';
 }
 
 export function browserTimeZone() {

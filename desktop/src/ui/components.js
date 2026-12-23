@@ -1,3 +1,4 @@
+import {sessionAgents} from '../session-agents.js';
 import {h} from './dom.js';
 import {discussHref} from '../pm-discuss-link.js';
 import {t} from '../i18n.js';
@@ -193,8 +194,10 @@ export function contextChip({icon, text, onRemove}) {
     onRemove ? iconButton({icon: 'x', label: t('ui_remove', {text}), onClick: onRemove}) : null);
 }
 export function agentMark(cli) {
-  const marks = {codex: ['CX', 'Codex'], claude: ['CL', 'Claude'], grok: ['GK', 'Grok'], gemini: ['GM', 'Gemini'], bat: ['BT', 'BAT'], pm: ['PM', 'PM']};
-  const [initials, label] = marks[String(cli).toLowerCase()] || ['?', t('ui_status_unknown')];
+  const marks = {gemini: ['GM', 'Gemini'], bat: ['BT', 'BAT'], pm: ['PM', 'PM']};
+  const id = String(cli).toLowerCase(), agent = sessionAgents.get(id);
+  const [initials, label] = agent ? [agent.mark, agent.label]
+    : Object.hasOwn(marks, id) ? marks[id] : ['?', cli || t('ui_status_unknown')];
   return h('span', {class: 'ui-agent-mark', role: 'img', 'aria-label': label, title: label}, initials);
 }
 export function menu({button: trigger, items}) {

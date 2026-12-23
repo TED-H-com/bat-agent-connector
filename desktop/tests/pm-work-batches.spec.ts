@@ -119,3 +119,17 @@ test('parallel capacity and absolute future deadline are validated before a requ
   const f=batchFixture();f.evidence();await mountBatch(page,f);await evidence(page,f);await expect(proof(page).getByRole('button',{name:'Use current evidence revision',exact:true})).toBeHidden();f.state.rows[0].version=3;await page.evaluate(()=>(window as any).batchOnlyRefresh());
   await expect(proof(page).locator('button[type=submit]')).toBeDisabled();await openEvidence(page);await proof(page).getByRole('button',{name:'Use current evidence revision',exact:true}).click();await proof(page).locator('button[type=submit]').click();await expect.poll(()=>f.state.writes.length).toBe(1);expect(f.state.writes[0].body.preconditions).toEqual({expected_version:3});expect(f.state.writes[0].body.params.evidence[0].reference.observation_id).toBe(f.state.observations[0].observation_id);
 });
+
+test('Grok can implement one package but cannot supply a batch or repair handoff', async ({page}) => {
+  const f = batchFixture();
+  await mountBatch(page, f);
+  await review(page);
+  const agent = handoff(page).getByLabel('Agent', {exact:true});
+  await expect(agent.locator('option[value=grok]')).toHaveText('Grok');
+  await agent.selectOption('grok');
+  await expect(handoff(page).getByRole('button', {name:'Start implementation'})).toBeEnabled();
+  await expect(panel(page).getByRole('button', {name:'Add reviewed handoff'})).toBeDisabled();
+  expect(await page.evaluate(() => (window as any).batchSelection())).toBeNull();
+  await agent.selectOption('codex');
+  await expect(panel(page).getByRole('button', {name:'Add reviewed handoff'})).toBeEnabled();
+});

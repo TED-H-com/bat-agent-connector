@@ -160,3 +160,21 @@ test('model refresh keeps focus and ignores a second read while reloading', asyn
     await expect(ui.refresh).toBeFocused();
   } finally {ui.readHold.release();}
 });
+
+test('Antigravity and Grok preferences survive editing and reloading', async ({page}) => {
+  const f = fixture();
+  f.state.prefs.initial_agent = 'agy';
+  await mountConversation(page, false, f.dispatch);
+  const panel = page.locator('[data-model-preferences]');
+  for (const visit of [1, 2]) {
+    await page.goto('/dashboard/#/settings');
+    await page.getByRole('tab', {name:'Models'}).click();
+    await panel.locator('summary').click();
+    await expect(panel.getByLabel('Initial agent', {exact:true})).toHaveValue('agy');
+    const last = panel.getByLabel('Last chosen agent', {exact:true});
+    if (visit === 1) {
+      await last.selectOption('grok');
+      await page.reload();
+    } else await expect(last).toHaveValue('grok');
+  }
+});

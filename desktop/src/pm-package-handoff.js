@@ -1,3 +1,4 @@
+import {agentOptions, NATIVE_TURN_KINDS} from './session-agents.js';
 import {dispatchExplanation} from './work-paths.js';
 import {place} from './ui/dom.js';
 import {button, disclosure, sectionCard} from './ui/components.js';
@@ -73,7 +74,7 @@ export function workspacePackageHandoff({h,t,api,alive,workspaceId,workspace,cap
   };
   function batchSelection(){
     if(!active||!prepared||!editor||editor.locked()||reading||!write()||!hostReady(active))return null;
-    try{const values=editor.values();if(!equal(JSON.parse(values.review),prepared.fixed)||!values.basis.trim()||!values.prompt.trim())return null;
+    try{const values=editor.values();if(!NATIVE_TURN_KINDS.includes(values.agent)||!equal(JSON.parse(values.review),prepared.fixed)||!values.basis.trim()||!values.prompt.trim())return null;
       return structuredClone({title:active.document.title,handoff:{target:target(active),params:handoffParams(values),preconditions:prepared.fixed.preconditions}});
     }catch{return null;}
   }
@@ -99,7 +100,7 @@ export function workspacePackageHandoff({h,t,api,alive,workspaceId,workspace,cap
       const spec=h('select',{'aria-label':t('ph_spec_attachment')},h('option',{value:''},t('ph_inline')));
       const specBox=h('div',{},labelled('ph_spec_attachment',spec),h('p',{class:'muted'},t('ph_spec_help')));
       spec.addEventListener('change',()=>{if(value?.locked())return;prepared=null;facts.replaceChildren();update();});
-      const agent=h('select',{'aria-label':t('ph_agent')},h('option',{value:'claude'},'Claude'),h('option',{value:'codex'},'Codex'));agent.dataset.pmDefault='claude';
+      const agent=h('select',{'aria-label':t('ph_agent')},...agentOptions(h));agent.dataset.pmDefault='claude';
       const warning=h('p',{class:'muted',hidden:true},t('ph_stale'));
       let value=null,syncing=false;
       const matches=()=>{try{return Boolean(prepared&&active?.package_id===row.package_id&&equal(JSON.parse(fixed.value),prepared.fixed));}catch{return false;}};

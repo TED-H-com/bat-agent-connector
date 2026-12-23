@@ -398,3 +398,25 @@ test('attachment More keeps focus while the next page is held', async ({browser}
     expect(harness.errors).toEqual([]);
   } finally {held.release(); await harness.context.close();}
 });
+
+for (const origin of ['session', 'item', 'conflict']) test(`Antigravity continuation from ${origin}`, async ({browser}) => {
+  const harness = origin === 'session' ? await openSession(browser)
+    : origin === 'item' ? await itemPage(browser, () => undefined) : await operationPage(browser, () => undefined);
+  const {page} = harness;
+  try {
+    if ('overrides' in harness) {
+      harness.overrides.push(checkpointHost(harness, harness.ids.sessions.manual));
+      await fromRequirements(page, harness.ids, 'manual');
+      await page.getByRole('button', {name:'Start from here', exact:true}).click();
+    } else if (origin === 'item') {
+      await page.getByRole('button', {name:'Start agent work from this checkpoint', exact:true}).click();
+    } else {
+      await page.goto('/dashboard/#/op/' + oid);
+      await page.getByRole('button', {name:'Ask an agent to resolve', exact:true}).click();
+    }
+    const agent = page.locator('select:visible').filter({has: page.locator('option[value=claude]')});
+    await expect(agent.locator('option[value=agy]')).toHaveText('Antigravity');
+    await agent.selectOption('agy');
+    await expect(agent).toHaveValue('agy');
+  } finally {await harness.context.close();}
+});

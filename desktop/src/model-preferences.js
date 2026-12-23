@@ -1,3 +1,4 @@
+import {SESSION_KINDS, agentOptions} from './session-agents.js';
 import {iconButton, errorDetails} from './ui/components.js';
 import {timeStamp, timeLabel} from './ui/stamps.js';
 import {errorPresentation} from './error-presentation.js';
@@ -8,7 +9,7 @@ const copyPreferences = prefs => Object.fromEntries(fields.map(key => [key, Arra
 const date = value => timeStamp(value);
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const validPreferences = value => value && typeof value === 'object' && fields.every(key => key in value)
-  && ['initial_agent', 'last_agent'].every(key => value[key] === null || ['claude', 'codex'].includes(value[key]))
+  && ['initial_agent', 'last_agent'].every(key => value[key] === null || SESSION_KINDS.includes(value[key]))
   && ['initial_model', 'last_model'].every(key => value[key] === null || typeof value[key] === 'string' && value[key].length <= 256)
   && ['hidden', 'order'].every(key => Array.isArray(value[key]) && value[key].length <= 1000 && value[key].every(id => typeof id === 'string' && id.length <= 300));
 const validDraft = value => value && Number.isInteger(value.revision) && value.revision >= 0 && validPreferences(value.params);
@@ -84,7 +85,7 @@ export function modelPreferencesPanel({h, t, api, caps, guard, submit, storageKe
   const host = h('select', {'aria-label': t('models_host')}, h('option', {value: ''}, t('start_choose_host')),
     ...(caps()?.hosts || []).map(value => h('option', {value: value.host}, value.host)));
   if (caps()?.hosts?.length === 1) host.value = caps().hosts[0].host;
-  const catalogAgent = h('select', {'aria-label': t('models_catalog_agent')}, h('option', {value: 'claude'}, 'Claude'), h('option', {value: 'codex'}, 'Codex'));
+  const catalogAgent = h('select', {'aria-label': t('models_catalog_agent')}, ...agentOptions(h));
   const status = h('p', {class: 'muted', role: 'status'}), statusDetails = h('div'), evidence = h('div'), usage = h('div'), rows = h('div'), form = h('div', {class: 'capture-fields'});
   const inputs = {};
   const showError = error => {
@@ -105,7 +106,7 @@ export function modelPreferencesPanel({h, t, api, caps, guard, submit, storageKe
   };
   for (const role of ['initial', 'last']) {
     const agent = h('select', {'aria-label': t(`models_${role}_agent`)}, h('option', {value: ''}, t('models_no_preference')),
-      h('option', {value: 'claude'}, 'Claude'), h('option', {value: 'codex'}, 'Codex'));
+      ...agentOptions(h));
     const model = h('input', {'aria-label': t(`models_${role}_model`), maxlength: 256});
     inputs[`${role}_agent`] = agent; inputs[`${role}_model`] = model;
     agent.addEventListener('change', modified); model.addEventListener('input', modified);

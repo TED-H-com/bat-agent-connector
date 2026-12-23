@@ -8,7 +8,7 @@ export async function orchestrationFixture(page: Page, native: boolean, options:
     hosts: ['demo', 'other'].map(host => ({host, writes: state.writes, orchestrate: state.orchestrate})),
     actions: state.absent ? [] : ['session.relay', 'session.failover', 'fanout.plan', 'fanout.start'].map(action => ({action, allowed: state.allowed})), features: {checkpoints: []}});
   const row = (host: string, session_id: string, extra = {}) => ({host, session_id, title: session_id, workspace: 'Dashboard', workspace_id: host+'-ws',
-    api_access: 'managed', provenance: 'connector_managed', stale: false, scope_status: 'current', agent_kind: 'claude', streaming: false, relations: [], ...extra});
+    api_access: 'managed', provenance: 'connector_managed', stale: false, scope_status: 'current', agent_kind: state.agent || 'claude', streaming: false, relations: [], ...extra});
   const dispatch = async (input: any) => {
     const url = new URL(input.path, 'http://fixture'), path = url.pathname;
     if (input.method === 'POST') {

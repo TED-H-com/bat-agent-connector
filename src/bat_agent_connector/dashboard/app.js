@@ -18,6 +18,50 @@ var __exportAll = (all, no_symbols) => {
 	if (!no_symbols) __defProp(target, Symbol.toStringTag, { value: "Module" });
 	return target;
 };
+// src/session-agents.js
+var sessionAgents = new Map([
+	["claude", {
+		label: "Claude",
+		mark: "CL",
+		sidecar: true,
+		nativeTurn: true,
+		failover: true
+	}],
+	["codex", {
+		label: "Codex",
+		mark: "CX",
+		nativeTurn: true,
+		nextTurn: true
+	}],
+	["agy", {
+		label: "Antigravity",
+		mark: "AG",
+		sidecar: true,
+		program: true
+	}],
+	["grok", {
+		label: "Grok",
+		mark: "GK",
+		sidecar: true,
+		program: true
+	}]
+]);
+var SESSION_KINDS = [...sessionAgents.keys()];
+SESSION_KINDS.filter((id) => sessionAgents.get(id).program);
+SESSION_KINDS.filter((id) => sessionAgents.get(id).sidecar);
+var NATIVE_TURN_KINDS = SESSION_KINDS.filter((id) => sessionAgents.get(id).nativeTurn);
+var CODEX_FIRST = ["codex", ...SESSION_KINDS.filter((id) => id !== "codex")];
+function agentOptions(h, { offered = SESSION_KINDS, order = SESSION_KINDS, selected } = {}) {
+	const ids = new Set(offered);
+	const known = order.filter((id) => ids.has(id));
+	const unknown = [...ids].filter((id) => typeof id === "string" && id && !sessionAgents.has(id));
+	const options = [...known, ...unknown].map((value) => h("option", { value }, sessionAgents.get(value)?.label ?? value));
+	if (selected && !ids.has(selected)) options.push(h("option", {
+		value: selected,
+		disabled: true
+	}, selected));
+	return options;
+}
 // src/relative-age.js
 function relativeAgeTranslator(locale = "en") {
 	const strings = relativeAgeStrings[String(locale).toLowerCase().startsWith("zh") ? "zh-TW" : "en"];
@@ -17329,14 +17373,13 @@ function contextChip({ icon, text, onRemove }) {
 	}) : null);
 }
 function agentMark(cli) {
-	const [initials, label] = {
-		codex: ["CX", "Codex"],
-		claude: ["CL", "Claude"],
-		grok: ["GK", "Grok"],
+	const marks = {
 		gemini: ["GM", "Gemini"],
 		bat: ["BT", "BAT"],
 		pm: ["PM", "PM"]
-	}[String(cli).toLowerCase()] || ["?", t("ui_status_unknown")];
+	};
+	const id = String(cli).toLowerCase(), agent = sessionAgents.get(id);
+	const [initials, label] = agent ? [agent.mark, agent.label] : Object.hasOwn(marks, id) ? marks[id] : ["?", cli || t("ui_status_unknown")];
 	return h$1("span", {
 		class: "ui-agent-mark",
 		role: "img",
@@ -19020,8 +19063,7 @@ function buildDiagnostics(input) {
 					version: version$3(host.bat?.version ?? host.server_version),
 					protocol: select(host.bat?.protocol, protocols),
 					capabilities: flags(host.bat?.capabilities ?? discovery?.authority?.capabilities, [
-						"claude",
-						"codex",
+						...SESSION_KINDS,
 						"terminal",
 						"git"
 					])
@@ -20317,26 +20359,21 @@ function dashboardShell({ navigation, namespace, caps, api, guard, onEvents, err
 }
 // src/pm-agents-trend.js
 var CLI_ORDER = [
-	"codex",
-	"claude",
-	"grok",
+	...CODEX_FIRST,
 	"gemini",
 	"bat",
 	"pm"
 ];
 var CLI_LABEL = {
-	codex: "Codex",
-	claude: "Claude",
-	grok: "Grok",
 	gemini: "Gemini",
 	bat: "BAT",
 	pm: "PM"
 };
 function cliName(cli) {
-	return Object.hasOwn(CLI_LABEL, cli) ? CLI_LABEL[cli] : typeof cli === "string" ? cli : "";
+	return sessionAgents.get(cli)?.label ?? (Object.hasOwn(CLI_LABEL, cli) ? CLI_LABEL[cli] : typeof cli === "string" ? cli : "");
 }
 function cliClass(cli) {
-	return Object.hasOwn(CLI_LABEL, cli) ? cli : "other";
+	return CLI_ORDER.includes(cli) ? cli : "other";
 }
 function browserTimeZone() {
 	try {
@@ -37899,14 +37936,14 @@ var planKeys = [
 var exact = (value, keys) => record$6(value) && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 var landingPrefix = (namespace, workspaceId) => `batc.pm.${namespace}.adopt-start-landing.${workspaceId}.`;
 var landingNavigationKey = (namespace, workspaceId, id) => `batc.pm.${namespace}.adopt-start-live.${workspaceId}.${id}`;
-function checkedAdoptPreview(value, body, target, baseline) {
+function checkedAdoptPreview(value, body, target, baseline, agents = SESSION_KINDS) {
 	if (!record$6(value) || value.workspace_id !== target.workspace_id || value.thread_id !== target.thread_id || value.proposal_id !== body.proposal_id || typeof value.adoptable !== "boolean" || !Array.isArray(value.works) || value.works.length !== body.works.length || !exact(value.preconditions, [...planKeys, "works"]) || !Array.isArray(value.preconditions.works) || value.preconditions.works.length !== body.works.length || planKeys.some((key) => value.preconditions[key] !== baseline[key])) throw Error("loop_preview_mismatch");
 	const works = [], conditions = [];
 	value.works.forEach((row, index) => {
 		const selected = body.works[index], pre = value.preconditions.works[index];
 		if (!record$6(row) || row.work_item_id !== selected.work_item_id || !same$9(row.requirement_ids, selected.requirement_ids) || typeof row.readiness?.ready !== "boolean") throw Error("loop_preview_mismatch");
 		if (!row.readiness.ready) return;
-		if (!exact(pre, ["work_item_id", ...workKeys]) || pre.work_item_id !== row.work_item_id || !["claude", "codex"].includes(row.agent) || !["pull_request", "reviewable_changes"].includes(row.delivery) || typeof row.instruction !== "string" || !row.instruction.trim() || row.instruction.length > 4e3 || selected.instruction !== void 0 && row.instruction !== selected.instruction || row.model != null && (typeof row.model !== "string" || !row.model.trim() || row.model.length > 128) || !exact(row.code_target, [
+		if (!exact(pre, ["work_item_id", ...workKeys]) || pre.work_item_id !== row.work_item_id || !agents.includes(row.agent) || !["pull_request", "reviewable_changes"].includes(row.delivery) || typeof row.instruction !== "string" || !row.instruction.trim() || row.instruction.length > 4e3 || selected.instruction !== void 0 && row.instruction !== selected.instruction || row.model != null && (typeof row.model !== "string" || !row.model.trim() || row.model.length > 128) || !exact(row.code_target, [
 			"repository",
 			"host",
 			"workspace_id",
@@ -38242,7 +38279,7 @@ function adoptStartReview({ t, api, alive, form, caps, namespace, workspaceId, t
 		try {
 			const value = await api("POST", `${base}/threads/${encodeURIComponent(threadId)}/adopt-and-start-preview`, sent);
 			if (!live(own) || before !== fingerprint()) return;
-			prepared = checkedAdoptPreview(value, sent, target, baseline);
+			prepared = checkedAdoptPreview(value, sent, target, baseline, cap()?.agents);
 			const works = selected().map((row) => ({
 				...row,
 				instruction: prepared.value.works.find((item) => item.work_item_id === row.work_item_id)?.instruction || row.instruction
@@ -38259,7 +38296,7 @@ function adoptStartReview({ t, api, alive, form, caps, namespace, workspaceId, t
 				pill.textContent = t(ready ? "loop_preview_ready" : "loop_preview_blocked");
 				const key = "wst_error_" + row.readiness.blocking_code;
 				const reason = !ready ? t(key) === key ? t("loop_preview_blocked") : t(key) : "";
-				node.observed.replaceChildren(pill, ...reason ? [h$1("p", {}, reason)] : [], ...ready ? [h$1("p", { class: "muted" }, t("loop_work_resolved"), " · ", [row.agent, row.model].filter(Boolean).join(" · "), " · ", row.code_target.repository, " · ", row.code_target.source_ref), disclosure({
+				node.observed.replaceChildren(pill, ...reason ? [h$1("p", {}, reason)] : [], ...ready ? [h$1("p", { class: "muted" }, t("loop_work_resolved"), " · ", [sessionAgents.get(row.agent)?.label ?? row.agent, row.model].filter(Boolean).join(" · "), " · ", row.code_target.repository, " · ", row.code_target.source_ref), disclosure({
 					label: t("pd_details"),
 					body: h$1("code", { class: "mono" }, JSON.stringify(row.code_target))
 				})] : []);
@@ -43163,7 +43200,7 @@ function workspacePackageHandoff({ h, t, api, alive, workspaceId, workspace, cap
 		if (!active || !prepared || !editor || editor.locked() || reading || !write() || !hostReady(active)) return null;
 		try {
 			const values = editor.values();
-			if (!equal$10(JSON.parse(values.review), prepared.fixed) || !values.basis.trim() || !values.prompt.trim()) return null;
+			if (!NATIVE_TURN_KINDS.includes(values.agent) || !equal$10(JSON.parse(values.review), prepared.fixed) || !values.basis.trim() || !values.prompt.trim()) return null;
 			return structuredClone({
 				title: active.document.title,
 				handoff: {
@@ -43263,7 +43300,7 @@ function workspacePackageHandoff({ h, t, api, alive, workspaceId, workspace, cap
 				facts.replaceChildren();
 				update();
 			});
-			const agent = h("select", { "aria-label": t("ph_agent") }, h("option", { value: "claude" }, "Claude"), h("option", { value: "codex" }, "Codex"));
+			const agent = h("select", { "aria-label": t("ph_agent") }, ...agentOptions(h));
 			agent.dataset.pmDefault = "claude";
 			const warning = h("p", {
 				class: "muted",
@@ -47612,7 +47649,7 @@ var values = [
 	"unavailable"
 ];
 function checkedWorkProfile(row) {
-	if (!row || !identity(row.profile_id) || !Number.isSafeInteger(row.revision) || row.revision < 1 || !/^[0-9a-f]{64}$/.test(row.digest) || !["claude", "codex"].includes(row.agent) || row.model !== null && (typeof row.model !== "string" || !row.model.trim()) || ![
+	if (!row || !identity(row.profile_id) || !Number.isSafeInteger(row.revision) || row.revision < 1 || !/^[0-9a-f]{64}$/.test(row.digest) || typeof row.agent !== "string" || !row.agent.trim() || row.model !== null && (typeof row.model !== "string" || !row.model.trim()) || ![
 		null,
 		"pull_request",
 		"reviewable_changes"
@@ -47708,8 +47745,9 @@ function workProfilePicker({ t, api, alive, namespace, workspaceId, workId, caps
 			return false;
 		}
 	};
+	const offered = (row) => (caps()?.features?.pm_workspaces?.work_start?.agents ?? SESSION_KINDS).includes(row.agent);
 	const label = (row) => [
-		row.agent,
+		sessionAgents.get(row.agent)?.label ?? row.agent,
 		row.repository,
 		row.host,
 		row.workspace_id,
@@ -47719,8 +47757,11 @@ function workProfilePicker({ t, api, alive, namespace, workspaceId, workId, caps
 	].filter(Boolean).join(" · ");
 	function options() {
 		const value = selected();
-		select.replaceChildren(h$1("option", { value: "" }, t("wpf_none")), ...[...rows.values()].map((row) => h$1("option", { value: row.profile_id }, label(row))));
-		if (value && !rows.has(value.profile_id)) select.append(h$1("option", { value: value.profile_id }, label(value)));
+		select.replaceChildren(h$1("option", { value: "" }, t("wpf_none")), ...[...rows.values()].filter(offered).map((row) => h$1("option", { value: row.profile_id }, label(row))));
+		if (value && (!rows.has(value.profile_id) || !offered(value))) select.append(h$1("option", {
+			value: value.profile_id,
+			disabled: !offered(value)
+		}, label(value)));
 		select.value = value?.profile_id || "";
 		update();
 	}
@@ -47932,7 +47973,7 @@ function workProfilePicker({ t, api, alive, namespace, workspaceId, workId, caps
 		load,
 		verified: () => {
 			const row = selected();
-			return !row || Boolean(verified && verified.profile_id === row.profile_id && verified.revision === row.revision && verified.digest === row.digest);
+			return !row || Boolean(offered(row) && verified && verified.profile_id === row.profile_id && verified.revision === row.revision && verified.digest === row.digest);
 		},
 		withdraw() {
 			serial++;
@@ -48268,11 +48309,8 @@ function workStartPanel({ h, t, api, alive, namespace, workspaceId, caps, permit
 		});
 		instruction.value = defaultInstruction;
 		instruction.dataset.pmDefault = defaultInstruction;
-		const agent = h("select", { "aria-label": t("wst_agent") });
-		const agentList = capability()?.agents || ["claude", "codex"];
-		for (const a of agentList) agent.append(h("option", { value: a }, a === "claude" ? "Claude" : a === "codex" ? "Codex" : a));
-		agent.value = "claude";
-		agent.dataset.pmDefault = "claude";
+		const agent = h("select", { "aria-label": t("wst_agent") }, ...agentOptions(h, { offered: capability()?.agents }));
+		agent.dataset.pmDefault = agent.value;
 		const delivery = h("select", { "aria-label": t("wst_delivery") });
 		const deliveryList = capability()?.delivery_goals || ["pull_request", "reviewable_changes"];
 		for (const d of deliveryList) {
@@ -48685,7 +48723,7 @@ function workStartPanel({ h, t, api, alive, namespace, workspaceId, caps, permit
 		const extra = h("div", { class: "pm-work-start-fields" }, profiles.box, bindBox, h("label", {}, t("wst_instruction"), instruction), h("p", { class: "muted" }, t("wst_instruction_help")), h("label", {}, t("wst_agent"), agent), h("label", {}, t("wst_delivery"), delivery), optionsDisclosure, candidatesBox, staleNotice, h("div", { class: "pm-work-start-readiness-action" }, readinessButton), factsBox, checksBox, disabledNotice, errorStatusBox);
 		const canSubmit = () => {
 			if (!writer(card) || !startable(card) || checking || loading) return false;
-			if (!profiles.verified()) return false;
+			if (!agent.value || !profiles.verified()) return false;
 			if (!prepared || !reviewInput.value) return false;
 			try {
 				if (!equal$9(JSON.parse(reviewInput.value), prepared.fixed)) return false;
@@ -66327,7 +66365,7 @@ var modelKey = (model) => `${model.agent}:${model.id}`;
 var copyPreferences = (prefs) => Object.fromEntries(fields$1.map((key) => [key, Array.isArray(prefs[key]) ? [...prefs[key]] : prefs[key] ?? null]));
 var date$1 = (value) => timeStamp(value);
 var equal$7 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-var validPreferences = (value) => value && typeof value === "object" && fields$1.every((key) => key in value) && ["initial_agent", "last_agent"].every((key) => value[key] === null || ["claude", "codex"].includes(value[key])) && ["initial_model", "last_model"].every((key) => value[key] === null || typeof value[key] === "string" && value[key].length <= 256) && ["hidden", "order"].every((key) => Array.isArray(value[key]) && value[key].length <= 1e3 && value[key].every((id) => typeof id === "string" && id.length <= 300));
+var validPreferences = (value) => value && typeof value === "object" && fields$1.every((key) => key in value) && ["initial_agent", "last_agent"].every((key) => value[key] === null || SESSION_KINDS.includes(value[key])) && ["initial_model", "last_model"].every((key) => value[key] === null || typeof value[key] === "string" && value[key].length <= 256) && ["hidden", "order"].every((key) => Array.isArray(value[key]) && value[key].length <= 1e3 && value[key].every((id) => typeof id === "string" && id.length <= 300));
 var validDraft = (value) => value && Number.isInteger(value.revision) && value.revision >= 0 && validPreferences(value.params);
 function orderedModels(doc, current = "") {
 	const prefs = doc.model_preferences, catalog = doc.model_catalog;
@@ -66465,7 +66503,7 @@ function modelPreferencesPanel({ h, t, api, caps, guard, submit, storageKey, onE
 	} catch {}
 	const host = h("select", { "aria-label": t("models_host") }, h("option", { value: "" }, t("start_choose_host")), ...(caps()?.hosts || []).map((value) => h("option", { value: value.host }, value.host)));
 	if (caps()?.hosts?.length === 1) host.value = caps().hosts[0].host;
-	const catalogAgent = h("select", { "aria-label": t("models_catalog_agent") }, h("option", { value: "claude" }, "Claude"), h("option", { value: "codex" }, "Codex"));
+	const catalogAgent = h("select", { "aria-label": t("models_catalog_agent") }, ...agentOptions(h));
 	const status = h("p", {
 		class: "muted",
 		role: "status"
@@ -66505,7 +66543,7 @@ function modelPreferencesPanel({ h, t, api, caps, guard, submit, storageKey, onE
 		update();
 	};
 	for (const role of ["initial", "last"]) {
-		const agent = h("select", { "aria-label": t(`models_${role}_agent`) }, h("option", { value: "" }, t("models_no_preference")), h("option", { value: "claude" }, "Claude"), h("option", { value: "codex" }, "Codex"));
+		const agent = h("select", { "aria-label": t(`models_${role}_agent`) }, h("option", { value: "" }, t("models_no_preference")), ...agentOptions(h));
 		const model = h("input", {
 			"aria-label": t(`models_${role}_model`),
 			maxlength: 256
@@ -71354,7 +71392,7 @@ function permissionsPanel({ h, t, api, caps, guard, errorBox, opStatus, storageK
 		if (saved.intent) {
 			result.append(h("p", {}, operation ? opStatus(operation) : t(saved.intent.refused ? "permissions_refused" : "permissions_unknown"), " ", saved.intent.operation_id ? h("a", { href: `#/op/${saved.intent.operation_id}` }, t("permissions_details")) : null, operation?.status_reason ? ` · ${operation.status_reason}` : ""));
 			result.append(h("p", { class: "muted" }, t("permissions_fixed")));
-			if (operation?.status === "succeeded") result.append(h("p", { class: "muted" }, t("permissions_accepted"), operation.result?.agent_kind === "codex" ? " " + t("permissions_next_turn") : ""));
+			if (operation?.status === "succeeded") result.append(h("p", { class: "muted" }, t("permissions_accepted"), sessionAgents.get(operation.result?.agent_kind)?.nextTurn ? " " + t("permissions_next_turn") : ""));
 			if (!saved.intent.request && !saved.intent.operation_id) result.append(h("p", { class: "error" }, t("permissions_damaged")));
 		}
 	}
@@ -71814,7 +71852,7 @@ function validRequest$2(r) {
 		"title",
 		"prompt",
 		"use_worktree"
-	].includes(k)) && ["claude", "codex"].includes(r.params.agent) && r.params.use_worktree === true && [
+	].includes(k)) && SESSION_KINDS.includes(r.params.agent) && r.params.use_worktree === true && [
 		"model",
 		"title",
 		"prompt"
@@ -71826,7 +71864,7 @@ function sessionStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatus, 
 		raw = JSON.parse(localStorage.getItem(storageKey));
 	} catch {}
 	let saved = Object.fromEntries(fields.map((k) => [k, typeof raw?.[k] === "string" ? raw[k] : k === "agent" ? "claude" : ""]));
-	if (!["claude", "codex"].includes(saved.agent)) saved.agent = "claude";
+	if (!saved.agent) saved.agent = "claude";
 	if (raw?.intent) {
 		const valid = validRequest$2(raw.intent.request) && text$3(raw.intent.key, 200);
 		saved.intent = {
@@ -71869,7 +71907,7 @@ function sessionStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatus, 
 	const host = h("select", { "aria-label": t("host") }, h("option", { value: "" }, t("start_choose_host")), ...(caps()?.hosts || []).map((x) => h("option", { value: x.host }, x.host)));
 	if (saved.host && ![...host.options].some((o) => o.value === saved.host)) host.append(h("option", { value: saved.host }, saved.host));
 	const workspace = h("select", { "aria-label": t("start_workspace") });
-	const agent = h("select", { "aria-label": t("start_agent") }, h("option", { value: "claude" }, "Claude"), h("option", { value: "codex" }, "Codex"));
+	const agent = h("select", { "aria-label": t("start_agent") }, ...agentOptions(h, { selected: saved.agent }));
 	const model = h("input", {
 		"aria-label": t("start_model"),
 		maxlength: 256,
@@ -72519,8 +72557,8 @@ var scopes = (mode) => mode === "relay" ? ["observe", "operate"] : mode === "fai
 	"operate"
 ] : ["observe", "start"];
 var sessionMode = (mode) => ["relay", "failover"].includes(mode);
-var managed = (row) => row?.api_access === "managed" && row.provenance === "connector_managed" && row.stale === false && row.scope_status === "current" && ["claude", "codex"].includes(row.agent_kind);
-var failoverSource = (row) => managed(row) && row.agent_kind === "claude" && row.streaming === false && !row.task_id && Array.isArray(row.relations) && row.relations.length === 0;
+var managed = (row) => row?.api_access === "managed" && row.provenance === "connector_managed" && row.stale === false && row.scope_status === "current" && SESSION_KINDS.includes(row.agent_kind);
+var failoverSource = (row) => managed(row) && sessionAgents.get(row.agent_kind)?.failover && row.streaming === false && !row.task_id && Array.isArray(row.relations) && row.relations.length === 0;
 var admissionRefusals = new Set([
 	"TIER_DISABLED",
 	"START_WORKTREE_REQUIRED",
@@ -72533,7 +72571,7 @@ function validRequest$1(r, mode) {
 	if (mode === "relay") return keys.length === 3 && text$2(p.message, 12e3) && typeof p.queue === "boolean" && p.start_if_missing === false;
 	if (mode === "planner") return keys.length === 2 && text$2(p.message, 12e3) && Number.isInteger(p.max_items) && p.max_items >= 1 && p.max_items <= 16;
 	if (mode === "failover") return keys.every((k) => ["tail_messages", "instructions"].includes(k)) && p.tail_messages === 12 && (!("instructions" in p) || text$2(p.instructions, 4e3));
-	return keys.length === 2 && ["claude", "codex"].includes(p.agent) && Array.isArray(p.plan) && p.plan.length >= 1 && p.plan.length <= 16 && p.plan.every((v, i) => object$1(v) && Object.keys(v).length === 3 && v.index === i + 1 && text$2(v.title, 200) && text$2(v.prompt, 19e3));
+	return keys.length === 2 && SESSION_KINDS.includes(p.agent) && Array.isArray(p.plan) && p.plan.length >= 1 && p.plan.length <= 16 && p.plan.every((v, i) => object$1(v) && Object.keys(v).length === 3 && v.index === i + 1 && text$2(v.title, 200) && text$2(v.prompt, 19e3));
 }
 function orchestrationPanel({ h, t, api, caps, guard, ready, errorBox, opStatus, storageKey, mode, context = {} }) {
 	if (!Object.hasOwn(orchestrationActions, mode)) throw new Error("Unknown orchestration form");
@@ -72546,7 +72584,7 @@ function orchestrationPanel({ h, t, api, caps, guard, ready, errorBox, opStatus,
 		selection: typeof raw?.selection === "string" ? raw.selection : context.session_id || "",
 		message: typeof raw?.message === "string" ? raw.message : "",
 		queue: raw?.queue === true,
-		agent: raw?.agent === "claude" ? "claude" : "codex",
+		agent: typeof raw?.agent === "string" && raw.agent ? raw.agent : "codex",
 		max_items: Number.isInteger(raw?.max_items) ? raw.max_items : 3,
 		items: Array.isArray(raw?.items) && raw.items.length >= 1 && raw.items.length <= 16 ? raw.items.map((v) => ({
 			title: typeof v?.title === "string" ? v.title : "",
@@ -72572,7 +72610,7 @@ function orchestrationPanel({ h, t, api, caps, guard, ready, errorBox, opStatus,
 				message: r.params.message || r.params.instructions || "",
 				queue: r.params.queue === true,
 				max_items: r.params.max_items || 3,
-				agent: r.params.agent || "codex",
+				agent: r.params.agent || saved.agent,
 				items: r.params.plan || saved.items
 			});
 		}
@@ -72620,7 +72658,10 @@ function orchestrationPanel({ h, t, api, caps, guard, ready, errorBox, opStatus,
 		rows: 5,
 		maxlength: mode === "failover" ? 4e3 : 12e3
 	});
-	const queue = h("input", { type: "checkbox" }), agent = h("select", { "aria-label": t("start_agent") }, h("option", { value: "codex" }, "Codex"), h("option", { value: "claude" }, "Claude"));
+	const queue = h("input", { type: "checkbox" }), agent = h("select", { "aria-label": t("start_agent") }, ...agentOptions(h, {
+		order: CODEX_FIRST,
+		selected: saved.agent
+	}));
 	const maximum = h("input", {
 		type: "number",
 		min: 1,
@@ -73093,7 +73134,7 @@ var validRequest = (r) => r?.action === "repository.continue" && target(r.target
 	"work_item_id",
 	"source_ref",
 	"source_sha"
-].includes(k)) && ref(r.params.source_ref) && sha(r.params.source_sha) && ["claude", "codex"].includes(r.params.agent) && typeof r.params.prompt === "string" && r.params.prompt.trim() && r.params.prompt.length <= 12e3 && ["title", "model"].every((k) => !(k in r.params) || text$1(r.params[k], 256)) && (!("artifacts" in r.params) || artifactRefs(r.params.artifacts));
+].includes(k)) && ref(r.params.source_ref) && sha(r.params.source_sha) && SESSION_KINDS.includes(r.params.agent) && typeof r.params.prompt === "string" && r.params.prompt.trim() && r.params.prompt.length <= 12e3 && ["title", "model"].every((k) => !(k in r.params) || text$1(r.params[k], 256)) && (!("artifacts" in r.params) || artifactRefs(r.params.artifacts));
 var validPreview$1 = (p, input) => object(p) && equal$1(p.target, input.target) && p.source_ref === input.source_ref && sha(p.source_sha) && p.exact_ref_head_only === true && preconditions(p.preconditions) && p.repository_id === p.preconditions.repository_id && p.binding_digest === p.preconditions.binding_digest && object(p.workspace) && p.workspace.workspace_id === input.target.workspace_id && text$1(p.workspace.folder, 4096) && (p.workspace.name == null || typeof p.workspace.name === "string");
 var noAdmission = new Set(["REPOSITORY_NOT_BOUND", "REPOSITORY_HOST_UNAVAILABLE"]);
 function repositoryStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatus, storageKey, project = null, repairSeed = null, attachmentFactory, submitPreference }) {
@@ -73105,7 +73146,7 @@ function repositoryStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatu
 	let saved = {
 		target: target(raw?.target) ? raw.target : null,
 		source_ref: typeof raw?.source_ref === "string" ? raw.source_ref : "",
-		agent: ["claude", "codex"].includes(raw?.agent) ? raw.agent : "claude",
+		agent: typeof raw?.agent === "string" && raw.agent ? raw.agent : "claude",
 		prompt: typeof raw?.prompt === "string" ? raw.prompt : "",
 		model: typeof raw?.model === "string" ? raw.model : "",
 		title: typeof raw?.title === "string" ? raw.title : ""
@@ -73168,7 +73209,7 @@ function repositoryStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatu
 		class: "muted",
 		"aria-live": "polite"
 	});
-	const agent = h("select", { "aria-label": t("start_agent") }, h("option", { value: "claude" }, "Claude"), h("option", { value: "codex" }, "Codex"));
+	const agent = h("select", { "aria-label": t("start_agent") }, ...agentOptions(h, { selected: saved.agent }));
 	const prompt = h("textarea", {
 		"aria-label": t("pub_prompt"),
 		maxlength: 12e3,
@@ -79451,7 +79492,7 @@ async function viewSession(main, host, sid, context = null) {
 		if (managed && row.provenance === "connector_managed") {
 			const links = [];
 			if (state.caps?.actions?.some((a) => a.action === "session.relay")) links.push(h("a", { href: `#/orchestrate/relay/${encodeURIComponent(host)}/${encodeURIComponent(sid)}` }, t("orch_relay")));
-			if (row.agent_kind === "claude" && !data.relations_summary?.length && state.caps?.actions?.some((a) => a.action === "session.failover")) links.push(h("a", { href: `#/orchestrate/failover/${encodeURIComponent(host)}/${encodeURIComponent(sid)}` }, t("orch_failover")));
+			if (sessionAgents.get(row.agent_kind)?.failover && !data.relations_summary?.length && state.caps?.actions?.some((a) => a.action === "session.failover")) links.push(h("a", { href: `#/orchestrate/failover/${encodeURIComponent(host)}/${encodeURIComponent(sid)}` }, t("orch_failover")));
 			if (links.length) metadata.append(h("div", { class: "actions" }, ...links));
 		}
 		if (managed && row.provenance === "connector_managed" && !permissions) {
@@ -79849,7 +79890,7 @@ function checkpointPanel(host, sid, { namespace = state.namespace, manual = () =
 			placeholder: t("continue_placeholder"),
 			"aria-label": t("continue_placeholder")
 		});
-		const agent = h("select", { "aria-label": t("checkpoint_agent") }, h("option", { value: "claude" }, "Claude"), h("option", { value: "codex" }, "Codex"));
+		const agent = h("select", { "aria-label": t("checkpoint_agent") }, ...agentOptions(h));
 		const out = h("div", { class: "muted session-checkpoint-result" });
 		const draft = attachmentDraft(`continue.${cp.checkpoint_id}`, instr, cp.artifacts || []);
 		draft.bindFields({ agent });
@@ -80940,7 +80981,7 @@ function repairControl(op) {
 	let handoff = null;
 	let repair = null;
 	if (conflict && (state.caps?.scopes || []).includes("start")) {
-		const agent = h("select", { "aria-label": t("agent") }, h("option", { value: "claude" }, "Claude"), h("option", { value: "codex" }, "Codex"));
+		const agent = h("select", { "aria-label": t("agent") }, ...agentOptions(h));
 		let starting = false;
 		const go = h("button", {
 			class: "secondary",
@@ -83167,7 +83208,7 @@ function continueFrom(w, checkpointId, notice, children = []) {
 		w.steps.length ? `${t("steps_title")}:\n${w.steps.map((s) => `- [${s.done ? "x" : " "}] ${s.text}`).join("\n")}` : ""
 	].filter(Boolean).join("\n\n");
 	const instr = h("textarea", { "aria-label": t("start_from_checkpoint") }, text);
-	const agent = h("select", { "aria-label": t("agent") }, h("option", { value: "claude" }, "Claude"), h("option", { value: "codex" }, "Codex"));
+	const agent = h("select", { "aria-label": t("agent") }, ...agentOptions(h));
 	const out = h("div", { "data-work-start-status": "" });
 	const draft = attachmentDraft(`continue.${checkpointId}.${w.work_item_id}`, instr, (w.attachments || []).filter((x) => x.role === "input"));
 	draft.bindFields({ agent });
