@@ -203,8 +203,8 @@ no additional claim about starting Work and never resubmits setup.
 | 首次設定特有行為（現況） | 可核對的輸入／輸出 |
 | --- | --- |
 | UI 選 BAT 來源 | 自動模式沿用可讀 BAT profile，多項時選擇，無可用項目時貼遮蔽連結；parser 拆出 endpoint／pin／token。[managed-setup.js:21](../../desktop/src/managed-setup.js#L21)、[managed-setup.js:470](../../desktop/src/managed-setup.js#L470) |
-| 簡易連線預覽送出值 | writes／orchestrate／shared_clone_worktrees 為 false，managed_roots 為空；advanced 才送 SSH／管理選擇。[managed-setup.js:885](../../desktop/src/managed-setup.js#L885) |
-| UI 恢復原請求及接受收據 | 已知 operation ID 時用 GET 查原操作，否則帶原 request／key 送出；接受收據前核對 operation ID、actor、action、target、params、preconditions 及 key。[managed-setup.js:777](../../desktop/src/managed-setup.js#L777)、[managed-setup.js:827](../../desktop/src/managed-setup.js#L827) |
+| 簡易連線預覽送出值 | writes／orchestrate／shared_clone_worktrees 為 false，managed_roots 為空；advanced 才送 SSH／管理選擇。[managed-setup.js:889](../../desktop/src/managed-setup.js#L889) |
+| UI 恢復原請求及接受收據 | 已知 operation ID 時用 GET 查原操作，否則帶原 request／key 送出；接受收據前核對 operation ID、actor、action、target、params、preconditions 及 key。[managed-setup.js:781](../../desktop/src/managed-setup.js#L781)、[managed-setup.js:831](../../desktop/src/managed-setup.js#L831) |
 
 2026-10-22 經 owner 授權由整合者決定 D1＝A、D6＝A、D8＝A，角色入口須移至本機服務準備前，
 完整保留與驗收規則只維護於 [已定契約](fleet-configuration.md#已決定的產品契約2026-10-22經-owner-授權)。
