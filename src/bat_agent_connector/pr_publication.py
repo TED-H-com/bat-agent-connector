@@ -32,6 +32,7 @@ from .operations import (
     OperationService,
     _canonical,
 )
+from .safety import report_effect
 
 ACTION = "github.pr.publish"
 CONTRACT = "owned_pr_creation_v1"
@@ -477,9 +478,10 @@ async def _run(ctx):
         await _preflight(ctx, head=False)
         area = original_area()
         lines = await host.run(area, host.push(area, ctx.operation_id, intent, digest), guard=lambda: _guard(ctx, publication=True),
-            timeout=lambda: _timeout(ctx, min(120, area.repo.integrate.fetch_timeout_s)), effect="git:push")
+            timeout=lambda: _timeout(ctx, min(120, area.repo.integrate.fetch_timeout_s)))
         if f"created {digest} {intent['candidate_sha']} {host.branch(ctx.operation_id)}" not in lines:
             raise GitHubAmbiguous("The original create-only branch receipt is unavailable")
+        report_effect("git:push")
         return {"created": True, "branch_ref": host.branch(ctx.operation_id), "candidate_sha": intent["candidate_sha"]}
 
     async def pushed(_):

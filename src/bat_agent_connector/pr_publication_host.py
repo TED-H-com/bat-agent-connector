@@ -6,7 +6,6 @@ import re
 
 from . import integration
 from .operations import AmbiguousOutcome, StepFailed
-from .safety import report_effect
 
 
 def branch(operation_id):
@@ -94,11 +93,8 @@ def readback(area, operation_id, digest):
         'cat "$receipt"\necho "seen $(remote_head)"\n')
 
 
-async def run(area, script, *, guard=None, timeout=None, effect=None):
-    """Reuse the integration mutex with our final authority check inside it.
-
-    ``effect`` names the outside change the script makes; it is reported once the script ran unrefused
-    and its receipt was readable."""
+async def run(area, script, *, guard=None, timeout=None):
+    """Reuse the integration mutex with the final authority check inside it."""
     lock = integration._area_locks.setdefault((area.host, area.path), asyncio.Lock())
     async with lock:
         if guard is not None:
@@ -113,6 +109,4 @@ async def run(area, script, *, guard=None, timeout=None, effect=None):
             raise StepFailed(line.split()[1], "The fixed publication Git step was refused")
     if "unreadable" in lines:
         raise AmbiguousOutcome("Publication Git receipt is unavailable")
-    if effect is not None:
-        report_effect(effect)
     return lines

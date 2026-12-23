@@ -323,3 +323,22 @@ async def test_push_settled_by_its_read_back_records_reconciled(pub, monkeypatch
     assert (done["status"], done["error_code"]) == ("failed", "PR_CREATE_REFUSED"), done
     assert w["runner"].ran["publication-push"] == 1
     assert _step_effects(ops, done["operation_id"]) == {"pr.publication.push": ["reconciled"]}
+
+
+@pytest.mark.parametrize("empty", [True, False], ids=["empty", "truncated"])
+async def test_incomplete_push_receipt_does_not_confirm_a_branch(pub, monkeypatch, empty):
+    runner = pub["runner"]
+    run = runner.run
+
+    async def incomplete(host, script, timeout_s=None):
+        out = await run(host, script, timeout_s)
+        if script.startswith("# batc-int:publication-push"):
+            assert "created " in out
+            return "" if empty else out.rstrip()[:-1]
+        return out
+
+    monkeypatch.setattr(runner, "run", incomplete)
+    done = await settle(pub, create(pub), rounds=1)
+    assert done["status"] == "uncertain", done
+    assert runner.ran["publication-push"] == 1 and pub["posts"] == []
+    assert _step_effects(pub["d"].ops, done["operation_id"]) == {}
