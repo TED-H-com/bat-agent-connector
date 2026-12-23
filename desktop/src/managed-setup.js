@@ -227,6 +227,27 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
     fields.set(name, node);
     return h("label", {}, node, " ", t(label));
   };
+  // Profile IDs cannot begin with whitespace, so this option cannot shadow a profile.
+  const localChoice = ' bat_local_host';
+  const localSource = (state = snapshot) => state?.local_host_contract_version === 1 ? state.local_host : null;
+  const offerLocal = () => localSource()?.code === '' && localSource().hosts?.length === 0;
+  const usingLocal = () => offerLocal() && saved.import_local_host === true;
+  const manualFields = ['connection_url', 'url', 'fingerprint', 'bat_secret'];
+  function chooseLocal() {
+    saved.import_local_host = true;
+    delete saved.import_profile_id;
+    delete saved.follow_profile;
+    stagedSecrets.delete('host');
+    clearPasteRead();
+    for (const name of [...manualFields, 'profile_id']) {
+      fields.get(name).value = '';
+      delete saved[name];
+      fieldError(name, null);
+    }
+    fieldHint('bat_secret', t('setup_token_hint'));
+    copyForm.hidden = true; copyInput.value = ''; copyReady = false; copyRead.hidden = true;
+    profile.value = connectionChoice.value = localChoice;
+  }
   const profile = h("select", {"aria-label": t("setup_profile")});
   const profilesError = h('span', {class: 'muted', hidden: true, 'data-setup-profiles-error': ''});
   const profileField = h('label', {class: 'connection-token setup-field', hidden: true, 'data-setup-profile': ''},
@@ -235,10 +256,13 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
     if (!alive() || saved.intent) return;
     invalidateDiscovery(); stagedSecrets.delete('host');
     const selected = snapshot?.profiles?.find(row => row.id === profile.value);
+    delete saved.import_local_host;
+    if (offerLocal()) connectionChoice.value = profile.value;
     if (selected) clearPasteRead();
     saved.import_profile_id = selected?.id || "";
     delete saved.follow_profile;
-    if (selected) for (const name of ["url", "fingerprint", "profile_id"]) {
+    if (profile.value === localChoice && offerLocal()) chooseLocal();
+    else if (selected) for (const name of ["url", "fingerprint", "profile_id"]) {
       fields.get(name).value = selected[name] || ""; saved[name] = fields.get(name).value;
     }
     try {persist(); unsaved.hidden = false;} catch (error) {showError(error, {sourceRefresh:false});}
@@ -355,6 +379,12 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
     invalidateDiscovery();
     stagedSecrets.delete('host'); fields.get('bat_secret').value = '';
     saved.import_profile_id = '';
+    if (offerLocal()) {
+      delete saved.import_local_host;
+      profile.value = '';
+      if (connectionChoice.value === localChoice) chooseLocal();
+      update();
+    }
     try {persist();} catch (error) {showError(error, {sourceRefresh:false});}
   });
   const choiceField = h('label', {class: 'setup-field', hidden: true}, t('setup_choose_connection'), connectionChoice);
@@ -388,6 +418,7 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
   }}, h('p', {id: 'setup-copy-help'}, t('setup_copy_help')),
     h('label', {class: 'setup-field'}, t('setup_copy_label'), copyInput), copyError, copyRead,
     h('button', {type: 'submit', class: 'primary'}, t('setup_continue')));
+  const localInfo = h('div', {hidden: true});
   const simple = h('div', {'data-setup-simple': ''}, h('p', {}, t('setup_simple_help')),
     choiceField, h('div', {'data-setup-follow-slot': 'simple'}), automaticButton, copyForm);
   const advanced = h('details', {'data-setup-advanced': ''}, h('summary', {}, t('setup_advanced')),
@@ -408,7 +439,7 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
     h('p', {class: 'muted'}, t('setup_discovery_read')), discoveredWorkspaces);
   const box = h("section", {class: "panel ui-section-card managed-setup", "data-managed-setup": ""},
     h('header', {}, h("h2", {}, t("setup_title"), " ", unsaved)),
-    simple, automaticStatus, discoveryBox, reviewBox, connectionStatus, actions, message, receipt,
+    localInfo, simple, automaticStatus, discoveryBox, reviewBox, connectionStatus, actions, message, receipt,
     advanced,
     h('details', {'data-setup-details': ''}, h('summary', {}, t('global_details')), summary,
       operationReceipt, h('p', {}, t('setup_resume_help'))));
@@ -416,7 +447,7 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
     if (fields.get('host').value || saved.intent) return;
     const names = new Set((snapshot?.hosts || []).map(row => row.name));
     let base = 'bat';
-    try {if (['127.0.0.1', '[::1]', 'localhost'].includes(new URL(fields.get('url').value).hostname.toLowerCase())) base = 'local';} catch { /* manual validation owns malformed endpoints */ }
+    try {if (['127.0.0.1', '[::1]', 'localhost'].includes(new URL(usingLocal() ? localSource().url : fields.get('url').value).hostname.toLowerCase())) base = 'local';} catch { /* manual validation owns malformed endpoints */ }
     let name = base, suffix = 2;
     while (names.has(name)) name = `${base}-${suffix++}`;
     fields.get('host').value = saved.host = name;
@@ -438,18 +469,20 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
   }
   async function automatic() {
     if (!alive() || busy || !readReady || !snapshot || snapshot.busy || saved.intent || !allowed('host')) return;
-    // Only reuse an existing explicitly configured, credential-bearing profile.
-    // Multiple profiles require a person's choice; never guess a server or trust pin.
+    // Multiple sources require an explicit choice.
     const profiles = (snapshot.profiles || []).filter(row => row.token_available);
-    const selected = profiles.find(row => row.id === connectionChoice.value) || (profiles.length === 1 ? profiles[0] : null);
-    if (!fields.get('bat_secret').value && !usableSecret('host') && !saved.import_profile_id) {
-      if (!selected) {
-        if (profiles.length > 1) {choiceField.hidden = false; connectionChoice.focus();}
+    const count = profiles.length + Number(offerLocal());
+    const selected = profiles.find(row => row.id === connectionChoice.value) || (count === 1 ? profiles[0] : null);
+    if (!fields.get('bat_secret').value && !usableSecret('host') && !saved.import_profile_id && !usingLocal()) {
+      if (offerLocal() && count === 1) chooseLocal();
+      else if (selected) {
+        saved.import_profile_id = selected.id; profile.value = selected.id;
+        for (const name of ['url', 'fingerprint', 'profile_id']) fields.get(name).value = saved[name] = selected[name] || '';
+      } else {
+        if (count > 1) {choiceField.hidden = false; connectionChoice.focus();}
         else {copyForm.hidden = false; automaticButton.hidden = true; copyInput.focus();}
         return;
       }
-      saved.import_profile_id = selected.id; profile.value = selected.id;
-      for (const name of ['url', 'fingerprint', 'profile_id']) fields.get(name).value = saved[name] = selected[name] || '';
     }
     defaultHost(); persist();
     if (snapshot.discovery_contract_version === 1 && !discovery?.profile_id) await findSources();
@@ -493,7 +526,7 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
     invalidateReview();
     if (typeof discoveryBox !== 'undefined') {discoveryBox.hidden = true; update();}
   }
-  const hasFreshCredential = () => !!fields.get('bat_secret').value || (stagedSecrets.get('host')?.expiresAt || 0) > Date.now();
+  const hasFreshCredential = () => usingLocal() || !!fields.get('bat_secret').value || (stagedSecrets.get('host')?.expiresAt || 0) > Date.now();
   const configuredHost = () => snapshot?.hosts?.find(row => row.name === fields.get('host').value.trim());
   const profileId = () => fields.get('profile_id').value.trim() || configuredHost()?.profile_id || 'default';
   function reuseExistingConnection() {
@@ -548,7 +581,7 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
         stagedSecrets.set('host', {ref, expiresAt: Date.now() + 3600 * 1000});
         fieldHint('bat_secret', t('setup_secret_staged'));
       }
-      const body = {revision: snapshot.revision, ...(saved.import_profile_id && !ref
+      const body = {revision: snapshot.revision, ...(usingLocal() ? {import_local_host: true} : saved.import_profile_id && !ref
         ? {import_profile_id: saved.import_profile_id} : {url: fields.get('url').value.trim(), fingerprint: fields.get('fingerprint').value.trim(), secret_ref: ref}),
         ...(selected ? {profile_id: selected} : {})};
       const result = await api('POST', '/managed/setup/discover', body); guard();
@@ -589,14 +622,16 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
     if (fields.get('connection_url').value) faults.connection_url = connectionUrlFault(fields.get('connection_url').value);
     if (!value('host')) faults.host = 'setup_required';
     else if (!validSetupHostId(value('host'))) faults.host = 'error_code_INVALID_TARGET';
-    if (!value('url')) faults.url = 'setup_required';
-    else if (!validSetupEndpoint(value('url'))) faults.url = 'error_code_INVALID_HOST';
-    if (!value('fingerprint')) faults.fingerprint = 'setup_required';
-    else if (!normalizeSetupFingerprint(value('fingerprint')) || value('fingerprint').length > 200) faults.fingerprint = 'setup_invalid_fingerprint';
+    if (!usingLocal()) {
+      if (!value('url')) faults.url = 'setup_required';
+      else if (!validSetupEndpoint(value('url'))) faults.url = 'error_code_INVALID_HOST';
+      if (!value('fingerprint')) faults.fingerprint = 'setup_required';
+      else if (!normalizeSetupFingerprint(value('fingerprint')) || value('fingerprint').length > 200) faults.fingerprint = 'setup_invalid_fingerprint';
+    }
     if (value('profile_id').length > 256 || /[\x00-\x1f]/.test(value('profile_id'))) faults.profile_id = 'error_code_INVALID_PARAMS';
     const token = fields.get('bat_secret').value;
     if (token && (token.length < 8 || token.length > 4096 || /[^\x21-\x7e]/.test(token))) faults.bat_secret = 'error_code_INVALID_SECRET';
-    else if (!token && !usableSecret('host') && !saved.import_profile_id &&
+    else if (!token && !usingLocal() && !usableSecret('host') && !saved.import_profile_id &&
         !snapshot?.hosts?.some(host => host.name === value('host') && host.token_available)) faults.bat_secret = 'error_code_CREDENTIAL_REQUIRED';
     if (!defaults && fields.get('orchestrate').checked && !value('managed_roots')) faults.managed_roots = 'error_code_MANAGED_ROOT_REQUIRED';
     const names = ['connection_url', 'host', 'url', 'fingerprint', 'profile_id', 'bat_secret', 'managed_roots'];
@@ -606,7 +641,9 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
   }
   function showError(error, options) {if (alive()) {
     const codeKey = `error_code_${error?.code}`;
-    const summary = error?.code && t(codeKey) !== codeKey ? t(codeKey)
+    const summary = ['LOCAL_HOST_UNAVAILABLE', 'LOCAL_HOST_INVALID', 'LOCAL_HOST_TOKEN_UNREADABLE'].includes(error?.code)
+      ? t('setup_local_host_unusable', {code: error.code})
+      : error?.code && t(codeKey) !== codeKey ? t(codeKey)
       : ['setup_verification_invalid', 'setup_receipt_mismatch', 'setup_discovery_required', 'setup_profile_token_required',
         'setup_scope_required', 'setup_busy', 'setup_loading', 'setup_uncertain', 'setup_review_unsupported'].some(key => t(key) === error?.message)
         ? error.message : t('error_generic');
@@ -630,6 +667,7 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
       if (!scope) {scope = h("p", {class: "note", "data-setup-scope": ""}, t("setup_scope_required")); form.prepend(scope);}
       scope.hidden = !!allowed(kind);
     }
+    if (usingLocal()) for (const name of manualFields) fields.get(name).disabled = true;
     const supported = snapshot?.preview_contract_version === 1;
     const discoverySupported = snapshot?.discovery_contract_version === 1;
     fields.get('profile_id').closest('label').hidden = discoverySupported;
@@ -653,6 +691,7 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
     simple.hidden = !!snapshot?.hosts?.length;
     paintFollow(locked);
     connectionStatus.hidden = !readReady;
+    localInfo.hidden = !readReady || !localInfo.childElementCount;
     paintAutomaticStatus();
     const base = saved.verification_base;
     const stale = base && base.revision !== snapshot?.revision;
@@ -690,7 +729,8 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
     if (preview?.contract_version !== 1 || preview.action !== 'setup.host' || !equal(preview.target, request.target) ||
         preview.config_revision !== request.preconditions.config_revision || !/^[a-f0-9]{64}$/.test(preview.review_digest) ||
         !/^[a-f0-9]{64}$/.test(preview.after_revision) || !Array.isArray(preview.changes) || !preview.source ||
-        !['bat_profile', 'staged_secret', 'existing_connection'].includes(preview.source.kind) ||
+        !['bat_profile', 'bat_local_host', 'staged_secret', 'existing_connection'].includes(preview.source.kind) ||
+        (preview.source.kind === 'bat_local_host') !== (request.params.import_local_host === true) ||
         typeof preview.source.reference !== 'string' || typeof preview.source.available !== 'boolean' ||
         !preview.effects || preview.effects.configuration_written !== false || preview.effects.operation_created !== false || preview.effects.probe_started !== false)
       throw Error(t('setup_receipt_mismatch'));
@@ -842,7 +882,7 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
         fieldHint(kind === 'host' ? 'bat_secret' : 'github_secret', t('setup_secret_staged'));
       }
       const imported = kind === "host" && !secretRef && saved.import_profile_id;
-      const params = kind === "host" ? {...(imported ? {import_profile_id: imported} :
+      const params = kind === "host" ? {...(usingLocal() ? {import_local_host: true} : imported ? {import_profile_id: imported} :
         {url: value("url"), fingerprint: value("fingerprint"), profile_id: profileId()}),
         writes: checked("writes"), orchestrate: checked("orchestrate"), shared_clone_worktrees: checked("shared_clone_worktrees"),
         managed_roots: defaults ? [] : value("managed_roots").split(/\r?\n|;/).map(item => item.trim()).filter(Boolean),
@@ -995,6 +1035,7 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
         if ([403, 404].includes(error.status)) {
           snapshot = null; summary.replaceChildren(); connectionStatus.replaceChildren(); verificationCommands.replaceChildren(); profile.replaceChildren();
           profileField.hidden = true; profilesError.hidden = true;
+          localInfo.replaceChildren(); connectionChoice.replaceChildren(); choiceField.hidden = true;
         }
         update();
       }
@@ -1006,6 +1047,7 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
     const configurationChanged = snapshot && (snapshot.revision !== result.revision || !equal(snapshot.profiles, result.profiles) ||
       snapshot.preview_contract_version !== result.preview_contract_version || snapshot.discovery_contract_version !== result.discovery_contract_version ||
       snapshot.profile_follow_contract_version !== result.profile_follow_contract_version ||
+      snapshot.local_host_contract_version !== result.local_host_contract_version || !equal(localSource(), localSource(result)) ||
       !equal(observationBindings(snapshot), observationBindings(result)));
     if (observationOnly && snapshot && !configurationChanged) {
       // Only the same configuration can patch readouts while retaining review,
@@ -1038,20 +1080,33 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
         row.url)),
       ...[result.busy ? h("p", {class: "note warn"}, t("setup_busy")) : null].filter(Boolean),
       );
-    profile.replaceChildren(h("option", {value: ""}, t("setup_manual_profile")),
+    const local = localSource();
+    const localOptions = () => offerLocal() ? [h('option', {value: localChoice}, t('setup_local_host'))] : [];
+    localInfo.replaceChildren();
+    if (local?.code && local.hosts?.length) {
+      localInfo.append(h('p', {class: 'note warn', 'data-setup-local-notice': ''},
+        t('setup_local_host_stopped', {hosts: local.hosts.join(', ')})));
+    } else if (['LOCAL_HOST_INVALID', 'LOCAL_HOST_TOKEN_UNREADABLE'].includes(local?.code)) {
+      localInfo.append(h('p', {class: 'muted', 'data-setup-local-notice': ''}, t('setup_local_host_unusable', {code: local.code})));
+    }
+    if (!offerLocal() && saved.import_local_host) {delete saved.import_local_host; persist();}
+    profile.replaceChildren(h("option", {value: ""}, t("setup_manual_profile")), ...localOptions(),
       ...(result.profiles || []).map(row => h("option", {value: row.id}, row.name || row.id)));
-    profile.value = saved.import_profile_id || "";
+    profile.value = usingLocal() ? localChoice : saved.import_profile_id || "";
     const choice = connectionChoice.value;
     const usableProfiles = (result.profiles || []).filter(row => row.token_available);
-    connectionChoice.replaceChildren(h('option', {value: ''}, t('setup_choose_placeholder')),
+    connectionChoice.replaceChildren(h('option', {value: ''}, t('setup_choose_placeholder')), ...localOptions(),
       ...usableProfiles.map(row => h('option', {value: row.id}, row.name || row.id)));
     connectionChoice.value = usableProfiles.some(row => row.id === choice) ? choice : '';
-    choiceField.hidden = usableProfiles.length <= 1;
-    profileField.hidden = !(result.profiles?.length || result.profiles_error);
+    if (usingLocal()) connectionChoice.value = localChoice;
+    else if (offerLocal() && saved.import_profile_id) connectionChoice.value = saved.import_profile_id;
+    choiceField.hidden = usableProfiles.length + Number(offerLocal()) <= 1;
+    if (offerLocal() && !hosts && choiceField.hidden) localInfo.append(h('p', {}, t('setup_local_host')));
+    profileField.hidden = !(offerLocal() || result.profiles?.length || result.profiles_error);
     profile.hidden = profileField.hidden;
     profilesError.hidden = !result.profiles_error;
     profilesError.textContent = result.profiles_error ? t('setup_profiles_unavailable') : '';
-    if (!saved.intent && saved.host && !fields.get('bat_secret').value && !usableSecret('host') && !saved.import_profile_id &&
+    if (!saved.intent && !usingLocal() && saved.host && !fields.get('bat_secret').value && !usableSecret('host') && !saved.import_profile_id &&
         !result.hosts?.some(host => host.name === saved.host && host.token_available)) fieldHint('bat_secret', t('setup_paste_token_again'));
     update();
   }

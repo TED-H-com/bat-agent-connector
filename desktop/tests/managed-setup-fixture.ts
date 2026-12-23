@@ -12,7 +12,7 @@ export async function managedSetupFixture(page: Page, native: boolean, locale: s
   const base = attentionFixture();
   const state = {actor: null as string | null, serverId: 'setup-central', principalId: 'setup-person', managed: managedStatusFixture(), managedCalls: [] as string[], stopBusy: false, stopBusyGeneric: false, stopPending: false, startStillStopping: false, startBusy: false,
     posts: [] as any[], operationReads: [] as any[], operationPages: null as any[] | null, operationReadStatus: 200,
-    holdOperation: false, releaseOperation: null as (() => void) | null, previews: [] as any[], staged: [] as any[], discoveries: [] as any[], discoveryVersion: 1, configuredProfile:'default',
+    holdOperation: false, releaseOperation: null as (() => void) | null, previews: [] as any[], staged: [] as any[], discoveries: [] as any[], discoveryVersion: 1, localVersion: null as number | null, localHost: null as any, configuredProfile:'default',
     discoveryProfiles: null as any[] | null, discoveryWorkspaces: null as any[] | null, lost: false, lostUnapplied: false, refused: false, previewRefused: false,
     admissionRefused: true, refusalCode: 'CONFIGURATION_CHANGED', refusalMessage: 'Read the new configuration.', refusalStatus: 409, drop: false, setupStatus: 200, configuredHost: 'demo', configuredUrl: 'wss://demo.example:9876/', saved: false, connectionStatus: null as string | null, connected: true, extraHosts: [] as any[], repositories: [] as any[], reads: 0, revision: 'a'.repeat(64), scopes: ['observe', 'manage'], allowed: true, badActor: false, operation: null as any, hold: false, release: null as any, hasProfiles: true, profiles: null as any[] | null, followVersion: null as number | null, configuredSource: null as any, profilesError: null as string | null, verification: {commands: {other: ['uv', 'run', 'pytest', '-q']}, timeout_s: 300}};
   if (evidence) {state.saved = true; state.operation = evidence.operation; state.configuredHost = evidence.operation.target.host;}
@@ -29,6 +29,8 @@ export async function managedSetupFixture(page: Page, native: boolean, locale: s
       if (evidence) return {status: 200, data: structuredClone(evidence.state)};
       const result = state.setupStatus !== 200 ? {status:state.setupStatus,data:{error:{code:state.setupStatus===403?'FORBIDDEN':'NOT_FOUND',message:'Setup source withdrawn'}}}
         : {status:200,data:{revision:state.revision, preview_contract_version:1, discovery_contract_version:state.discoveryVersion, verification:structuredClone(state.verification),
+          ...(state.localVersion === null ? {} : {local_host_contract_version: state.localVersion}),
+          ...(state.localHost ? {local_host: structuredClone(state.localHost)} : {}),
           ...(state.followVersion === null ? {} : {profile_follow_contract_version: state.followVersion}),
           hosts:[...(state.saved ? [{...structuredClone(hostGolden), name:state.configuredHost,url:state.configuredUrl,connected:state.connected,
             token_available:true, profile_id:state.configuredProfile, connection_checked_at:null,
@@ -42,7 +44,7 @@ export async function managedSetupFixture(page: Page, native: boolean, locale: s
     if (path === '/managed/setup/secrets') {state.staged.push(input); return {status:200,data:{secret_ref:'setup_'+(state.staged.length===1?'b':'d').repeat(32),kind:input.body.kind}};}
     if (path === '/managed/setup/discover') {
       state.discoveries.push(input);
-      const result = structuredClone(discoveryGolden[input.body.import_profile_id ? 'imported' : 'default'].response);
+      const result = structuredClone(discoveryGolden[input.body.import_local_host ? 'local' : input.body.import_profile_id ? 'imported' : 'default'].response);
       if (state.discoveryProfiles) {
         result.profiles = structuredClone(state.discoveryProfiles);
         result.profile_id = input.body.profile_id || (result.profiles.length === 1 ? result.profiles[0].id : null);
@@ -55,14 +57,14 @@ export async function managedSetupFixture(page: Page, native: boolean, locale: s
       state.previews.push(input);
       if (state.previewRefused) return {status:state.refusalStatus,data:{error:{code:state.refusalCode,message:state.refusalMessage}}};
       const params = input.body.params;
-      const preview = structuredClone(previewGolden[params.secret_ref ? 'staged' : params.import_profile_id ? 'profile' : 'existing'].preview);
+      const preview = structuredClone(previewGolden[params.import_local_host ? 'local' : params.secret_ref ? 'staged' : params.import_profile_id ? 'profile' : 'existing'].preview);
       preview.target = input.body.target; preview.config_revision = input.body.preconditions.config_revision;
       for (const change of preview.changes) if (Object.hasOwn(params, change.field)) change.after = params[change.field];
       if (Object.hasOwn(params, 'follow_profile')) preview.changes.push({field: 'follow_profile',
         before: params.import_profile_id && !state.saved ? null : !params.follow_profile, after: params.follow_profile});
       else if (params.secret_ref && state.configuredSource?.follow && input.body.target.host === state.configuredHost)
         preview.changes.push({field: 'follow_profile', before: true, after: false});
-      preview.source.reference = params.secret_ref || params.import_profile_id || input.body.target.host;
+      if (!params.import_local_host) preview.source.reference = params.secret_ref || params.import_profile_id || input.body.target.host;
       return {status:200, data:{preview}};
     }
     if (path === '/operations' && input.method === 'GET') {

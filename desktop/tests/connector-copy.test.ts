@@ -45,7 +45,9 @@ for (const locale of ['en', 'zh-TW'] as const) {
 }
 test('Traditional Chinese uses one agent and worktree vocabulary', () => {
   for (const [key, value] of Object.entries(STRINGS['zh-TW'])) {
-    assert.doesNotMatch(value.replace(/\{\w+\}/g, ''), /\b(?:agents?|worktrees?)\b/i, key);
+    // The application name stays in English in both locales.
+    const translated = value.replaceAll('Better Agent Terminal', '').replace(/\{\w+\}/g, '');
+    assert.doesNotMatch(translated, /\b(?:agents?|worktrees?)\b/i, key);
     if (key !== 'needs_start_scope_key') assert.doesNotMatch(value.replace(/\{\w+\}/g, ''), /\b(?:observe|start|manage|admin)\b|\b(?:operate|approve|cleanup|deploy|integrate)\b\s*權限/, key);
   }
 });
