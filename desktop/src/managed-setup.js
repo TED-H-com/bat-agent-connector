@@ -7,6 +7,7 @@ import {healthReadError} from './health-fact.js';
 import {claimObservationRenewal} from './observation-renewal.js';
 import {patch} from './ui/patch.js';
 import {operationPage} from './operation-page.js';
+import {PROFILE_SOURCE_STATES, followsProfiles, hostSourceLine, hostSourceText} from './host-source.js';
 // BAT v3.2.15 renderer/src/utils/connection-url.ts grammar. Trust comes from
 // BAT's own copied fingerprint, never a network probe or a loopback assumption.
 export function normalizeSetupFingerprint(value) {
@@ -43,7 +44,9 @@ export function connectionUrlFault(value) {
 }
 const connectionFacets = ['transport', 'service', 'trust_sign_in', 'connection'];
 const connectionReasons = new Set(['never_observed', 'host_unreachable', 'host_not_refreshed', 'DISCOVERY_SCOPE_CHANGED',
-  'transport', 'tls_trust', 'auth_or_protocol', 'credential_missing', 'service_refused', 'service_timeout', 'unknown', 'authenticated_socket']);
+  'transport', 'tls_trust', 'auth_or_protocol', 'credential_missing', 'service_refused', 'service_timeout', 'unknown', 'authenticated_socket',
+  // A following host refused before any connection; only centrals that follow profiles send these.
+  ...PROFILE_SOURCE_STATES]);
 // Adapt the versioned producer facts; all wording and expiry use shared health.
 // Legacy booleans and the response's arrival time cannot establish currentness.
 export function setupConnectionFacts(host, {now = Date.now(), error = null} = {}) {
@@ -194,6 +197,7 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
         // An accidentally pasted credential URL must never enter a draft.
         saved[name] = name === 'url' && /[?@#]/.test(node.value) ? '' : node.value;
         if (["url", "fingerprint", "profile_id"].includes(name)) {saved.import_profile_id = ""; profile.value = "";}
+        if (["host", "url", "fingerprint", "profile_id"].includes(name)) delete saved.follow_profile;
         try {persist();} catch (error) {message.replaceChildren(errorBox(error, {sourceRefresh:false, within:message}));}
       }
       unsaved.hidden = false;
@@ -233,10 +237,12 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
     const selected = snapshot?.profiles?.find(row => row.id === profile.value);
     if (selected) clearPasteRead();
     saved.import_profile_id = selected?.id || "";
+    delete saved.follow_profile;
     if (selected) for (const name of ["url", "fingerprint", "profile_id"]) {
       fields.get(name).value = selected[name] || ""; saved[name] = fields.get(name).value;
     }
     try {persist(); unsaved.hidden = false;} catch (error) {showError(error, {sourceRefresh:false});}
+    update();
   });
   const manual = h('details', {'data-setup-manual': ''}, h('summary', {}, t('setup_enter_manually')),
     profileField,
@@ -246,12 +252,28 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
       input("profile_id", "setup_workspace_profile", {placeholder: "default", hint: 'setup_profile_hint'}),
       input("bat_secret", "setup_bat_token", {type: "password", hint: 'setup_token_hint'})),
     h("p", {class: "muted"}, t("setup_trust_help")));
+  // Follow or stop following the BAT connection profile a host comes from. Sent only when the
+  // person changed it; the reviewed preview shows the change.
+  const followInput = h('input', {type: 'checkbox', id: 'setup-follow_profile', 'data-setup-field': 'follow_profile',
+    'aria-describedby': 'setup-follow_profile-hint setup-follow_profile-route'});
+  const followRoute = h('span', {id: 'setup-follow_profile-route', class: 'note', hidden: true, 'data-setup-follow-route': ''},
+    t('setup_follow_profile_route'));
+  const followField = h('div', {class: 'setup-field', hidden: true, 'data-setup-follow': ''},
+    h('label', {for: 'setup-follow_profile'}, followInput, ' ', t('setup_follow_profile')),
+    h('span', {id: 'setup-follow_profile-hint', class: 'muted'}, t('setup_follow_profile_hint')), followRoute);
+  followInput.addEventListener('change', () => {
+    if (!alive() || saved.intent || busy) return;
+    if (followInput.checked === followBaseline()) delete saved.follow_profile; else saved.follow_profile = followInput.checked;
+    invalidateReview();
+    try {persist(); unsaved.hidden = false;} catch (error) {showError(error, {sourceRefresh:false});}
+  });
   const hostForm = h("form", {novalidate: true, "data-setup-host": "", onsubmit: event => {event.preventDefault(); run("host");}},
     h('div', {class: 'capture-fields'}, input('connection_url', 'setup_connection_url', {type: 'password', hint: 'setup_connection_url_hint'})),
     h('div', {class: 'capture-fields'}, input("host", "setup_host_name", {required: true, maxlength: 64, hint: 'setup_host_hint'})), manual,
     h('button', {type: 'button', class: 'secondary', 'data-setup-discover': '', hidden: true,
       onclick: () => findSources().catch(showError)}, t('setup_discover')),
     h('p', {class: 'note', hidden: true, 'data-setup-discovery-reason': ''}),
+    h('div', {'data-setup-follow-slot': 'form'}),
     h("details", {}, h("summary", {}, t("setup_managed_work")),
       checkbox("writes", "setup_allow_messages"), checkbox("orchestrate", "setup_allow_start"),
       checkbox("shared_clone_worktrees", "setup_shared_clone"), h("p", {class: "muted"}, t("setup_shared_clone_help")),
@@ -367,7 +389,7 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
     h('label', {class: 'setup-field'}, t('setup_copy_label'), copyInput), copyError, copyRead,
     h('button', {type: 'submit', class: 'primary'}, t('setup_continue')));
   const simple = h('div', {'data-setup-simple': ''}, h('p', {}, t('setup_simple_help')),
-    choiceField, automaticButton, copyForm);
+    choiceField, h('div', {'data-setup-follow-slot': 'simple'}), automaticButton, copyForm);
   const advanced = h('details', {'data-setup-advanced': ''}, h('summary', {}, t('setup_advanced')),
     hostDisclosure,
     h("details", {}, h("summary", {}, t("setup_repository_title")), repoForm),
@@ -480,6 +502,30 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
       host.url?.replace(/\/$/, '') === fields.get('url').value.trim().replace(/\/$/, '') &&
       normalizeSetupFingerprint(host.fingerprint || '') === normalizeSetupFingerprint(fields.get('fingerprint').value) &&
       (host.profile_id || 'default') === profileId();
+  }
+  // The profile a following choice applies to: the one being imported, or the one an existing
+  // host was made from. A pasted credential replaces the profile reference, so nothing to follow.
+  function followProfileId() {
+    if (!followsProfiles(snapshot) || hasFreshCredential()) return null;
+    if (saved.import_profile_id) return saved.import_profile_id;
+    const source = configuredHost()?.source;
+    return source?.kind === 'bat_profile' && typeof source.profile_id === 'string' ? source.profile_id : null;
+  }
+  function followBaseline() {
+    const source = configuredHost()?.source;
+    return source?.kind === 'bat_profile' && source.follow === true;
+  }
+  const followRouted = () => snapshot?.profiles?.find(row => row.id === followProfileId())?.ssh_route === true;
+  function paintFollow(locked) {
+    const offered = !!followProfileId(), baseline = followBaseline();
+    const slot = box.querySelector(`[data-setup-follow-slot=${simple.hidden ? 'form' : 'simple'}]`);
+    if (slot && followField.parentElement !== slot) slot.append(followField);
+    followField.hidden = !offered;
+    followInput.checked = offered && (typeof saved.follow_profile === 'boolean' ? saved.follow_profile : baseline);
+    // Stopping is always possible; starting needs a profile without an SSH route.
+    const routeBlocked = offered && followRouted() && !baseline;
+    followRoute.hidden = !routeBlocked;
+    followInput.disabled = !!locked || !allowed('host') || routeBlocked;
   }
   const needsDiscovery = () => snapshot?.discovery_contract_version === 1 && !reuseExistingConnection() && !discovery?.profile_id;
   const discoveryReason = () => configuredHost() && !hasFreshCredential() ? 'setup_profile_token_required' : 'setup_discovery_required';
@@ -605,6 +651,7 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
     copyForm.querySelector('button').textContent = t(discoverySupported ? 'setup_discover' : 'setup_continue');
     connectionChoice.disabled = !!locked || !allowed('host');
     simple.hidden = !!snapshot?.hosts?.length;
+    paintFollow(locked);
     connectionStatus.hidden = !readReady;
     paintAutomaticStatus();
     const base = saved.verification_base;
@@ -649,24 +696,27 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
       throw Error(t('setup_receipt_mismatch'));
     const labels = {url: 'setup_host_url', fingerprint: 'setup_fingerprint', profile_id: 'setup_workspace_profile',
       git: 'setup_review_git', writes: 'setup_allow_messages', orchestrate: 'setup_allow_start',
-      shared_clone_worktrees: 'setup_shared_clone', managed_roots: 'setup_managed_roots', ssh_alias: 'setup_ssh_alias'};
+      shared_clone_worktrees: 'setup_shared_clone', managed_roots: 'setup_managed_roots', ssh_alias: 'setup_ssh_alias',
+      follow_profile: 'setup_follow_profile'};
     if (preview.changes.length > Object.keys(labels).length || preview.changes.some(row => !labels[row.field]))
       throw Error(t('setup_receipt_mismatch'));
-    const value = item => item == null ? t('setup_review_unset') : typeof item === 'boolean'
+    const value = (item, field) => field === 'follow_profile' && typeof item === 'boolean' ? t(item ? 'setup_follow_on' : 'setup_follow_off')
+      : item == null ? t('setup_review_unset') : typeof item === 'boolean'
       ? t(item ? 'setup_review_yes' : 'setup_review_no') : Array.isArray(item) ? item.join('; ') || t('setup_review_unset') : String(item);
     review = {request: structuredClone(request), digest: preview.review_digest}; reviewChanged = false;
-    reviewBox.replaceChildren(h('h3', {}, t('setup_review_connection')),
+    // replaceChildren would print an absent optional line as text, so absent lines are dropped.
+    reviewBox.replaceChildren(...[h('h3', {}, t('setup_review_connection')),
       request.params.profile_id ? h('p', {}, `${t('setup_workspace_profile')}: ${request.params.profile_id}`) : null,
       h('p', {}, t(`setup_review_source_${preview.source.kind}`, {reference: preview.source.reference})),
       h('p', {}, t(preview.source.available ? 'setup_review_source_available' : 'setup_review_source_unavailable')),
       preview.changes.length ? h('table', {}, h('thead', {}, h('tr', {}, ...['field', 'before', 'after'].map(key => h('th', {}, t(`setup_review_${key}`))))),
-        h('tbody', {}, ...preview.changes.map(row => h('tr', {}, h('th', {}, t(labels[row.field])), h('td', {}, value(row.before)), h('td', {}, value(row.after))))))
+        h('tbody', {}, ...preview.changes.map(row => h('tr', {}, h('th', {}, t(labels[row.field])), h('td', {}, value(row.before, row.field)), h('td', {}, value(row.after, row.field))))))
         : h('p', {}, t('setup_review_no_changes')),
       h('p', {}, t('setup_review_effects')),
       preview.effects.credential_staged ? h('p', {class: 'note'}, t('setup_review_staged')) : null,
       h('div', {class: 'actions'}, applyReview,
         h('button', {type: 'button', class: 'secondary', onclick: () => {invalidateReview(); update(); focusField('host');}}, t('setup_review_back')),
-        h('button', {type: 'button', class: 'secondary', onclick: () => {invalidateReview(); reviewChanged = false; update();}}, t('setup_review_cancel'))));
+        h('button', {type: 'button', class: 'secondary', onclick: () => {invalidateReview(); reviewChanged = false; update();}}, t('setup_review_cancel')))].filter(Boolean));
     update(); applyReview.focus();
   }
   async function applyConnectionReview() {
@@ -804,6 +854,10 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
           timeout_s: Number(value("verification_timeout"))};
       if (kind === "verification" && !validVerification(params)) throw Error(t("setup_verification_invalid"));
       if (secretRef) params.secret_ref = secretRef;
+      else if (kind === 'host' && followProfileId()) {
+        const baseline = followBaseline(), chosen = typeof saved.follow_profile === 'boolean' ? saved.follow_profile : baseline;
+        if (chosen !== baseline && !(chosen && followRouted())) params.follow_profile = chosen;
+      }
       if (kind === 'host' && snapshot.discovery_contract_version === 1 && !reuseExistingConnection()) {
         params.profile_id = discovery.profile_id;
         params.source_digest = discovery.source.source_digest;
@@ -888,7 +942,10 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
   function renderObservations() {
     patch(connectionStatus, h('div', {'data-setup-host-status': '', hidden: connectionStatus.hidden}, ...(snapshot.hosts || []).map(row => {
       const facts = setupConnectionFacts(row);
+      const source = hostSourceLine(row.source, snapshot.profile_follow_contract_version);
       return h('section', {'data-setup-host-state': '', 'data-host': row.name}, h('h3', {}, row.name),
+        source ? h('p', {class: source.state ? 'note warn' : 'muted', 'data-setup-host-source': source.follow ? 'following' : 'copied',
+          'data-state': source.state}, hostSourceText(source, t)) : null,
         ...connectionFacets.map(name => {
           const fact = facts[name], raw = row.connection_observation?.version === 1 ? row.connection_observation.facets?.[name] : null;
           return h('div', {'data-setup-facet': name, 'data-host': row.name},
@@ -948,6 +1005,7 @@ export function managedSetupPanel({h, t, api, guard, namespace, errorBox, refres
     if (disposed || serial !== readSerial) return;
     const configurationChanged = snapshot && (snapshot.revision !== result.revision || !equal(snapshot.profiles, result.profiles) ||
       snapshot.preview_contract_version !== result.preview_contract_version || snapshot.discovery_contract_version !== result.discovery_contract_version ||
+      snapshot.profile_follow_contract_version !== result.profile_follow_contract_version ||
       !equal(observationBindings(snapshot), observationBindings(result)));
     if (observationOnly && snapshot && !configurationChanged) {
       // Only the same configuration can patch readouts while retaining review,

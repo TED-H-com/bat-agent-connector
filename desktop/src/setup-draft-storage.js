@@ -15,8 +15,8 @@ export const validSetupRemoteUrl = value => typeof value === 'string' && !/\s/.t
 const setupDraftFields = ['host', 'url', 'fingerprint', 'profile_id', 'import_profile_id', 'managed_roots', 'ssh_alias',
   'repository', 'repository_host', 'workspace_id', 'remote_url', 'verification_project', 'verification_executable',
   'verification_arguments', 'verification_timeout', 'writes', 'orchestrate', 'shared_clone_worktrees',
-  'allow_integrate', 'allow_merge', 'allow_pr_update'];
-const setupFlags = new Set(['writes', 'orchestrate', 'shared_clone_worktrees', 'allow_integrate', 'allow_merge', 'allow_pr_update']);
+  'allow_integrate', 'allow_merge', 'allow_pr_update', 'follow_profile'];
+const setupFlags = new Set(['writes', 'orchestrate', 'shared_clone_worktrees', 'allow_integrate', 'allow_merge', 'allow_pr_update', 'follow_profile']);
 const object = value => !!value && typeof value === 'object' && !Array.isArray(value);
 const text = value => typeof value === 'string';
 const digest = value => text(value) && /^[0-9a-f]{64}$/.test(value);
@@ -27,7 +27,8 @@ const requestFields = {
   'setup.host': {url: validSetupEndpoint, fingerprint: text, profile_id: text, import_profile_id: text,
     writes: value => typeof value === 'boolean', orchestrate: value => typeof value === 'boolean',
     shared_clone_worktrees: value => typeof value === 'boolean', managed_roots: strings, ssh_alias: text,
-    git: value => ['ssh', 'local'].includes(value), local_confirmation: value => typeof value === 'boolean', source_digest: digest},
+    git: value => ['ssh', 'local'].includes(value), local_confirmation: value => typeof value === 'boolean', source_digest: digest,
+    follow_profile: value => typeof value === 'boolean'},
   'setup.repository': {host: text, workspace_id: text, remote_url: validSetupRemoteUrl,
     allow_integrate: value => typeof value === 'boolean', allow_merge: value => typeof value === 'boolean', allow_pr_update: value => typeof value === 'boolean'},
   'setup.verification': verificationFields,

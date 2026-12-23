@@ -608,6 +608,136 @@ var init_setup_observation_strings = __esmMin((() => {
 		}
 	};
 }));
+// src/host-source.js
+function hostSourceLine(source, version) {
+	if (version !== 1 || !source || source.kind !== "bat_profile") return null;
+	const name = [source.profile_name, source.profile_id].find((value) => typeof value === "string" && value.trim());
+	if (!name) return null;
+	const follow = source.follow === true;
+	const state = typeof source.state === "string" ? source.state : "";
+	if (!state) return {
+		key: follow ? "setup_source_following" : "setup_source_copied",
+		name,
+		state,
+		follow,
+		consequence: null
+	};
+	return {
+		key: PROFILE_SOURCE_STATES.includes(state) ? `setup_source_state_${state}` : "setup_source_state_unknown",
+		name,
+		state,
+		follow,
+		consequence: follow ? "setup_source_consequence_following" : "setup_source_consequence_copied"
+	};
+}
+function hostSourceText(line, t) {
+	if (!line) return "";
+	const first = t(line.key, { name: line.name });
+	if (!line.consequence) return first;
+	return `${first}${first.endsWith("。") ? "" : " "}${t(line.consequence)}`;
+}
+var PROFILE_SOURCE_STATES, followsProfiles, sameFor, directories, indexes, prefixed, en, zh$1, strings$1, hostSourceStrings;
+var init_host_source = __esmMin((() => {
+	PROFILE_SOURCE_STATES = Object.freeze([
+		"DATA_DIRECTORY_UNAVAILABLE",
+		"DATA_DIRECTORY_INVALID",
+		"DATA_DIRECTORY_UNREADABLE",
+		"PROFILE_INDEX_UNAVAILABLE",
+		"PROFILE_INDEX_INVALID",
+		"PROFILE_MISSING",
+		"PROFILE_ROUTE_UNSUPPORTED",
+		"PROFILE_DRIFT"
+	]);
+	followsProfiles = (state) => state?.profile_follow_contract_version === 1;
+	sameFor = (codes, text) => Object.fromEntries(codes.map((code) => [code, text]));
+	directories = [
+		"DATA_DIRECTORY_UNAVAILABLE",
+		"DATA_DIRECTORY_INVALID",
+		"DATA_DIRECTORY_UNREADABLE"
+	];
+	indexes = ["PROFILE_INDEX_UNAVAILABLE", "PROFILE_INDEX_INVALID"];
+	prefixed = (prefix, entries) => Object.fromEntries(Object.entries(entries).map(([code, text]) => [prefix + code, text]));
+	en = {
+		state: {
+			PROFILE_DRIFT: "The BAT connection profile \"{name}\" now has a different address or certificate.",
+			PROFILE_MISSING: "The BAT connection profile \"{name}\" is no longer available or is incomplete.",
+			PROFILE_ROUTE_UNSUPPORTED: "The BAT connection profile \"{name}\" uses an SSH route, which cannot be followed yet.",
+			...sameFor(directories, "The BAT application's data folder cannot be read, so the profile \"{name}\" cannot be checked."),
+			...sameFor(indexes, "The BAT application's profile list cannot be read, so the profile \"{name}\" cannot be checked.")
+		},
+		reason: {
+			PROFILE_DRIFT: "Not connecting: the BAT connection profile now has a different address or certificate.",
+			PROFILE_MISSING: "Not connecting: the BAT connection profile is no longer available or is incomplete.",
+			PROFILE_ROUTE_UNSUPPORTED: "Not connecting: the BAT connection profile uses an SSH route, which cannot be followed yet.",
+			...sameFor(directories, "Not connecting: the BAT application's data folder cannot be read."),
+			...sameFor(indexes, "Not connecting: the BAT application's profile list cannot be read.")
+		},
+		refusal: {
+			PROFILE_DRIFT: "The BAT connection profile no longer has this host's address or certificate, so the host cannot follow it.",
+			PROFILE_MISSING: "The BAT connection profile is no longer available or is incomplete, so the host cannot follow it.",
+			PROFILE_ROUTE_UNSUPPORTED: "The BAT connection profile uses an SSH route, which cannot be followed yet.",
+			...sameFor(directories, "The BAT application's data folder cannot be read, so the profile cannot be checked."),
+			...sameFor(indexes, "The BAT application's profile list cannot be read, so the profile cannot be checked.")
+		},
+		other: {
+			setup_source_following: "Follows the BAT connection profile \"{name}\".",
+			setup_source_copied: "Made from the BAT connection profile \"{name}\"; its address and certificate were copied.",
+			setup_source_state_unknown: "The BAT connection profile \"{name}\" cannot be checked.",
+			setup_source_consequence_following: "This host does not connect until the profile matches again or you import it again.",
+			setup_source_consequence_copied: "This host keeps the copied address and certificate.",
+			setup_follow_profile: "Follow the BAT connection profile",
+			setup_follow_profile_hint: "Connect only while the profile keeps this address and certificate.",
+			setup_follow_profile_route: "This profile reaches BAT through an SSH route, which cannot be followed yet.",
+			setup_follow_on: "Following",
+			setup_follow_off: "Not following"
+		}
+	};
+	zh$1 = {
+		state: {
+			PROFILE_DRIFT: "BAT 連線設定檔「{name}」的位址或憑證指紋已變更。",
+			PROFILE_MISSING: "BAT 連線設定檔「{name}」已不存在或資料不完整。",
+			PROFILE_ROUTE_UNSUPPORTED: "BAT 連線設定檔「{name}」使用 SSH 路由，目前還無法跟隨。",
+			...sameFor(directories, "無法讀取 BAT 應用程式的資料資料夾，因此無法檢查設定檔「{name}」。"),
+			...sameFor(indexes, "無法讀取 BAT 應用程式的設定檔清單，因此無法檢查設定檔「{name}」。")
+		},
+		reason: {
+			PROFILE_DRIFT: "未連線：BAT 連線設定檔的位址或憑證指紋已變更。",
+			PROFILE_MISSING: "未連線：BAT 連線設定檔已不存在或資料不完整。",
+			PROFILE_ROUTE_UNSUPPORTED: "未連線：BAT 連線設定檔使用 SSH 路由，目前還無法跟隨。",
+			...sameFor(directories, "未連線：無法讀取 BAT 應用程式的資料資料夾。"),
+			...sameFor(indexes, "未連線：無法讀取 BAT 應用程式的設定檔清單。")
+		},
+		refusal: {
+			PROFILE_DRIFT: "BAT 連線設定檔已不是這台主機的位址或憑證指紋，因此無法跟隨。",
+			PROFILE_MISSING: "BAT 連線設定檔已不存在或資料不完整，因此無法跟隨。",
+			PROFILE_ROUTE_UNSUPPORTED: "BAT 連線設定檔使用 SSH 路由，目前還無法跟隨。",
+			...sameFor(directories, "無法讀取 BAT 應用程式的資料資料夾，因此無法檢查設定檔。"),
+			...sameFor(indexes, "無法讀取 BAT 應用程式的設定檔清單，因此無法檢查設定檔。")
+		},
+		other: {
+			setup_source_following: "跟隨 BAT 連線設定檔「{name}」。",
+			setup_source_copied: "由 BAT 連線設定檔「{name}」建立，已複製其位址與憑證指紋。",
+			setup_source_state_unknown: "無法檢查 BAT 連線設定檔「{name}」。",
+			setup_source_consequence_following: "在設定檔恢復一致或重新匯入之前，這台主機不會連線。",
+			setup_source_consequence_copied: "這台主機保留已複製的位址與憑證指紋。",
+			setup_follow_profile: "跟隨 BAT 連線設定檔",
+			setup_follow_profile_hint: "只在設定檔仍是這個位址與憑證指紋時連線。",
+			setup_follow_profile_route: "這個設定檔經由 SSH 路由連到 BAT，目前還無法跟隨。",
+			setup_follow_on: "跟隨",
+			setup_follow_off: "不跟隨"
+		}
+	};
+	strings$1 = (copy) => ({
+		...prefixed("setup_source_state_", copy.state),
+		...prefixed("setup_observation_reason_", copy.reason),
+		...prefixed("error_code_", copy.refusal),
+		...copy.other
+	});
+	hostSourceStrings = {
+		en: strings$1(en),
+		"zh-TW": strings$1(zh$1)
+	};
+}));
 // src/result-sources-strings.js
 var resultSourcesStrings;
 var init_result_sources_strings = __esmMin((() => {
@@ -11190,6 +11320,7 @@ var init_i18n = __esmMin((() => {
 	init_session_archive_strings();
 	init_connection_operation_strings();
 	init_setup_observation_strings();
+	init_host_source();
 	init_relative_age();
 	init_result_sources_strings();
 	init_earlier_drafts_strings();
@@ -11279,6 +11410,7 @@ var init_i18n = __esmMin((() => {
 			...relativeAgeStrings["zh-TW"],
 			...healthStrings["zh-TW"],
 			...setupObservationStrings["zh-TW"],
+			...hostSourceStrings["zh-TW"],
 			...FLEET_STRINGS["zh-TW"],
 			...workbenchStrings$1["zh-TW"],
 			...resultSourcesStrings["zh-TW"],
@@ -13100,6 +13232,7 @@ var init_i18n = __esmMin((() => {
 			...relativeAgeStrings.en,
 			...healthStrings.en,
 			...setupObservationStrings.en,
+			...hostSourceStrings.en,
 			...FLEET_STRINGS.en,
 			...workbenchStrings$1.en,
 			...resultSourcesStrings.en,
@@ -62712,7 +62845,8 @@ var setupDraftFields = [
 	"shared_clone_worktrees",
 	"allow_integrate",
 	"allow_merge",
-	"allow_pr_update"
+	"allow_pr_update",
+	"follow_profile"
 ];
 var setupFlags = new Set([
 	"writes",
@@ -62720,7 +62854,8 @@ var setupFlags = new Set([
 	"shared_clone_worktrees",
 	"allow_integrate",
 	"allow_merge",
-	"allow_pr_update"
+	"allow_pr_update",
+	"follow_profile"
 ]);
 var object$7 = (value) => !!value && typeof value === "object" && !Array.isArray(value);
 var text$4 = (value) => typeof value === "string";
@@ -62744,7 +62879,8 @@ var requestFields = {
 		ssh_alias: text$4,
 		git: (value) => ["ssh", "local"].includes(value),
 		local_confirmation: (value) => typeof value === "boolean",
-		source_digest: digest$5
+		source_digest: digest$5,
+		follow_profile: (value) => typeof value === "boolean"
 	},
 	"setup.repository": {
 		host: text$4,
@@ -62812,6 +62948,7 @@ function setupDraftForStorage(draft) {
 }
 // src/managed-setup.js
 init_health_fact();
+init_host_source();
 function normalizeSetupFingerprint(value) {
 	const normalized = value.trim().toUpperCase().replace(/^SHA256:/, "").replace(/[: ]/g, "");
 	return /^[0-9A-F]{64}$/.test(normalized) ? normalized : null;
@@ -62865,7 +63002,8 @@ var connectionReasons = new Set([
 	"service_refused",
 	"service_timeout",
 	"unknown",
-	"authenticated_socket"
+	"authenticated_socket",
+	...PROFILE_SOURCE_STATES
 ]);
 function setupConnectionFacts(host, { now = Date.now(), error = null } = {}) {
 	const envelope = host?.connection_observation;
@@ -63092,6 +63230,12 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 					saved.import_profile_id = "";
 					profile.value = "";
 				}
+				if ([
+					"host",
+					"url",
+					"fingerprint",
+					"profile_id"
+				].includes(name)) delete saved.follow_profile;
 				try {
 					persist();
 				} catch (error) {
@@ -63160,6 +63304,7 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 		const selected = snapshot?.profiles?.find((row) => row.id === profile.value);
 		if (selected) clearPasteRead();
 		saved.import_profile_id = selected?.id || "";
+		delete saved.follow_profile;
 		if (selected) for (const name of [
 			"url",
 			"fingerprint",
@@ -63174,6 +63319,7 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 		} catch (error) {
 			showError(error, { sourceRefresh: false });
 		}
+		update();
 	});
 	const manual = h("details", { "data-setup-manual": "" }, h("summary", {}, t("setup_enter_manually")), profileField, h("div", { class: "capture-fields" }, input("url", "setup_host_url", {
 		type: "url",
@@ -63190,6 +63336,38 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 		type: "password",
 		hint: "setup_token_hint"
 	})), h("p", { class: "muted" }, t("setup_trust_help")));
+	const followInput = h("input", {
+		type: "checkbox",
+		id: "setup-follow_profile",
+		"data-setup-field": "follow_profile",
+		"aria-describedby": "setup-follow_profile-hint setup-follow_profile-route"
+	});
+	const followRoute = h("span", {
+		id: "setup-follow_profile-route",
+		class: "note",
+		hidden: true,
+		"data-setup-follow-route": ""
+	}, t("setup_follow_profile_route"));
+	const followField = h("div", {
+		class: "setup-field",
+		hidden: true,
+		"data-setup-follow": ""
+	}, h("label", { for: "setup-follow_profile" }, followInput, " ", t("setup_follow_profile")), h("span", {
+		id: "setup-follow_profile-hint",
+		class: "muted"
+	}, t("setup_follow_profile_hint")), followRoute);
+	followInput.addEventListener("change", () => {
+		if (!alive() || saved.intent || busy) return;
+		if (followInput.checked === followBaseline()) delete saved.follow_profile;
+		else saved.follow_profile = followInput.checked;
+		invalidateReview();
+		try {
+			persist();
+			unsaved.hidden = false;
+		} catch (error) {
+			showError(error, { sourceRefresh: false });
+		}
+	});
 	const hostForm = h("form", {
 		novalidate: true,
 		"data-setup-host": "",
@@ -63214,7 +63392,7 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 		class: "note",
 		hidden: true,
 		"data-setup-discovery-reason": ""
-	}), h("details", {}, h("summary", {}, t("setup_managed_work")), checkbox("writes", "setup_allow_messages"), checkbox("orchestrate", "setup_allow_start"), checkbox("shared_clone_worktrees", "setup_shared_clone"), h("p", { class: "muted" }, t("setup_shared_clone_help")), h("div", { class: "capture-fields" }, input("managed_roots", "setup_managed_roots"), input("ssh_alias", "setup_ssh_alias")), h("p", { class: "muted" }, t("setup_roots_help"))), h("p", {
+	}), h("div", { "data-setup-follow-slot": "form" }), h("details", {}, h("summary", {}, t("setup_managed_work")), checkbox("writes", "setup_allow_messages"), checkbox("orchestrate", "setup_allow_start"), checkbox("shared_clone_worktrees", "setup_shared_clone"), h("p", { class: "muted" }, t("setup_shared_clone_help")), h("div", { class: "capture-fields" }, input("managed_roots", "setup_managed_roots"), input("ssh_alias", "setup_ssh_alias")), h("p", { class: "muted" }, t("setup_roots_help"))), h("p", {
 		class: "note",
 		hidden: true,
 		"data-setup-review-reason": ""
@@ -63473,7 +63651,7 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 		type: "submit",
 		class: "primary"
 	}, t("setup_continue")));
-	const simple = h("div", { "data-setup-simple": "" }, h("p", {}, t("setup_simple_help")), choiceField, automaticButton, copyForm);
+	const simple = h("div", { "data-setup-simple": "" }, h("p", {}, t("setup_simple_help")), choiceField, h("div", { "data-setup-follow-slot": "simple" }), automaticButton, copyForm);
 	const advanced = h("details", { "data-setup-advanced": "" }, h("summary", {}, t("setup_advanced")), hostDisclosure, h("details", {}, h("summary", {}, t("setup_repository_title")), repoForm), h("details", {}, h("summary", {}, t("setup_verification_title")), verificationForm));
 	const applyReview = h("button", {
 		type: "button",
@@ -63640,6 +63818,27 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 	function reuseExistingConnection() {
 		const host = configuredHost();
 		return !!host?.token_available && !saved.import_profile_id && !hasFreshCredential() && host.url?.replace(/\/$/, "") === fields.get("url").value.trim().replace(/\/$/, "") && normalizeSetupFingerprint(host.fingerprint || "") === normalizeSetupFingerprint(fields.get("fingerprint").value) && (host.profile_id || "default") === profileId();
+	}
+	function followProfileId() {
+		if (!followsProfiles(snapshot) || hasFreshCredential()) return null;
+		if (saved.import_profile_id) return saved.import_profile_id;
+		const source = configuredHost()?.source;
+		return source?.kind === "bat_profile" && typeof source.profile_id === "string" ? source.profile_id : null;
+	}
+	function followBaseline() {
+		const source = configuredHost()?.source;
+		return source?.kind === "bat_profile" && source.follow === true;
+	}
+	const followRouted = () => snapshot?.profiles?.find((row) => row.id === followProfileId())?.ssh_route === true;
+	function paintFollow(locked) {
+		const offered = !!followProfileId(), baseline = followBaseline();
+		const slot = box.querySelector(`[data-setup-follow-slot=${simple.hidden ? "form" : "simple"}]`);
+		if (slot && followField.parentElement !== slot) slot.append(followField);
+		followField.hidden = !offered;
+		followInput.checked = offered && (typeof saved.follow_profile === "boolean" ? saved.follow_profile : baseline);
+		const routeBlocked = offered && followRouted() && !baseline;
+		followRoute.hidden = !routeBlocked;
+		followInput.disabled = !!locked || !allowed("host") || routeBlocked;
 	}
 	const needsDiscovery = () => snapshot?.discovery_contract_version === 1 && !reuseExistingConnection() && !discovery?.profile_id;
 	const discoveryReason = () => configuredHost() && !hasFreshCredential() ? "setup_profile_token_required" : "setup_discovery_required";
@@ -63830,6 +64029,7 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 		copyForm.querySelector("button").textContent = t(discoverySupported ? "setup_discover" : "setup_continue");
 		connectionChoice.disabled = !!locked || !allowed("host");
 		simple.hidden = !!snapshot?.hosts?.length;
+		paintFollow(locked);
 		connectionStatus.hidden = !readReady;
 		paintAutomaticStatus();
 		const base = saved.verification_base;
@@ -63889,36 +64089,46 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 			orchestrate: "setup_allow_start",
 			shared_clone_worktrees: "setup_shared_clone",
 			managed_roots: "setup_managed_roots",
-			ssh_alias: "setup_ssh_alias"
+			ssh_alias: "setup_ssh_alias",
+			follow_profile: "setup_follow_profile"
 		};
 		if (preview.changes.length > Object.keys(labels).length || preview.changes.some((row) => !labels[row.field])) throw Error(t("setup_receipt_mismatch"));
-		const value = (item) => item == null ? t("setup_review_unset") : typeof item === "boolean" ? t(item ? "setup_review_yes" : "setup_review_no") : Array.isArray(item) ? item.join("; ") || t("setup_review_unset") : String(item);
+		const value = (item, field) => field === "follow_profile" && typeof item === "boolean" ? t(item ? "setup_follow_on" : "setup_follow_off") : item == null ? t("setup_review_unset") : typeof item === "boolean" ? t(item ? "setup_review_yes" : "setup_review_no") : Array.isArray(item) ? item.join("; ") || t("setup_review_unset") : String(item);
 		review = {
 			request: structuredClone(request),
 			digest: preview.review_digest
 		};
 		reviewChanged = false;
-		reviewBox.replaceChildren(h("h3", {}, t("setup_review_connection")), request.params.profile_id ? h("p", {}, `${t("setup_workspace_profile")}: ${request.params.profile_id}`) : null, h("p", {}, t(`setup_review_source_${preview.source.kind}`, { reference: preview.source.reference })), h("p", {}, t(preview.source.available ? "setup_review_source_available" : "setup_review_source_unavailable")), preview.changes.length ? h("table", {}, h("thead", {}, h("tr", {}, ...[
-			"field",
-			"before",
-			"after"
-		].map((key) => h("th", {}, t(`setup_review_${key}`))))), h("tbody", {}, ...preview.changes.map((row) => h("tr", {}, h("th", {}, t(labels[row.field])), h("td", {}, value(row.before)), h("td", {}, value(row.after)))))) : h("p", {}, t("setup_review_no_changes")), h("p", {}, t("setup_review_effects")), preview.effects.credential_staged ? h("p", { class: "note" }, t("setup_review_staged")) : null, h("div", { class: "actions" }, applyReview, h("button", {
-			type: "button",
-			class: "secondary",
-			onclick: () => {
-				invalidateReview();
-				update();
-				focusField("host");
-			}
-		}, t("setup_review_back")), h("button", {
-			type: "button",
-			class: "secondary",
-			onclick: () => {
-				invalidateReview();
-				reviewChanged = false;
-				update();
-			}
-		}, t("setup_review_cancel"))));
+		reviewBox.replaceChildren(...[
+			h("h3", {}, t("setup_review_connection")),
+			request.params.profile_id ? h("p", {}, `${t("setup_workspace_profile")}: ${request.params.profile_id}`) : null,
+			h("p", {}, t(`setup_review_source_${preview.source.kind}`, { reference: preview.source.reference })),
+			h("p", {}, t(preview.source.available ? "setup_review_source_available" : "setup_review_source_unavailable")),
+			preview.changes.length ? h("table", {}, h("thead", {}, h("tr", {}, ...[
+				"field",
+				"before",
+				"after"
+			].map((key) => h("th", {}, t(`setup_review_${key}`))))), h("tbody", {}, ...preview.changes.map((row) => h("tr", {}, h("th", {}, t(labels[row.field])), h("td", {}, value(row.before, row.field)), h("td", {}, value(row.after, row.field)))))) : h("p", {}, t("setup_review_no_changes")),
+			h("p", {}, t("setup_review_effects")),
+			preview.effects.credential_staged ? h("p", { class: "note" }, t("setup_review_staged")) : null,
+			h("div", { class: "actions" }, applyReview, h("button", {
+				type: "button",
+				class: "secondary",
+				onclick: () => {
+					invalidateReview();
+					update();
+					focusField("host");
+				}
+			}, t("setup_review_back")), h("button", {
+				type: "button",
+				class: "secondary",
+				onclick: () => {
+					invalidateReview();
+					reviewChanged = false;
+					update();
+				}
+			}, t("setup_review_cancel")))
+		].filter(Boolean));
 		update();
 		applyReview.focus();
 	}
@@ -64133,6 +64343,10 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 			};
 			if (kind === "verification" && !validVerification(params)) throw Error(t("setup_verification_invalid"));
 			if (secretRef) params.secret_ref = secretRef;
+			else if (kind === "host" && followProfileId()) {
+				const baseline = followBaseline(), chosen = typeof saved.follow_profile === "boolean" ? saved.follow_profile : baseline;
+				if (chosen !== baseline && !(chosen && followRouted())) params.follow_profile = chosen;
+			}
 			if (kind === "host" && snapshot.discovery_contract_version === 1 && !reuseExistingConnection()) {
 				params.profile_id = discovery.profile_id;
 				params.source_digest = discovery.source.source_digest;
@@ -64284,10 +64498,15 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 			hidden: connectionStatus.hidden
 		}, ...(snapshot.hosts || []).map((row) => {
 			const facts = setupConnectionFacts(row);
+			const source = hostSourceLine(row.source, snapshot.profile_follow_contract_version);
 			return h("section", {
 				"data-setup-host-state": "",
 				"data-host": row.name
-			}, h("h3", {}, row.name), ...connectionFacets.map((name) => {
+			}, h("h3", {}, row.name), source ? h("p", {
+				class: source.state ? "note warn" : "muted",
+				"data-setup-host-source": source.follow ? "following" : "copied",
+				"data-state": source.state
+			}, hostSourceText(source, t)) : null, ...connectionFacets.map((name) => {
 				const fact = facts[name], raw = row.connection_observation?.version === 1 ? row.connection_observation.facets?.[name] : null;
 				return h("div", {
 					"data-setup-facet": name,
@@ -64357,7 +64576,7 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 			if (!observationOnly && fullReadSerial === serial) fullReadSerial = 0;
 		}
 		if (disposed || serial !== readSerial) return;
-		const configurationChanged = snapshot && (snapshot.revision !== result.revision || !equal(snapshot.profiles, result.profiles) || snapshot.preview_contract_version !== result.preview_contract_version || snapshot.discovery_contract_version !== result.discovery_contract_version || !equal(observationBindings(snapshot), observationBindings(result)));
+		const configurationChanged = snapshot && (snapshot.revision !== result.revision || !equal(snapshot.profiles, result.profiles) || snapshot.preview_contract_version !== result.preview_contract_version || snapshot.discovery_contract_version !== result.discovery_contract_version || snapshot.profile_follow_contract_version !== result.profile_follow_contract_version || !equal(observationBindings(snapshot), observationBindings(result)));
 		if (observationOnly && snapshot && !configurationChanged) {
 			snapshot = {
 				...snapshot,

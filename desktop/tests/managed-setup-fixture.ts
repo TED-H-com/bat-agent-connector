@@ -14,7 +14,7 @@ export async function managedSetupFixture(page: Page, native: boolean, locale: s
     posts: [] as any[], operationReads: [] as any[], operationPages: null as any[] | null, operationReadStatus: 200,
     holdOperation: false, releaseOperation: null as (() => void) | null, previews: [] as any[], staged: [] as any[], discoveries: [] as any[], discoveryVersion: 1, configuredProfile:'default',
     discoveryProfiles: null as any[] | null, discoveryWorkspaces: null as any[] | null, lost: false, lostUnapplied: false, refused: false, previewRefused: false,
-    admissionRefused: true, refusalCode: 'CONFIGURATION_CHANGED', refusalMessage: 'Read the new configuration.', refusalStatus: 409, drop: false, setupStatus: 200, configuredHost: 'demo', configuredUrl: 'wss://demo.example:9876/', saved: false, connectionStatus: null as string | null, connected: true, extraHosts: [] as any[], repositories: [] as any[], reads: 0, revision: 'a'.repeat(64), scopes: ['observe', 'manage'], allowed: true, badActor: false, operation: null as any, hold: false, release: null as any, hasProfiles: true, profiles: null as any[] | null, profilesError: null as string | null, verification: {commands: {other: ['uv', 'run', 'pytest', '-q']}, timeout_s: 300}};
+    admissionRefused: true, refusalCode: 'CONFIGURATION_CHANGED', refusalMessage: 'Read the new configuration.', refusalStatus: 409, drop: false, setupStatus: 200, configuredHost: 'demo', configuredUrl: 'wss://demo.example:9876/', saved: false, connectionStatus: null as string | null, connected: true, extraHosts: [] as any[], repositories: [] as any[], reads: 0, revision: 'a'.repeat(64), scopes: ['observe', 'manage'], allowed: true, badActor: false, operation: null as any, hold: false, release: null as any, hasProfiles: true, profiles: null as any[] | null, followVersion: null as number | null, configuredSource: null as any, profilesError: null as string | null, verification: {commands: {other: ['uv', 'run', 'pytest', '-q']}, timeout_s: 300}};
   if (evidence) {state.saved = true; state.operation = evidence.operation; state.configuredHost = evidence.operation.target.host;}
   const caps = () => ({...base.caps(), ...(evidence ? {actor: evidence.operation.actor} : {}), ...(state.actor ? {actor: state.actor} : {}), scopes: state.scopes, hosts: state.saved ? [{host:state.configuredHost}] : [],
     managed_installation: {runtime_version:'0.2.4', background:true},
@@ -29,9 +29,11 @@ export async function managedSetupFixture(page: Page, native: boolean, locale: s
       if (evidence) return {status: 200, data: structuredClone(evidence.state)};
       const result = state.setupStatus !== 200 ? {status:state.setupStatus,data:{error:{code:state.setupStatus===403?'FORBIDDEN':'NOT_FOUND',message:'Setup source withdrawn'}}}
         : {status:200,data:{revision:state.revision, preview_contract_version:1, discovery_contract_version:state.discoveryVersion, verification:structuredClone(state.verification),
+          ...(state.followVersion === null ? {} : {profile_follow_contract_version: state.followVersion}),
           hosts:[...(state.saved ? [{...structuredClone(hostGolden), name:state.configuredHost,url:state.configuredUrl,connected:state.connected,
             token_available:true, profile_id:state.configuredProfile, connection_checked_at:null,
-            connection_status: state.connectionStatus || (state.connected ? 'connected' : 'checking')}] : []), ...state.extraHosts],
+            connection_status: state.connectionStatus || (state.connected ? 'connected' : 'checking'),
+            ...(state.configuredSource ? {source: structuredClone(state.configuredSource)} : {})}] : []), ...state.extraHosts],
           repositories:structuredClone(state.repositories), profiles:state.profiles ?? (state.hasProfiles ? [{id:'profile-demo',name:locale==='zh-TW'?'示範連線設定檔':'Demo profile',url:'wss://demo.example:9876/',
             fingerprint:'a'.repeat(64),profile_id:'default',token_available:true}] : []), profiles_error: state.profilesError, busy:false}};
       if (state.hold) await new Promise(resolve => {state.release = resolve;});
@@ -56,6 +58,8 @@ export async function managedSetupFixture(page: Page, native: boolean, locale: s
       const preview = structuredClone(previewGolden[params.secret_ref ? 'staged' : params.import_profile_id ? 'profile' : 'existing'].preview);
       preview.target = input.body.target; preview.config_revision = input.body.preconditions.config_revision;
       for (const change of preview.changes) if (Object.hasOwn(params, change.field)) change.after = params[change.field];
+      if (Object.hasOwn(params, 'follow_profile')) preview.changes.push({field: 'follow_profile',
+        before: params.import_profile_id && !state.saved ? null : !params.follow_profile, after: params.follow_profile});
       preview.source.reference = params.secret_ref || params.import_profile_id || input.body.target.host;
       return {status:200, data:{preview}};
     }

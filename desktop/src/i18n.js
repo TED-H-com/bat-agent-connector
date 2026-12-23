@@ -3,6 +3,7 @@ import {healthStrings} from './health-strings.js';
 import {sessionArchiveStrings} from './session-archive-strings.js';
 import {connectionOperationStrings} from './connection-operation-strings.js';
 import {setupObservationStrings} from './setup-observation-strings.js';
+import {hostSourceStrings} from './host-source.js';
 import {relativeAgeStrings} from './relative-age.js';
 import {resultSourcesStrings} from './result-sources-strings.js';
 import {earlierDraftStrings} from './earlier-drafts-strings.js';
@@ -89,6 +90,7 @@ export const STRINGS = {
     ...relativeAgeStrings['zh-TW'],
     ...healthStrings['zh-TW'],
     ...setupObservationStrings['zh-TW'],
+    ...hostSourceStrings['zh-TW'],
     ...FLEET_STRINGS['zh-TW'],
     ...workbenchStrings["zh-TW"],
     ...resultSourcesStrings["zh-TW"],
@@ -1268,6 +1270,7 @@ export const STRINGS = {
     ...relativeAgeStrings.en,
     ...healthStrings.en,
     ...setupObservationStrings.en,
+    ...hostSourceStrings.en,
     ...FLEET_STRINGS.en,
     ...workbenchStrings.en,
     ...resultSourcesStrings.en,
