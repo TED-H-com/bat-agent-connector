@@ -257,8 +257,9 @@ def read(ops, principal, workspace_id, *, since=None, until=None, tz=None, bucke
             continue
         stored = ops.db.execute("SELECT * FROM resource_usage_sources WHERE source_id=?", (source.source_id,)).fetchone()
         stored_status = stored["status"] if stored else "pending"
-        status = stored_status
-        same = stored and stored["binding"] == collector.binding(source)
+        binding = collector.binding(source)
+        status = "host_unreachable" if binding is None else stored_status
+        same = stored and stored["binding"] == binding
         if stored and not same:
             status = "binding_changed"
         last_poll = stored["successful_at"] if same else None

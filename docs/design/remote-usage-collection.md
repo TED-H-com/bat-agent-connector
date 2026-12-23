@@ -37,7 +37,11 @@ produces `binding_changed`, withholding history until a new reviewed source ID
 is configured. Remote paths are absolute POSIX paths, even on a Windows central.
 Only local sources expand `~`. Path and session uniqueness are scoped by host.
 The configured SSH alias also enters the persisted binding. Changing it requires
-a new reviewed source ID and fences an in-flight read. No URL or credential appears in the projection.
+a new reviewed source ID and fences an in-flight read.
+Without an SSH alias, a new source shows `host_unreachable` without a read or
+stored row and starts normally once an alias is configured. Removing an alias
+from a stored source withholds its history as `binding_changed` until the same
+alias is restored, then collection resumes at the saved cursor. No URL or credential appears in the projection.
 
 ## Helper, durability and privacy
 

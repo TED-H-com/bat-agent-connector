@@ -134,6 +134,8 @@ class UsageCollector:
         if source.host is None:
             return source.binding
         alias = self.remote.binding(source.host) if self.remote else None
+        if not alias:
+            return None
         return _hash(json.dumps([source.binding, alias]).encode())
 
     async def collect_once(self):
@@ -147,8 +149,10 @@ class UsageCollector:
                 db = self.journal.db
                 if not db.execute("SELECT 1 FROM pm_workspaces WHERE workspace_id=?", (source.workspace_id,)).fetchone():
                     continue
-                row = db.execute("SELECT * FROM resource_usage_sources WHERE source_id=?", (source.source_id,)).fetchone()
                 binding = self.binding(source)
+                if binding is None:
+                    continue
+                row = db.execute("SELECT * FROM resource_usage_sources WHERE source_id=?", (source.source_id,)).fetchone()
                 if row and row["binding"] != binding:
                     # Changing a binding cannot transfer historical facts into another workspace.
                     continue
@@ -159,8 +163,6 @@ class UsageCollector:
                     remote = self.remote
                     transport_binding = remote.binding(source.host) if source.host and remote else None
                     if source.host:
-                        if remote is None:
-                            raise UsageInvalid("host_unreachable")
                         page = await remote.read(source, cursor, parser)
                     else:
                         page = await asyncio.to_thread(read_page, source, cursor, parser)

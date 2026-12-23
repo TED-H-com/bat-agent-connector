@@ -460,3 +460,65 @@ time.sleep(60)
                     await asyncio.sleep(0.01)
         finally:
             assert prctl(set_subreaper, previous.value, 0, 0, 0) == 0
+
+
+async def test_missing_alias_collects_only_other_sources(remote):
+    from unittest.mock import AsyncMock
+
+    d, wid, source = remote
+    collector = d.usage_collector
+    local = replace(source, source_id="local", host=None)
+    collector.config = UsageConfig(10, (source, local))
+    collector.remote.aliases.clear()
+    collector.remote.read = AsyncMock(side_effect=UsageInvalid("host_unreachable"))
+    append(source.path, codex_usage())
+    await collector.collect_once()
+    stored = d.journal.db.execute("SELECT source_id FROM resource_usage_sources").fetchall()
+    assert [row[0] for row in stored] == [local.source_id]
+    collector.remote.read.assert_not_awaited()
+    rows = {row["source_id"]: row for row in read(d, wid)["rows"]}
+    assert rows[source.source_id]["status"] == "host_unreachable"
+    assert rows[source.source_id]["checked_at"] is None
+    assert rows[local.source_id]["status"] == "current"
+
+
+async def test_adding_first_alias_starts_existing_source_id(remote):
+    d, wid, source = remote
+    collector = d.usage_collector
+    alias = collector.remote.aliases.pop(source.host)
+    append(source.path, codex_usage())
+    collector.remote.offline = True
+    await collector.collect_once()
+    collector.remote.aliases[source.host] = alias
+    collector.remote.offline = False
+    await collector.collect_once()
+    row = read(d, wid)["rows"][0]
+    assert row["status"] == "current" and row["observations"] == 1
+    stored = d.journal.db.execute("SELECT binding FROM resource_usage_sources").fetchone()
+    assert stored["binding"] == collector.binding(source)
+
+
+async def test_restoring_alias_resumes_withheld_history(remote):
+    from unittest.mock import AsyncMock
+
+    d, wid, source = remote
+    collector = d.usage_collector
+    append(source.path, codex_usage())
+    await collector.collect_once()
+    sql = "SELECT cursor, parser, checked_at FROM resource_usage_sources"
+    saved = d.journal.db.execute(sql).fetchone()
+    alias = collector.remote.aliases.pop(source.host)
+    collector.remote.read = AsyncMock(wraps=collector.remote.read)
+    append(source.path, codex_usage(2))
+    await collector.collect_once()
+    row = read(d, wid)["rows"][0]
+    assert row["status"] == "binding_changed" and row["metrics"] is None
+    assert row["observations"] is None and row["checked_at"] is None
+    assert d.journal.db.execute(sql).fetchone() == saved
+    collector.remote.read.assert_not_awaited()
+    collector.remote.aliases[source.host] = alias
+    await collector.collect_once()
+    collector.remote.read.assert_awaited_once_with(source, json.loads(saved["cursor"]), json.loads(saved["parser"]))
+    row = read(d, wid)["rows"][0]
+    assert row["status"] == "current" and row["observations"] == 2
+    assert row["metrics"]["total"]["value"] == 240
