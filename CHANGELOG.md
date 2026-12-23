@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.21 / Desktop 0.1.17 (2026-12-23)
+
 - Every Python helper the Connector runs on a host now ignores the account's home directory and
   Python settings. Before, a file such as `json.py` in that directory, or a module named by
   `PYTHONPATH`, could replace a standard module in eight of them (artifact transfer, cleanup,
@@ -268,6 +270,11 @@
   does not enable any new host actions.
 
 - Run the Windows and Linux sandbox tests in CI, and allow local test runs when an ancestor of the temporary directory is group-writable.
+
+- Advance both package versions and move the latest-stable core upgrade fixture
+  to published 0.2.20. Keep the 0.2.12 baseline and the checks for retained
+  identity, workspace and history. Release preparation does not imply publication
+  or owner, native-installation or live BAT/model acceptance.
 
 ### Fixed
 

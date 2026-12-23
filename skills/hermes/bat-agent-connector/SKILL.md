@@ -1,7 +1,7 @@
 ---
 name: bat-agent-connector
 description: Use this when you need to check on, read, wait for, or (only when explicitly enabled and asked) nudge Claude Code, Codex, Antigravity or Grok sessions running in Better Agent Terminal (BAT), or fan a project plan out into parallel BAT worktree sessions.
-version: 0.2.20
+version: 0.2.21
 license: MIT
 metadata:
   workflow_version: "2026-10-18.2"
@@ -11,7 +11,7 @@ metadata:
   generator_version: "1"
   adapter: "hermes"
   canonical_source: "skills/bat-agent-connector/SKILL.md"
-  canonical_sha256: "90cc13c8d8e5fee8bf90bfe2e7ccba611ae025fb473c37be8deec2ecd6f8e690"
+  canonical_sha256: "0bc7683e30ee19de555818078e21a2274ddc04f89346191ca4429ce8474cb9d5"
   hermes:
     tags: [bat, better-agent-terminal, claude-code, codex, antigravity, grok, mcp, supervision, worktree, orchestration]
     category: autonomous-ai-agents
