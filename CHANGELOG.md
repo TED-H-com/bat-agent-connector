@@ -23,6 +23,11 @@
   development dependency. In our measurement a capture of 128 files with ten workflows took 45 ms
   instead of 898 ms, and 2,000 manifests with a 50-step workflow 0.25 s instead of 7.5 s. The
   captured inventory is unchanged.
+- When Connector's reply refuses a request to start a session, change its permissions or write
+  to it, the Dashboard now says in English and Traditional Chinese what happened and what to do
+  next, instead of a generic sentence; the code and the service message stay under Details. A
+  start that was not sent, or that the host account check, the confinement record or an unsettled
+  earlier start stopped later, is explained on the start form and on the operation page.
 - Saved conversations now reach the beginning of sessions longer than 1,000 messages on hosts
   that page their history: each background pass saves new messages and the next 1,000 older ones,
   and an unchanged session is checked without rereading its history.

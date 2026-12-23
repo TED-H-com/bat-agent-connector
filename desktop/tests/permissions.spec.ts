@@ -1,4 +1,5 @@
 import {test, expect} from '@playwright/test';
+import {STRINGS} from '../src/i18n.js';
 import {permissionFixture, openPermissions, operationId} from './permissions-fixture';
 
 for (const native of [false, true]) {
@@ -270,6 +271,17 @@ for (const native of [false, true]) {
     expect(state.posts).toHaveLength(1); expect(state.errors).toEqual([]);
   });
 }
+for (const locale of ['en-US', 'zh-TW']) test(`host policy refusal explains itself and keeps its diagnosis ${locale}`, async ({browser}) => {
+  const copy = STRINGS[locale === 'zh-TW' ? 'zh-TW' : 'en'];
+  const context = await browser.newContext({locale}), page = await context.newPage();
+  const state = await permissionFixture(page, false, {refuse: 'PERMISSIONS_HOST_POLICY'});
+  const form = await openPermissions(page); await form.getByRole('combobox').selectOption('allow_all');
+  await form.getByRole('button', {name: copy.permissions_apply, exact: true}).click();
+  await expect(form.locator('[data-error-summary]')).toHaveText(copy.error_code_PERMISSIONS_HOST_POLICY ?? 'error_code_PERMISSIONS_HOST_POLICY has no text');
+  await expect(form.locator('[data-error-details] code')).toHaveText('PERMISSIONS_HOST_POLICY');
+  await expect(form.locator('[data-error-details]')).toContainText('Fixture refusal: PERMISSIONS_HOST_POLICY');
+  expect(state.errors).toEqual([]); await context.close();
+});
 for (const locale of ['en-US', 'zh-TW']) for (const width of [390, 768, 1440]) test(`permissions layout ${locale} ${width}`, async ({browser}, testInfo) => {
   const context = await browser.newContext({locale, viewport: {width, height: width === 390 ? 844 : 900}});
   const page = await context.newPage(); const state = await permissionFixture(page, false);

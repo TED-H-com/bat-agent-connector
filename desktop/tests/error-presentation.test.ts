@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {ApiError, completedEffectsText, errorPresentation} from '../src/error-presentation.js';
+import {ApiError, completedEffectsText, errorPresentation, startRefusal} from '../src/error-presentation.js';
 
 for (const locale of ['en', 'zh-TW']) {
   const descriptor = Object.getOwnPropertyDescriptor(navigator, 'language');
@@ -68,6 +68,17 @@ for (const locale of ['en', 'zh-TW']) {
       t('error_code_CENTRAL_OFFLINE'));
     assert.equal(errorPresentation(new ApiError(401, 'UNAUTHORIZED', t('need_token'), {localized: true}), t).summary,
       t('error_code_UNAUTHORIZED'));
+  });
+  test(`${locale}: session refusals explain the outcome and keep the service diagnosis`, () => {
+    const expected: Record<string, RegExp> = locale === 'en'
+      ? {HOST_ACCOUNT_UNVERIFIED: /could not verify the host account.*No start request was sent/, PERMISSIONS_HOST_POLICY: /does not allow the Allow all mode/}
+      : {HOST_ACCOUNT_UNVERIFIED: /無法驗證.*主機帳號.*未送出啟動要求/, PERMISSIONS_HOST_POLICY: /不允許「全部允許」模式/};
+    for (const [code, pattern] of Object.entries(expected)) {
+      const presentation = errorPresentation(new ApiError(403, code, 'Fixture service message'), t);
+      assert.match(presentation.summary, pattern);
+      assert.deepEqual({code: presentation.code, message: presentation.message}, {code, message: 'Fixture service message'});
+    }
+    assert.match(startRefusal({status: 'failed', error_code: 'HOST_ACCOUNT_UNVERIFIED'}, t), expected.HOST_ACCOUNT_UNVERIFIED);
   });
   test(`${locale}: duplicate summary diagnostics are omitted`, () => {
     const summary = t('error_code_NOT_FOUND');
