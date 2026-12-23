@@ -682,6 +682,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--follow", action="store_true",
                    help="hosts connect only while their BAT profile keeps the imported address and pin")
     sp.add_parser("mcp", help="run the MCP server on stdio (see bat-agent-connector-mcp --help)")
+    sp.add_parser("managed-runtime", add_help=False,
+                  help="managed installation launcher: OPERATION [--data-dir DIR] (see batc managed-runtime --help)")
     p = sp.add_parser("serve", help="run the loopback task daemon and worker (no deployment is made)")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=18796)
@@ -1424,6 +1426,12 @@ def _mutation_requested(args) -> bool:
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["managed-runtime"]:
+        # Before configuration, journal or network: the launcher's own interface and replies.
+        from .managed_runtime import main as managed_main
+
+        managed_main(argv[1:], prog="batc managed-runtime")
+        return 0
     if argv[:1] == ["mcp"]:
         from .mcp_server import main as mcp_main
 
