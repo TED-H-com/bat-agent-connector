@@ -51,7 +51,10 @@ host 間獨立執行；結束或取消時關閉自己的 Fleet，daemon 停止�
   達上限標為 `storage_limit`，不刪舊資料，也不推進成功 cursor。
 
 `coverage.history_complete` 與 `atomic_source_snapshot` 均為 `false`。
-`source_end_observed=true` 只表示本輪 BAT archive 確認結尾，不能提升為完整歷史備份。
+`source_end_observed=true` 表示本輪 BAT archive 確認結尾，分頁 live 來源也已抵達開頭。
+若 live 超過 1,000 筆上限、較早頁無法確認或 user／assistant 預覽無法還原，
+保留已讀文字，將已知缺漏計入 `omitted_messages`，以 `archive_unconfirmed` 標明缺口。
+預覽不作為正文版本保存。
 `omitted_messages`／`clipped_messages` 是本輪來源出現次數，
 `counts_basis=latest_capture_pass_source_occurrences`，不是歷年遺失總數。
 `generation_known` 揭露是否有原生 session ID 證據；未知時不能猜測 incarnation。

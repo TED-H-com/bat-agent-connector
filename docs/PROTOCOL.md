@@ -90,11 +90,33 @@ and auth-login calls allow 300 s. `runtime:get-status` allows 30 s.
   started; 3.2.11+; often absent for Claude sessions), codexSandboxMode,
   codexApprovalPolicy, …`.
 * **State** (heavy, up to MBs): `claude:get-session-state {sessionId}` →
-  `{ messages[≤300], isStreaming, streamingText, streamingThinking, pendingAskUser, pendingPermission,
+  `{ messages[], isStreaming, streamingText, streamingThinking, pendingAskUser, pendingPermission,
      meta, model, effort, permissionMode, active, … }`. Messages look like `{id, sessionId, role, content,
   timestamp}` or tool items `{id, toolName, input, result, status, timestamp, completedAt, parentToolUseId}`.
-  Only about the last 300 items stay in memory. Warning: for a Claude record with no `cwd` (a phantom), the
-  sidecar **deletes** the record and returns `null`.
+  Older hosts return their entire in-memory list with no paging markers. Connector uses the
+  metadata read to check for a loaded session and never sends `probeOnly`. For a Claude record
+  without a `cwd`, skip the state read because the sidecar **deletes** that record and returns `null`.
+* **Paged live history** (BAT 3.2.22, from `remote_history.rs` and `remote_tool_preview.rs`).
+  Host-owned sessions expose up to 120 recent messages in chronological order, within
+  1 MiB minus 1,024 bytes. The first row of every nonempty window carries
+  `remotePage: {key, before, total}`, including when `before == 0`. Rows occupy positions
+  `[before, total)` in this history. Appending can preserve the key.
+  * `claude:remote-history {sessionId, key, before, limit?}` returns
+    `{start, end, messages, hasMore}` for `[start, end)` with `end == before`.
+    The limit defaults to 120 and is clamped to 1–120. The same byte bound applies.
+    Continue with `before = start` while `hasMore` is true. Connector checks ranges, counts
+    and distinct message IDs before combining pages. It consults the archive after reaching zero.
+  * Tool input and result strings can be shortened first (8 KiB each, 32 KiB shared).
+    Rows still over 512 KiB keep selected scalar fields and up to 4,096 characters followed
+    by `…`, or empty tool input. Shortened tools carry `payloadPreview`. Previews carry
+    `remoteDetail: {key, index}`. Send `claude:remote-history {sessionId, key, before: index + 1, detail: 0}`
+    for up to 64 KiB of the row's JSON. Append each `text` and continue with the UTF-8
+    byte offset `next` until `done`. Verify the decoded row ID before using its contents.
+  * On `History changed. Reload the session.` Connector reloads state once and discards
+    pages from the previous key. A second change, invalid page or
+    `Earlier history unavailable. Reopen the original transcript.` leaves coverage
+    unconfirmed. Unresolved previews end with `…[+0 chars]` since BAT omits the missing
+    character count. See [session reads](design/session-observation.md) for budgets.
 * **Archive** (paged, cheap): `claude:load-archived {sessionId, offset, limit}` reads the host's
   `message-archives/<sessionId>.jsonl`. **`offset` counts back from the newest line**, so `offset:0,limit:N` = the
   last N archived items. Returns `{messages, total, hasMore}`. The archive holds messages that clients
@@ -125,10 +147,10 @@ and auth-login calls allow 300 s. `runtime:get-status` allows 30 s.
 `notification:update`, `sidecar:metric`, `workspace:reload`, `profile:changed`, `fs:changed`, `runtime:changed`.
 Stream events are coalesced per session on the host. Filter by `params.sessionId`.
 
-## 6. Channel catalog (v3.2.12) by risk
+## 6. Channel catalog (v3.2.12 and v3.2.22 history) by risk
 
 * **Read-only, safe**: `app:get-version`, `profile:list`, `profile:get-active-ids`, `workspace:load`,
-  `claude:get-session-meta`, `claude:get-session-state`, `claude:load-archived`, `claude:list-sessions`,
+  `claude:get-session-meta`, `claude:get-session-state`, `claude:remote-history`, `claude:load-archived`, `claude:list-sessions`,
   `claude:is-resting`, `claude:get-context-usage`, `claude:get-supported-models|efforts|commands`,
   `agent:list-presets`, `agent:get-supported-session-types`, `agent:usage-snapshot`, `agent:latency-samples`,
   `notification:list`, `pty:read-buffer {id}`, `pty:get-cwd`, `git:status|log|diff|branch`, `fs:readdir`,

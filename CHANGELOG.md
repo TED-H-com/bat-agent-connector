@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Long conversations on BAT 3.2.22 hosts now load earlier messages before the archive.
+  The Dashboard keeps unread counts for messages outside the current view. When a host
+  cannot supply a full reply, the Connector marks the preview as clipped and leaves
+  any decision or saved result that needs the missing text unconfirmed.
+
 - A host created from the BAT application's profile can follow that profile: with
   `follow_profile = true` (written by `batc import-bat --follow` or the `follow_profile` setup
   parameter) the Connector checks the profile before every connection and does not connect when

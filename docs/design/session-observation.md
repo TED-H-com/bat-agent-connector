@@ -34,6 +34,26 @@ characters。沿用 read 的數值 clamp（last_n 至少 1，max_chars 至少 50
 wait 保留 1–1800 秒 clamp（預設 120），until 為 attention／turn-end／ask-user。
 HTTP 拒絕重複／未知 query keys；RPC 拒絕未知欄位或 caller 提供 transport／principal。
 
+## 主機分頁與讀取上限
+
+中央依 [BAT 分頁標記](../PROTOCOL.md) 取回較早的 live 訊息，抵達開頭才讀
+`claude:load-archived`。舊主機及完整單頁沿用原有 offset。多頁 live 對話的
+`offset` 從最新來源列往回數，接續封存來源，包含隱藏工具及交界重複列。
+逐頁讀取請原樣傳回 `next_offset`，勿以顯示筆數推算。遇到無法確認的頁面且
+游標不再前進時，停止翻頁並顯示缺口。不同次讀取之間若有新訊息，位置仍會移動。
+
+單次多頁讀取最多掃描 3,000 筆，向主機要求至多 25 個較早頁面及 15 個封存頁面。
+版本失效時允許重讀一次 state，沿用剩餘預算。優先還原所讀頁的訊息，
+每則 JSON 最多 1 MiB，單次讀取共用 4 MiB 與 64 次明細請求上限。
+回傳仍受 `last_n` 最多 100 則及 `max_chars` 最多 60,000 字元限制。
+
+`reading.incomplete_reasons` 涵蓋 live 與封存缺口。未要求閱讀索引的呼叫也需要
+區分未確認的歷史與正常翻頁，因此發生問題時回傳選填的 `history_issue`。
+`archive_budget` 表示掃描達上限，`archive_unconfirmed` 表示無法確認來源，
+`history_changed` 表示重讀後仍無法確認同一份歷史，`detail_bounded` 表示含預覽的
+讀取中有文字遭截短。主機未提供剩餘字數時，預覽結尾的 `…[+0 chars]` 表示字數未知。
+無法還原的回覆不能作為狀態、審查結論、配額或分工計畫的依據。
+
 ## Deadline、資源與身分
 
 每次 live 受理擁有獨立 `Fleet(read_only=True, idle_timeout=0)`；只使用中央 host config。
