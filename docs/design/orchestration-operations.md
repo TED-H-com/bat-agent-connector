@@ -81,6 +81,13 @@ pending prompt 且目前允許 orchestrate 時，獨立 `planner.stop` step 才�
 CAS 仍屬此 incarnation 時才 retire；不刪 worktree／branch／tab，不採用 task-owned session，不釋放 shared successor。
 若原 planner 已被後續擁有者替換，保留 child successes 並顯式回報 retained，不覆蓋較新 record。
 
+Stop frame 前，`fanout_stop_sent=false` 先提交；transport fence 在 frame 交給 socket 前存 true。只要本機旗標仍是
+false，idle 讀取、audit attempt、journal 寫入或 fence 內發生的 lost connection、timeout、`OSError`、`sqlite3.Error`
+都以 `FANOUT_STOP_NOT_SENT` 結束 step：planner 與 worktree 保留，fan-out 照常完成（`next_action` 不變）。
+idle 檢查的 `FANOUT_PLANNER_ACTIVE`／`FANOUT_PLANNER_CHANGED` 與其他拒絕保留自己的 code。重啟後讀回先看已存的
+`fanout_stop_sent`：不存在或 false 證明前次未送出，回 `RERUN`（照常重查取消、restart admission 與 stop 前檢查）；
+true 才走原本只讀的 unloaded 讀回，永不重送。
+
 MCP fanout_plan_session／fanout_from_plan 與 CLI fanout-plan／fanout-start／fanout PLAN --start 全進入中央；
 保留 confirm、read-only、optional explicit key、無 key 各自獨立。CLI 解析檔案本身純本機，未 --start 不呼叫寫 API。
 Standalone failover／task no-key 仍是下一片，不借此開回 raw fallback 或 parallel authority。

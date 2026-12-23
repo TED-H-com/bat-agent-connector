@@ -158,6 +158,10 @@
 
 - Check RPC and MCP caller scopes before reading referenced resources, so a
   caller without the required scope gets the same `FORBIDDEN` refusal as over HTTP.
+- A fan-out planner stop that a lost connection, a timeout or a local storage error
+  interrupted before its frame was sent now ends as `FANOUT_STOP_NOT_SENT` (planner and
+  worktree kept) instead of waiting for a read-back that could never settle it. After a
+  restart, a stop that was provably not sent runs again under its usual checks.
 
 ## 0.2.20 / Desktop 0.1.16 (2026-11-13)
 

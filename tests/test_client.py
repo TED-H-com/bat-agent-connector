@@ -602,3 +602,22 @@ async def test_final_gate_and_send_share_one_loop_turn(mock, client_send_grant):
         assert order[:3] == ['fence', 'send', 'another task']
     finally:
         await client.close()
+
+
+async def test_transport_fence_error_leaves_no_frame_on_the_host(mock, client_send_grant):
+    import sqlite3
+
+    c = client_for(mock, writes=True)
+
+    def fence():
+        raise sqlite3.OperationalError("fixture journal storage")
+
+    try:
+        with pytest.raises(sqlite3.OperationalError):
+            await c.invoke("claude:send-message", {"sessionId": "sess-claude-0001", "prompt": "test"},
+                           on_transport=fence, grant=client_send_grant)
+        await asyncio.sleep(0.05)
+        assert not any(i["channel"] == "claude:send-message" for i in mock.invokes)
+        assert await c.invoke("git:branch", {"cwd": "/fixture"}) is not None
+    finally:
+        await c.close()
