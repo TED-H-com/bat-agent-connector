@@ -192,7 +192,7 @@ def _programs(raw):
             modes = [mode for mode, worktree in (("direct", False), ("worktree", True))
                      if PRESETS[agent, worktree] in row["presets"]]
             agents.append({"id": agent, "label": row["name"], "available": row["available"],
-                           "start_modes": modes})
+                           "start_modes": modes, "turn_ids": raw["turn_ids"]})
     return {"agents": agents}
 
 

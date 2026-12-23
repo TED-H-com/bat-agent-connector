@@ -259,9 +259,11 @@ Host-account verdict 另含 `checked_uid` 與 `channel`：status、method=sudo_e
 
 `GET /api/v1/hosts/{host}/preferences` 的 `agent_catalog.agents` 保留原有的
 `id`、`label`。另從已協商的 `bac:agents` 加入 Antigravity 與 Grok，
-這些項目多回傳三個欄位。`available` 是主機是否找到程式，`start_modes`
+這些項目多回傳四個欄位。`available` 是主機是否找到程式，`start_modes`
 依主機提供的 preset 列出 `direct`（在指定目錄啟動）與 `worktree`
-（由 BAT 建立工作樹），`stale` 表示本次讀取失敗而沿用上次的資料。
+（由 BAT 建立工作樹）。`turn_ids` 是布林值，表示回覆清單的連線是否宣告
+`agentTurnIds`，未宣告時為 `false`。`stale` 表示本次讀取失敗而沿用上次的資料，
+包括當時的 `turn_ids`。
 清單與 preset 分開快取 30 秒，綁定主機來源，`refresh=1` 會重新讀取。
 合併後的 `observed_at` 取較早的觀測時間，任一來源過期時目錄也標示 `stale`。
 沒有清單或回覆格式錯誤且沒有可沿用資料時，仍回傳原本的 preset 目錄。

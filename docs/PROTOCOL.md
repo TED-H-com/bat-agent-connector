@@ -136,6 +136,13 @@ means `available: false`. Both are final unsent failures. A failed read also pre
 preserves the read error. The HTTP operation exposes `error_code` and the MCP start error carries
 `operation_error_code`. Reuse the existing operation ID and key after a lost response.
 
+A host can advertise `features.agentTurnIds: true` in `bac:hello`. This enables no channel.
+An absent flag means false. For every prompt turn the program receives, such a host creates
+a unique ID once (`batp-` followed by 32 lowercase hexadecimal characters). It never reuses
+the ID and supplies it only as `payload.turnId` on the corresponding `claude:turn-end`,
+including interruptions, aborts and failures. If a prompt fails or is cancelled before
+the program receives it, the terminal has no ID. No other event, reply or metadata carries it.
+
 Both programs use the same `claude:*` session channels. `claude:get-session-meta` includes
 `agent: {id, name, version}`, `cwd`, `permissionMode`, `sdkSessionId`, `numTurns`, `isStreaming` and
 `inputState`. A missing or different `agent.id` after start is `START_SESSION_MISMATCH`. Keep

@@ -159,7 +159,9 @@ def program_host(mock):
     return mock
 
 
-async def test_program_availability_and_supported_starts_come_from_host(program_host, daemon):
+@pytest.mark.parametrize("turn_ids", [False, True])
+async def test_program_availability_and_supported_starts_come_from_host(program_host, daemon, turn_ids):
+    program_host.bac.enable_agents(turn_ids=turn_ids)
     host = program_host.bac
     host.agents[0]["presets"] = ["agy-agent-worktree"]
     host.agents[1]["available"] = False
@@ -167,8 +169,10 @@ async def test_program_availability_and_supported_starts_come_from_host(program_
     result = await preferences.read(daemon.ops, PERSON, "h1", agent="agy")
     assert result["agent_catalog"]["agents"] == [
         {"id": "claude", "label": "Host Claude"},
-        {"id": "agy", "label": "Antigravity", "available": True, "start_modes": ["worktree"], "stale": False},
-        {"id": "grok", "label": "Grok", "available": False, "start_modes": ["direct", "worktree"], "stale": False},
+        {"id": "agy", "label": "Antigravity", "available": True, "start_modes": ["worktree"],
+         "turn_ids": turn_ids, "stale": False},
+        {"id": "grok", "label": "Grok", "available": False, "start_modes": ["direct", "worktree"],
+         "turn_ids": turn_ids, "stale": False},
     ]
     assert result["model_catalog"]["models"] == []
     assert result["model_catalog"]["reason"] == "no_observed_session"
@@ -202,6 +206,7 @@ async def test_program_cache_expires_and_failed_refresh_preserves_stale_rows(pro
     async def catalog(**options):
         return (await preferences.read(daemon.ops, PERSON, "h1", **options))["agent_catalog"]
 
+    program_host.bac.enable_agents(turn_ids=True)
     first = await catalog()
     assert program_host.channels().count("bac:agents") == 1
     program_host.bac.agents[0]["available"] = False
@@ -214,6 +219,7 @@ async def test_program_cache_expires_and_failed_refresh_preserves_stale_rows(pro
     program_host.bac.agents = [None]
     stale = await catalog(refresh=True)
     assert stale["stale"] and stale["reason"] == "host_unavailable"
+    assert all(row["turn_ids"] is True for row in stale["agents"][1:])
     assert stale["agents"][1:] == [dict(row, stale=True) for row in refreshed["agents"][1:]]
     daemon.fleet.config.host("h1").profile_id = "replacement"
     changed = await catalog()

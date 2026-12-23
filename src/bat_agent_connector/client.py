@@ -762,7 +762,8 @@ class BatClient:
         """Ask the host which agents that run in their own programs it offers."""
         return await self._bac_call(
             bac.AGENTS_CHANNEL, {}, write=False,
-            check=lambda value, state: bac.parse_agents(value, host_id=state.host_id))
+            check=lambda value, state: {**bac.parse_agents(value, host_id=state.host_id),
+                                        "turn_ids": state.features["agentTurnIds"]})
 
     async def append_workspace_terminal(self, profile_id: str, terminal: dict, *, grant: WriteGrant | None,
                                         retries: int = 3, before_send: Callable[[], None] | None = None,

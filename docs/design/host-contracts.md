@@ -92,9 +92,11 @@ Hello's success value contains `protocol: "bac/1"`, integer `minor: 0`, a
   `unknown`; `release` is 1–64 printable ASCII bytes; `dirty` is a boolean or
   null. All four known members are required.
 - `features`: an object with the known boolean flags `workspaceRead`,
-  `workspaceAddTerminal`, `sessionLocate`, `gitObserve`, `agents`. A missing known flag
+  `workspaceAddTerminal`, `sessionLocate`, `gitObserve`, `agents`, `agentTurnIds`. A missing known flag
   becomes false; a present non-boolean is invalid. Unknown flags are ignored.
-  Hosts predating program discovery omit `agents`.
+  Hosts predating program discovery omit `agents`. The optional `agentTurnIds`
+  flag describes [program turn terminals](../PROTOCOL.md#antigravity-and-grok)
+  and enables no channel.
 - `limits`: an object whose values are non-negative integers, excluding booleans.
   Limit names are retained, without assuming which limits a future feature uses.
 
@@ -212,7 +214,7 @@ which calls `bac_session_locate` and filters by the bound profile.
 | --- | --- | --- | --- |
 | `bac_workspace_read(profile_id)` | `bac:workspace-read`, `{ "profileId" }` | `workspaceRead` | `hostId`, `profileId`, `source` (`live` or `persisted`), `windowId` (string or null), `revision`, `document`, `appendTargetEligible` |
 | `bac_session_locate(session_id)` | `bac:session-locate`, `{ "sessionId" }` | `sessionLocate` | `hostId`, `locationRevision`, `disposition` (`unregistered`, `located` or `ambiguous`), `consistency` (`sequential`), `atomic` (`false`), `locations` |
-| `bac_agents()` | `bac:agents`, `{}` | `agents` | `hostId`, `agents` |
+| `bac_agents()` | `bac:agents`, `{}` | `agents` | `hostId`, `agents`, `turn_ids` (from the answering connection’s hello) |
 
 The agents read follows the host contract's `agents.rs`. The reply must name
 the negotiated host. Each row has a unique `id`, a `name`, a list of session

@@ -107,7 +107,9 @@ class MockBac:
         self.meta_agent_id = _BAC_DEFAULT
         self.models = {}
 
-    def enable_agents(self, agents=None):
+    def enable_agents(self, agents=None, *, turn_ids=False):
+        if turn_ids:
+            self.features["agentTurnIds"] = True
         self.features["agents"] = True
         self.agents = copy.deepcopy(list(self.AGENTS if agents is None else agents))
 

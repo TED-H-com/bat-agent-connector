@@ -34,9 +34,10 @@ def test_reject_bad_agents(reply):
         bac.parse_agents(reply, host_id=HOST)
 
 
-def test_agents_requires_boolean_feature():
+@pytest.mark.parametrize("feature", ["agents", "agentTurnIds"])
+def test_agents_requires_boolean_feature(feature):
     host = MockBac()
-    host.features["agents"] = 1
+    host.features[feature] = 1
     with pytest.raises(ValueError, match="invalid_reply"):
         bac.validate_hello(host.hello_value())
 
@@ -53,10 +54,13 @@ async def connection():
         await mock.stop()
 
 
-async def test_agents_read(connection):
+@pytest.mark.parametrize("turn_ids", [False, True])
+async def test_agents_read(connection, turn_ids):
     mock, client = connection
-    mock.bac.enable_agents()
-    assert await client.bac_agents() == {"hostId": mock.bac.host_id, "agents": list(MockBac.AGENTS)}
+    mock.bac.enable_agents(turn_ids=turn_ids)
+    assert await client.bac_agents() == {"hostId": mock.bac.host_id, "agents": list(MockBac.AGENTS),
+                                         "turn_ids": turn_ids}
+    assert client.bac.features["agentTurnIds"] is turn_ids
     assert client.bac_supports("agents")
     hello, read = mock.bac.frames
     assert hello["channel"] == "bac:hello"
@@ -73,6 +77,7 @@ async def test_no_agents_frame(connection, feature):
         mock.bac.features["agents"] = False
     else:
         assert "agents" not in mock.bac.features
+        mock.bac.features["agentTurnIds"] = True
     with pytest.raises(BacUnavailable):
         await client.bac_agents()
     assert not client.bac_supports("agents")
@@ -89,3 +94,19 @@ async def test_agents_read_errors(connection):
         await client.bac_agents()
     assert caught.value.code == "AGENT_REQUEST_FAILED"
     assert caught.value.retryable is False
+
+
+async def test_turn_ids_come_from_the_connection_that_answered(connection, monkeypatch):
+    mock, client = connection
+    mock.bac.enable_agents(turn_ids=True)
+    roundtrip = client._roundtrip
+
+    async def close_after_reply(frame, *args, **kwargs):
+        reply = await roundtrip(frame, *args, **kwargs)
+        if frame.get("channel") == "bac:agents":
+            await client.close()
+        return reply
+
+    monkeypatch.setattr(client, "_roundtrip", close_after_reply)
+    assert (await client.bac_agents())["turn_ids"] is True
+    assert client.bac is None
