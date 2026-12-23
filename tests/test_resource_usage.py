@@ -402,3 +402,26 @@ def test_config_defaults_duplicates_and_no_discovery(tmp_path):
 def test_config_repr_hides_private_session_and_path(tmp_path):
     source = UsageSource("public-label", "ws_" + "1" * 32, "codex-rollout-v1", tmp_path / "secret.jsonl", SESSION)
     assert str(tmp_path) not in repr(source) and SESSION not in repr(source)
+
+
+@pytest.mark.skipif(not (hasattr(os, "O_PATH") or hasattr(os, "O_SEARCH")),
+                    reason="directory search descriptors unavailable")
+def test_local_usage_search_only_parent_refuses_link(tmp_path):
+    parent = tmp_path / "restricted"
+    parent.mkdir()
+    path = parent / "usage.jsonl"
+    append(path, {"type": "session_meta", "payload": {"id": SESSION}}, codex_usage())
+    source = UsageSource("local", "ws_" + "1" * 32, "codex-rollout-v1", path, SESSION)
+    link = tmp_path / "linked"
+    link.symlink_to(parent, target_is_directory=True)
+    mode = parent.stat().st_mode
+    try:
+        parent.chmod(0o100)
+        if os.access(parent, os.R_OK):
+            pytest.skip("process can still list search-only directories")
+        page = usage_collector.read_page(source, {}, {})
+        assert page["status"] == "current" and page["samples"][0]["metrics"]["total"] == 120
+        with pytest.raises(usage_collector.UsageInvalid, match="unsafe_file"):
+            usage_collector.read_page(replace(source, path=link / path.name), {}, {})
+    finally:
+        parent.chmod(mode)

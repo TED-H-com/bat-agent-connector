@@ -113,3 +113,13 @@ timeout_s = 3.0
 # host = "buildbox"
 # deploy_dirs = ["/srv/example-deployment"] # absolute directories only; no discovery
 # unit_patterns = ["example-*.service"]   # additional service-name globs
+
+# Optional host-local usage collection (configured Fleet host + existing SSH alias).
+# See docs/design/remote-usage-collection.md. No discovery or new listener.
+# [[usage.sources]]
+# source_id = "example-coding"
+# workspace_id = "ws_11111111111111111111111111111111"
+# host = "buildbox"
+# adapter = "codex-rollout-v1"
+# path = "/srv/example-observations/coding.jsonl"
+# session_id = "example-session"

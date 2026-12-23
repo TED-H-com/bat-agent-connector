@@ -15,6 +15,9 @@
   change it and listed in the review; it is unavailable for a profile with an SSH route. A waiting
   request on a host whose profile changed now ends at once with that reason instead of retrying
   until the reconnect grace ends. The connection review no longer shows a stray "null" line.
+- Collect explicitly configured Codex/Claude usage on Fleet hosts through the pinned SSH helper,
+  with metrics-only replies, atomic catch-up cursors and per-host resource labels. Unreachable
+  usage stays unknown.
 - The central service starts faster: the tables of its modules are prepared in one journal
   transaction instead of several hundred. In our measurement the first use of an existing journal
   took 85 ms instead of 442 ms, and of a new one 427 ms instead of 1,166 ms. The stored content
