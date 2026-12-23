@@ -383,6 +383,19 @@ async def start_account(fleet, host: str, *, confined_agent: str | None = None) 
 async def guard_start_agent(fleet, host: str, agent: str | None, preset: str | None, *, operation: bool = False,
                             continuation: bool = False, require_turn_ids: bool = False) -> None:
     """Older hosts silently start Claude for unrecognized presets. Check before preparation or resume."""
+    if require_turn_ids and agent in {None, "claude"}:
+        try:
+            named = await fleet.client(host).bac_claude_turn_ids()
+        except (BatError, OSError, asyncio.TimeoutError) as exc:
+            if not operation:
+                raise
+            from .operations import StepFailed
+            raise StepFailed(getattr(exc, "code", None) or "START_NOT_SENT", str(exc)) from exc
+        if not named:
+            raise ConfinementRefused("CLAUDE_TURN_IDS_NOT_OFFERED",
+                "This host does not provide turn IDs for Claude sessions. Batches and maintenance repairs need "
+                "them. Start the package as a single session or choose Codex.", sent=False)
+        return
     if agent not in PROGRAM_KINDS:
         return
     try:

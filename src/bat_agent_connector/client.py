@@ -766,6 +766,11 @@ class BatClient:
                 value, host_id=state.host_id, session_id=session_id,
                 max_rows=state.limits.get("locationMatches", bac.LOCATION_MATCHES)))
 
+    async def bac_claude_turn_ids(self) -> bool:
+        """Whether the host on this connection names each Claude turn it starts (``claudeTurnIds``)."""
+        await self.connect()
+        return self.bac_supports("claudeTurnIds")
+
     async def bac_agents(self) -> dict:
         """Ask the host which agents that run in their own programs it offers."""
         return await self._bac_call(

@@ -98,8 +98,9 @@ async def world(released_world):
 
 
 @pytest.fixture
-async def member_batch(ready, monkeypatch):
+async def member_batch(ready, mock, monkeypatch):
     w, ops = ready, ready['d'].ops
+    await handoffs.name_claude_turns(w, mock)
     # Start with an ordinary owner's discussion, then adopt one complete sourced
     # proposal through the registered native runtime and owned Git children.
     before = snapshot(w['human'])

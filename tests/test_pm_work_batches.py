@@ -16,7 +16,7 @@ from bat_agent_connector.operations import OperationError
 from tests.operation_helpers import settle_operations
 from tests.test_checkpoints import bat_writes, snapshot
 from tests.test_pm_package_handoff import fixed as fixed_fixture
-from tests.test_pm_package_handoff import pm, ready, request, revoke, world  # noqa: F401
+from tests.test_pm_package_handoff import name_claude_turns, pm, ready, request, revoke, world  # noqa: F401
 from tests.test_pm_plan_operations import OWNER
 from tests.test_pm_work_packages import action, associate, create, read
 
@@ -26,9 +26,10 @@ CONDITION = {'kind': 'fixed_revision_verification', 'profile': 'observed_runner_
 
 
 @pytest.fixture
-async def batch_ready(fixed, monkeypatch):
+async def batch_ready(fixed, mock, monkeypatch):
     w = fixed
     ops = w['d'].ops
+    await name_claude_turns(w, mock)
     batches.install(ops)
     api_auth.issue(ops.db, OWNER.actor, sorted(batches.REQUIRED))
     # Root owns this exact shared lifecycle classification and restart hook.

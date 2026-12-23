@@ -29,7 +29,7 @@ from tests.operation_helpers import settle_operations
 from tests.test_checkpoints import bat_writes, snapshot
 from tests.test_pm_lifecycle import decide
 from tests.test_pm_package_handoff import fixed as fixed_fixture
-from tests.test_pm_package_handoff import pm, ready, revoke, world  # noqa: F401
+from tests.test_pm_package_handoff import name_claude_turns, pm, ready, revoke, world  # noqa: F401
 from tests.test_pm_package_handoff import request as handoff_request
 from tests.test_pm_plan_operations import OWNER
 from tests.test_pm_release_baselines import request as baseline_request
@@ -81,8 +81,9 @@ async def refresh(w):
 
 
 @pytest.fixture
-async def repair_ready(fixed, monkeypatch):
+async def repair_ready(fixed, mock, monkeypatch):
     w, ops = fixed, fixed['d'].ops
+    await name_claude_turns(w, mock)
     repairs.install(ops)
     clock = [time.time()]
     w['clock'] = clock

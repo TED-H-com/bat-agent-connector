@@ -16,6 +16,7 @@ from bat_agent_connector import pm_source_lineage as lineage
 from bat_agent_connector import pm_work_packages, repository_sync, work_items
 from bat_agent_connector.errors import InvokeTimeout
 from bat_agent_connector.operations import OperationError
+from tests.mockbat import MockBac
 from tests.operation_helpers import settle_operations
 from tests.test_checkpoints import LocalRunner, bat_writes, git, snapshot
 from tests.test_pm_plan_operations import OWNER
@@ -63,6 +64,14 @@ async def fixed(ready):
     ready["package"] = read(ready, op)
     dispatch_runner(ready)
     return ready
+
+
+async def name_claude_turns(w, mock):
+    """A host that names Claude turns. Batch and repair children start Claude unless a test selects another agent."""
+    await w["d"].fleet.client("h1").close()
+    if mock.bac is None:
+        mock.bac = MockBac()
+    mock.bac.enable_claude_turns()
 
 
 async def request(w, **changes):

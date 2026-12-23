@@ -41,6 +41,7 @@ for (const locale of ['en', 'zh-TW']) test(`start refusals explain the outcome i
   const messages = {
     AGENT_NOT_OFFERED: /does not offer|未提供/,
     AGENT_TURN_IDS_NOT_OFFERED: /single session|單一工作階段/,
+    CLAUDE_TURN_IDS_NOT_OFFERED: /Claude sessions.*choose Codex|Claude 工作階段.*改選 Codex/,
     AGENT_NOT_INSTALLED: /not installed|尚未安裝/,
     START_SESSION_MISMATCH: /unexpected session|工作階段與要求不符/,
     CONFINEMENT_UNSUPPORTED: /verified host account|已驗證的主機帳號/,
@@ -54,7 +55,7 @@ test('start refusal codes have short labels on the operation page', async () => 
   const {reasonLabel, uiStrings} = await import('../src/ui/ui-strings.js');
   for (const language of ['en', 'zh-TW']) {
     const t = key => uiStrings[language][key];
-    for (const code of ['AGENT_NOT_OFFERED','AGENT_TURN_IDS_NOT_OFFERED','AGENT_NOT_INSTALLED','START_SESSION_MISMATCH','CONFINEMENT_UNSUPPORTED']) {
+    for (const code of ['AGENT_NOT_OFFERED','AGENT_TURN_IDS_NOT_OFFERED','CLAUDE_TURN_IDS_NOT_OFFERED','AGENT_NOT_INSTALLED','START_SESSION_MISMATCH','CONFINEMENT_UNSUPPORTED']) {
       assert.notEqual(reasonLabel(t, code), t('ui_reason_unavailable'));
     }
   }

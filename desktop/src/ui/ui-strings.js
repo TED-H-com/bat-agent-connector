@@ -128,6 +128,7 @@ for (const lang of ['en', 'zh-TW']) for (const [key, row] of Object.entries(stat
 export const reasonLabels = Object.freeze({
   AGENT_NOT_OFFERED: ['Agent or start mode not offered', '未提供代理或啟動方式'],
   AGENT_TURN_IDS_NOT_OFFERED: ['Host does not provide turn IDs', '主機未提供回合識別碼'],
+  CLAUDE_TURN_IDS_NOT_OFFERED: ['Host does not provide Claude turn IDs', '主機未提供 Claude 回合識別碼'],
   AGENT_NOT_INSTALLED: ['Agent program not found', '找不到代理程式'],
   START_SESSION_MISMATCH: ['Unexpected session', '工作階段不符'],
   CONFINEMENT_UNSUPPORTED: ['Confinement unavailable', '不支援所需隔離'],

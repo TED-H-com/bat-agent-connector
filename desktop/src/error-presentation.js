@@ -49,7 +49,7 @@ export function completedEffectsNotice(operation, {h, t}) {
 }
 
 // A start can also be refused after admission, on the original operation.
-const startErrors = new Set(['AGENT_NOT_OFFERED', 'AGENT_NOT_INSTALLED', 'AGENT_TURN_IDS_NOT_OFFERED', 'START_SESSION_MISMATCH', 'CONFINEMENT_UNSUPPORTED']);
+const startErrors = new Set(['AGENT_NOT_OFFERED', 'AGENT_NOT_INSTALLED', 'AGENT_TURN_IDS_NOT_OFFERED', 'CLAUDE_TURN_IDS_NOT_OFFERED', 'START_SESSION_MISMATCH', 'CONFINEMENT_UNSUPPORTED']);
 export function startRefusal(operation, t) {
   const code = operation?.error_code ?? operation?.error?.code;
   return startErrors.has(code) ? t('error_code_' + code) : '';

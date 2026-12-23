@@ -113,6 +113,10 @@ class MockBac:
         self.features["agents"] = True
         self.agents = copy.deepcopy(list(self.AGENTS if agents is None else agents))
 
+    def enable_claude_turns(self):
+        """A host that names each Claude turn it starts, as batches and maintenance repairs require."""
+        self.features["claudeTurnIds"] = True
+
     def enable_workspace(self, mock):
         self.workspace_host = mock
         self.features["workspaceRead"] = True

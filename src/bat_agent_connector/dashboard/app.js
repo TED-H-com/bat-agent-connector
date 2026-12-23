@@ -3207,6 +3207,7 @@ var init_ui_strings = __esmMin((() => {
 	reasonLabels = Object.freeze({
 		AGENT_NOT_OFFERED: ["Agent or start mode not offered", "未提供代理或啟動方式"],
 		AGENT_TURN_IDS_NOT_OFFERED: ["Host does not provide turn IDs", "主機未提供回合識別碼"],
+		CLAUDE_TURN_IDS_NOT_OFFERED: ["Host does not provide Claude turn IDs", "主機未提供 Claude 回合識別碼"],
 		AGENT_NOT_INSTALLED: ["Agent program not found", "找不到代理程式"],
 		START_SESSION_MISMATCH: ["Unexpected session", "工作階段不符"],
 		CONFINEMENT_UNSUPPORTED: ["Confinement unavailable", "不支援所需隔離"],
@@ -11605,6 +11606,7 @@ var init_i18n = __esmMin((() => {
 			error_generic_short: "無法完成此要求。",
 			error_code_AGENT_NOT_OFFERED: "這台主機未提供所選的代理或啟動方式。未送出啟動要求。",
 			error_code_AGENT_TURN_IDS_NOT_OFFERED: "這台主機未提供此代理的回合識別碼，批次執行與維護修復需要這項資訊。未送出啟動要求。可將工作包當作單一工作階段啟動，或改選 Claude 或 Codex。",
+			error_code_CLAUDE_TURN_IDS_NOT_OFFERED: "這台主機未提供 Claude 工作階段的回合識別碼，批次執行與維護修復需要這項資訊。未送出啟動要求。可將工作包當作單一工作階段啟動，或改選 Codex。",
 			error_code_AGENT_NOT_INSTALLED: "這台主機尚未安裝所選的代理，或找不到執行檔。未送出啟動要求。",
 			error_code_START_SESSION_MISMATCH: "主機回報的工作階段與要求不符。已保留工作階段，未送出指示。請查看原始操作。",
 			error_code_CONFINEMENT_UNSUPPORTED: "這台主機無法依要求隔離工作階段。以隔離模式啟動 Antigravity 或 Grok 需要 Connector 已驗證的主機帳號。",
@@ -13468,6 +13470,7 @@ var init_i18n = __esmMin((() => {
 			error_generic_short: "This request could not be completed.",
 			error_code_AGENT_NOT_OFFERED: "This host does not offer the selected agent or start mode. No start request was sent.",
 			error_code_AGENT_TURN_IDS_NOT_OFFERED: "This host does not provide turn IDs for this agent. Batches and maintenance repairs need them. No start request was sent. Start the package as a single session or choose Claude or Codex.",
+			error_code_CLAUDE_TURN_IDS_NOT_OFFERED: "This host does not provide turn IDs for Claude sessions. Batches and maintenance repairs need them. No start request was sent. Start the package as a single session or choose Codex.",
 			error_code_AGENT_NOT_INSTALLED: "The selected agent is not installed or could not be found on this host. No start request was sent.",
 			error_code_START_SESSION_MISMATCH: "The host reported an unexpected session. The session was kept and no instructions were sent. Check the original operation.",
 			error_code_CONFINEMENT_UNSUPPORTED: "The host cannot provide the requested confinement. Antigravity and Grok require a verified host account for a confined start.",
@@ -17181,6 +17184,7 @@ var startErrors = new Set([
 	"AGENT_NOT_OFFERED",
 	"AGENT_NOT_INSTALLED",
 	"AGENT_TURN_IDS_NOT_OFFERED",
+	"CLAUDE_TURN_IDS_NOT_OFFERED",
 	"START_SESSION_MISMATCH",
 	"CONFINEMENT_UNSUPPORTED"
 ]);
