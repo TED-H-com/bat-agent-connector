@@ -81,10 +81,11 @@ readable, and one state:
 | `PROFILE_DRIFT` | the endpoint URL or the pin differs from the accepted values |
 
 - The profile id is matched exactly, as the token lookup matches it.
-- URLs are compared after the existing setup endpoint normalization (one trailing
-  slash); pins after the existing fingerprint normalization (64 uppercase hex
-  digits, colons and a `SHA256:` prefix removed). Host names are compared as
-  written, so a change of letter case counts as drift.
+- WSS addresses match by case-insensitive host name and port. An omitted port
+  means 443 for comparison. Setup still requires and writes an explicit port.
+  Only an empty path or one slash is allowed. Credentials, queries, fragments
+  and invalid addresses count as drift. Pins use the existing fingerprint
+  normalization (64 uppercase hex digits, colons and a `SHA256:` prefix removed).
 - An entry that is present but incomplete, ambiguous or local is reported as
   `PROFILE_MISSING`: the listing reader records skipped entries only by position,
   so it cannot say which id was incomplete.

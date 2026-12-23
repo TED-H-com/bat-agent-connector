@@ -404,3 +404,31 @@ async def test_refusal_after_a_lost_send_preserves_the_loss(mock, tmp_path, monk
         assert mock.channels() == ["claude:send-message"]
     finally:
         await client.close()
+
+
+@pytest.mark.parametrize("url,host,port,expected", [
+    ("wss://bat.example.com/", "bat.example.com", 443, ""),
+    ("wss://bat.example.com/", "bat.example.com", 9876, "PROFILE_DRIFT"),
+    ("wss://BAT.example.com:443/", "bat.EXAMPLE.com", 443, ""),
+    ("wss://[::1]:9876/", "[::1]", 9876, ""),
+    ("wss://other.example.com:443/", "bat.example.com", 443, "PROFILE_DRIFT"),
+    ("wss://bat.example.com:9876/", "bat.example.com", 443, "PROFILE_DRIFT"),
+    ("wss://user:pass@bat.example.com:443/", "bat.example.com", 443, "PROFILE_DRIFT"),
+    ("wss://@bat.example.com:443/", "bat.example.com", 443, "PROFILE_DRIFT"),
+    ("wss://bat.example.com:443/path", "bat.example.com", 443, "PROFILE_DRIFT"),
+    ("wss://bat.example.com:443/?q", "bat.example.com", 443, "PROFILE_DRIFT"),
+    ("wss://[::1", "[::1]", 443, "PROFILE_DRIFT"),
+    ("wss://bat.example.com:bad/", "bat.example.com", 443, "PROFILE_DRIFT"),
+])
+def test_followed_endpoint_matches_by_host_and_port(tmp_path, url, host, port, expected):
+    directory = tmp_path / "profiles"
+    write_profiles(directory, [remote(host=host, port=port)])
+    assert state(host_config(directory, url=url, follow_profile=True)) == expected
+
+
+def test_setup_still_requires_a_port_and_keeps_host_case():
+    from bat_agent_connector.connection_endpoints import setup_endpoint
+
+    with pytest.raises(ValueError):
+        setup_endpoint("wss://bat.example.com/")
+    assert setup_endpoint("wss://BAT.example.com:443") == "wss://BAT.example.com:443/"

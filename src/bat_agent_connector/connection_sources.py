@@ -422,7 +422,7 @@ def profile_source(host, *, catalogs: dict | None = None) -> ProfileSource | Non
     bounded listing is read. ``catalogs`` lets one request read each directory once.
     """
     from .config import normalize_fingerprint
-    from .connection_endpoints import setup_endpoint
+    from .connection_endpoints import endpoint_address
     from .errors import ConfigError
 
     ident = profile_reference(host.token_ref)
@@ -448,7 +448,7 @@ def profile_source(host, *, catalogs: dict | None = None) -> ProfileSource | Non
     if ident in catalog.ssh_routes:
         return ProfileSource(ident, profile["name"], "PROFILE_ROUTE_UNSUPPORTED")
     try:
-        same = (setup_endpoint(host.url) == setup_endpoint(profile["endpoint"]["url"])
+        same = (endpoint_address(host.url) == endpoint_address(profile["endpoint"]["url"])
                 and normalize_fingerprint(host.fingerprint) == profile["fingerprint"])
     except (ValueError, ConfigError):
         same = False
