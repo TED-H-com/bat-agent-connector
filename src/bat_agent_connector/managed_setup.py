@@ -21,7 +21,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from . import dashboard_sync, hidden_process, platform_files, service
+from . import _bounded, dashboard_sync, platform_files, service
 from .artifact_host import ArtifactHost
 from .client import BatClient
 from .config import git_transport, normalize_fingerprint, parse_config, tomllib
@@ -627,16 +627,16 @@ async def _probe_host(config, name):
 
 async def _probe_ssh(alias):
     # Use the existing known_hosts decision; never accept a new host key or execute caller commands.
-    process = await hidden_process.create_subprocess_exec("ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
-        "-o", "ConnectTimeout=10", alias, "true", stdin=asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
-    try:
-        if await asyncio.wait_for(process.wait(), 15) != 0:
-            raise _error("SSH_NOT_VERIFIED", "Authorize the selected SSH alias and host key before connecting", 409)
-    finally:
-        if process.returncode is None:
-            process.kill()
-            await process.wait()
+    argv = (
+        "ssh", "-o", "BatchMode=yes",
+        "-o", "StrictHostKeyChecking=yes",
+        "-o", "ConnectTimeout=10", alias, "true",
+    )
+    code, _, _ = await _bounded.exchange(
+        argv, timeout_s=15, stdin=_bounded.DEVNULL, stdout_limit=None, stderr_limit=None,
+    )
+    if code:
+        raise _error("SSH_NOT_VERIFIED", "Authorize the selected SSH alias and host key before connecting", 409)
 
 
 async def _probe_repository(config, repository, host, workspace):

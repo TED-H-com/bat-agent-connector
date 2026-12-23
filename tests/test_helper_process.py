@@ -306,7 +306,7 @@ async def test_exchange_surviving_pipe_holder(relay):
     assert not asyncio.all_tasks() - before
 
 
-@pytest.mark.parametrize("site", ["usage", "artifact", "capture", "deploy", "skills", "git", "locked", "task"])
+@pytest.mark.parametrize("site", SITES)
 async def test_helper_stops_relay(relay, site, monkeypatch):
     pid_file = relay(exit_parent=site == "task")
     monkeypatch.setattr(checkpoints, "GIT_TIMEOUT_S", .5)
