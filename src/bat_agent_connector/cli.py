@@ -69,6 +69,14 @@ def r_hosts(o):
         ],
         ["host", "url", "version", "ping_ms", "mode", "status"],
     )
+    for host in o["hosts"]:
+        source = host.get("source", {})
+        if source.get("state") == "PROFILE_DRIFT":
+            reason = ("different certificate. Create a new host from the profile to connect."
+                      if source["follow"] else "different address or certificate. Keeps the copied address.")
+            print(f"{host['name']}: BAT profile has a {reason}")
+        elif source.get("url") and source["url"] != host["url"]:
+            print(f"{host['name']}: connects to {source['url']} via the BAT profile")
 
 
 def r_status(o):
@@ -688,7 +696,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--only", action="append", metavar="PROFILE_ID")
     p.add_argument("--force", action="store_true")
     p.add_argument("--follow", action="store_true",
-                   help="hosts connect only while their BAT profile keeps the imported address and pin")
+                   help="use the BAT profile’s current address while its certificate pin matches")
     sp.add_parser("mcp", help="run the MCP server on stdio (see bat-agent-connector-mcp --help)")
     sp.add_parser("managed-runtime", add_help=False,
                   help="managed installation launcher: OPERATION [--data-dir DIR] (see batc managed-runtime --help)")

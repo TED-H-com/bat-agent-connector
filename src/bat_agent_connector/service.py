@@ -19,6 +19,7 @@ from typing import Any
 from . import confinement, live_history, registry, resource_policy, task_control
 from .agent_kinds import SESSION_KINDS, SIDECAR_KINDS
 from .client import BatClient, event_session_id
+from .connection_sources import host_source
 from .errlog import log_error
 from .errors import BatError, ConnectionLost, InvokeError, InvokeTimeout, TaskControlRefused, WriteRefused
 from .fleet import Fleet
@@ -181,11 +182,14 @@ async def _resolve_session(c: BatClient, session_id: str, ws: dict | None = None
 
 # --------------------------------------------------------------------------- read tools
 async def hosts_list(fleet: Fleet, probe: bool = True) -> dict:
+    catalogs = {}
+
     async def one(name: str) -> dict:
         hc = fleet.config.host(name)
         d: dict[str, Any] = {
             "name": name,
             "url": hc.url,
+            "source": host_source(hc, catalogs),
             "writes_enabled": fleet.writes_enabled(name),
             "orchestrate_enabled": fleet.orchestrate_enabled(name),
             "token_ref_kind": hc.token_kind,

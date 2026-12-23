@@ -394,6 +394,7 @@ class ProfileSource:
     profile_id: str
     name: str | None
     state: str
+    url: str | None = None
 
 
 # Announces follow_profile on hosts, source on host rows and ssh_route/hosts on profile rows.
@@ -415,15 +416,14 @@ def profile_reference(token_ref: str) -> str | None:
 
 
 def profile_source(host, *, catalogs: dict | None = None) -> ProfileSource | None:
-    """Compare a host's accepted endpoint and pin with its application profile.
+    """Check the accepted pin and resolve the route, or compare the copied endpoint.
 
-    ``host`` supplies ``token_ref``, ``bat_profiles_dir``, ``url`` and ``fingerprint``.
     Returns None for a host whose token does not come from a profile. Read-only:
     the directory is selected as the token reference selects it, and only the
     bounded listing is read. ``catalogs`` lets one request read each directory once.
     """
     from .config import normalize_fingerprint
-    from .connection_endpoints import endpoint_address
+    from .connection_endpoints import endpoint_address, setup_endpoint
     from .errors import ConfigError
 
     ident = profile_reference(host.token_ref)
@@ -448,12 +448,20 @@ def profile_source(host, *, catalogs: dict | None = None) -> ProfileSource | Non
         return ProfileSource(ident, None, "PROFILE_MISSING")
     if ident in catalog.ssh_routes:
         return ProfileSource(ident, profile["name"], "PROFILE_ROUTE_UNSUPPORTED")
+    url = profile["endpoint"]["url"]
+    if host.follow_profile:
+        try:
+            url = setup_endpoint(url)
+        except ValueError:
+            return ProfileSource(ident, profile["name"], "PROFILE_MISSING")
     try:
-        same = (endpoint_address(host.url) == endpoint_address(profile["endpoint"]["url"])
-                and normalize_fingerprint(host.fingerprint) == profile["fingerprint"])
+        same = (normalize_fingerprint(host.fingerprint) == profile["fingerprint"]
+                and (host.follow_profile or endpoint_address(host.url) == endpoint_address(url)))
     except (ValueError, ConfigError):
         same = False
-    return ProfileSource(ident, profile["name"], "" if same else "PROFILE_DRIFT")
+    if not same:
+        return ProfileSource(ident, profile["name"], "PROFILE_DRIFT")
+    return ProfileSource(ident, profile["name"], "", url if host.follow_profile else None)
 
 
 def host_source(host, catalogs: dict | None = None) -> dict:
@@ -466,4 +474,4 @@ def host_source(host, catalogs: dict | None = None) -> dict:
     if source is None:
         return {"kind": "manual"}
     return {"kind": "bat_profile", "profile_id": source.profile_id, "profile_name": source.name,
-            "follow": host.follow_profile, "state": source.state}
+            "follow": host.follow_profile, "state": source.state, **({"url": source.url} if source.url else {})}

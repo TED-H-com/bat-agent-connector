@@ -398,3 +398,22 @@ def test_import_checks_only_profiles_that_will_be_followed(tmp_path, capsys, sou
         if source == "ipv6":
             assert hosts["box-a"]["url"] == "wss://[::1]:9009/"
             assert hosts["box-a"].get("follow_profile", False) is follow
+
+
+def test_follow_import_when_address_changes_between_listing_and_check(tmp_path, monkeypatch, capsys):
+    directory = tmp_path / "profiles"
+    _write_one_remote_index(directory)
+    _write_token_store(directory, {"enc": False, "data": json.dumps({"tokens": {"box-a": "SYNTHETIC"}})})
+
+    def listing(path):
+        profiles = read_bat_profiles(path)
+        entry = json.loads((path / "index.json").read_text())["profiles"][0]
+        _write_profiles_index(path, [dict(entry, remotePort=9010)])
+        return profiles
+
+    monkeypatch.setattr(cli, "read_bat_profiles", listing)
+    assert cli.main(["import-bat", "--profiles-dir", str(directory), "--output", "-", "--follow"]) == 0
+    output = capsys.readouterr()
+    assert output.err == ""
+    host = parse_config(tomllib.loads(output.out)).host("box-a")
+    assert host.follow_profile and host.url == "wss://127.0.0.9:9009/"

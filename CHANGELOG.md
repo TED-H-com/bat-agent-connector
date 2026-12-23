@@ -42,8 +42,10 @@
   any decision or saved result that needs the missing text unconfirmed.
 - A host created from the BAT application's profile can follow that profile: with
   `follow_profile = true` (written by `batc import-bat --follow` or the `follow_profile` setup
-  parameter) the Connector checks the profile before every connection and does not connect when
-  its address or pinned fingerprint changed, it disappeared, or it now uses an SSH route. The host
+  parameter) the next connection uses the profile's current address and port. The host keeps
+  its name and history. Check the address with `batc hosts` or `source.url` on the host row.
+  If the certificate pin changes, create a new host from the profile to trust it.
+  A changed pin, missing profile or SSH route stops new connections. The host
   then reports `PROFILE_DRIFT`, `PROFILE_MISSING` or `PROFILE_ROUTE_UNSUPPORTED`, and its sessions
   and history stay. Host rows describe their `source`, and setup profile rows say whether a profile
   has an SSH route and which hosts were made from it. Hosts without the key behave as before.
@@ -54,7 +56,7 @@
   request on a host whose profile changed now ends at once with that reason instead of retrying
   until the reconnect grace ends. The connection review no longer shows a stray "null" line.
 - `batc import-bat --follow` skips unusable profiles and reports why. Both import modes preserve bracketed IPv6 addresses.
-- Following recognises host names regardless of case and treats an omitted WSS port as 443.
+- Comparing copied addresses recognises host names regardless of case and treats an omitted WSS port as 443.
 - Setup reports a changed profile before testing a connection, even when only permissions change.
 - Setup shows when a new credential or a different BAT profile will end following.
 - A profile refusal stops retries immediately and preserves any earlier connection loss on the same request.

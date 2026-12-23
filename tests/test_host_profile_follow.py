@@ -16,7 +16,13 @@ import pytest
 from bat_agent_connector import connection_sources, inventory, platform_files, service
 from bat_agent_connector.client import BatClient
 from bat_agent_connector.config import parse_config
-from bat_agent_connector.errors import ConfigError, ConnectionLost, ProfileOutOfStep, TokenUnavailable
+from bat_agent_connector.errors import (
+    ConfigError,
+    ConnectionLost,
+    FingerprintMismatch,
+    ProfileOutOfStep,
+    TokenUnavailable,
+)
 
 PIN = "AB" * 32
 
@@ -189,7 +195,7 @@ def test_one_request_reads_each_directory_once(tmp_path, monkeypatch):
 def test_refusal_is_classified_by_its_code():
     error = ProfileOutOfStep("h1", "PROFILE_DRIFT")
     assert isinstance(error, ConnectionLost) and error.code == "PROFILE_DRIFT"
-    assert "h1" in str(error) and "PROFILE_DRIFT" in str(error)
+    assert "h1" in str(error) and "PROFILE_DRIFT" in str(error) and "certificate" in str(error)
     assert inventory._failure_reason(error) == "PROFILE_DRIFT"
     assert inventory._failure_reason(ConnectionLost("h1: connect failed")) == "transport"
 
@@ -222,14 +228,13 @@ def edits(mock):
             "pin": mock_profile(mock) | {"remoteFingerprint": "CD" * 32}}
 
 
-@pytest.mark.parametrize("edit", ["port", "host", "pin"])
-async def test_following_host_connects_only_while_the_profile_matches(mock, tmp_path, edit):
+async def test_following_host_connects_only_while_the_pin_matches(mock, tmp_path):
     directory = tmp_path / "profiles"
     write_profiles(directory, [mock_profile(mock)])
     write_tokens(directory, {"build-box": mock.token})
     assert await connect_once(mock_host(mock, directory, follow=True)) == "9.9.9"
     seen = mock.connections
-    write_profiles(directory, [edits(mock)[edit]])
+    write_profiles(directory, [edits(mock)["pin"]])
     with pytest.raises(ProfileOutOfStep) as refused:
         await connect_once(mock_host(mock, directory, follow=True))
     assert refused.value.code == "PROFILE_DRIFT" and "h1" in str(refused.value)
@@ -420,10 +425,10 @@ async def test_refusal_after_a_lost_send_preserves_the_loss(mock, tmp_path, monk
     ("wss://[::1", "[::1]", 443, "PROFILE_DRIFT"),
     ("wss://bat.example.com:bad/", "bat.example.com", 443, "PROFILE_DRIFT"),
 ])
-def test_followed_endpoint_matches_by_host_and_port(tmp_path, url, host, port, expected):
+def test_copied_endpoint_matches_by_host_and_port(tmp_path, url, host, port, expected):
     directory = tmp_path / "profiles"
     write_profiles(directory, [remote(host=host, port=port)])
-    assert state(host_config(directory, url=url, follow_profile=True)) == expected
+    assert state(host_config(directory, url=url, follow_profile=False)) == expected
 
 
 def test_setup_still_requires_a_port_and_keeps_host_case():
@@ -432,3 +437,119 @@ def test_setup_still_requires_a_port_and_keeps_host_case():
     with pytest.raises(ValueError):
         setup_endpoint("wss://bat.example.com/")
     assert setup_endpoint("wss://BAT.example.com:443") == "wss://BAT.example.com:443/"
+
+
+@pytest.fixture
+async def moved(mock):
+    from tests.mockbat import MockBat
+
+    second = MockBat()
+    second.ssl_ctx, second.fingerprint = mock.ssl_ctx, mock.fingerprint
+    await second.start()
+    try:
+        yield second
+    finally:
+        await second.stop()
+
+
+@pytest.mark.parametrize("follow", [True, False])
+async def test_open_connection_survives_a_move(mock, moved, tmp_path, follow):
+    directory = tmp_path / "profiles"
+    write_tokens(directory, {"build-box": mock.token})
+    write_profiles(directory, [mock_profile(mock)])
+    client = mock_host(mock, directory, follow=follow)
+    async with client:
+        write_profiles(directory, [mock_profile(moved)])
+        await client.connect()
+        assert await client.invoke("app:get-version") == "9.9.9"
+        assert (mock.connections, moved.connections) == (1, 0)
+    assert await connect_once(client) == "9.9.9"
+    if follow:
+        assert (mock.connections, moved.connections) == (1, 1)
+        assert len(moved.auth_frames) == 1
+    else:
+        assert (mock.connections, moved.connections) == (2, 0)
+
+
+@pytest.mark.parametrize("change,code", [("pin", "PROFILE_DRIFT"), ("invalid", "PROFILE_MISSING")])
+@pytest.mark.parametrize("follow", [True, False])
+async def test_changed_pin_or_invalid_address(mock, moved, tmp_path, follow, change, code):
+    directory = tmp_path / "profiles"
+    write_tokens(directory, {"build-box": mock.token})
+    edit = {"remoteFingerprint": "CD" * 32} if change == "pin" else {"remoteHost": "bad/path"}
+    write_profiles(directory, [mock_profile(moved, **edit)])
+    client = mock_host(mock, directory, follow=follow)
+    source = connection_sources.host_source(client.host)
+    assert source["state"] == code and "url" not in source
+    if follow:
+        with pytest.raises(ProfileOutOfStep, match=code):
+            await connect_once(client)
+        assert mock.connections == moved.connections == 0
+    else:
+        assert await connect_once(client) == "9.9.9"
+        assert (mock.connections, moved.connections) == (1, 0)
+
+
+async def test_moved_server_must_present_the_accepted_certificate_before_auth(mock, tmp_path):
+    from tests.mockbat import MockBat
+
+    other = MockBat()
+    await other.start()
+    try:
+        write_profiles(tmp_path, [mock_profile(other, remoteFingerprint=mock.fingerprint)])
+        write_tokens(tmp_path, {"build-box": mock.token})
+        with pytest.raises(FingerprintMismatch):
+            await connect_once(mock_host(mock, tmp_path, follow=True))
+    finally:
+        await other.stop()
+    assert other.connections == 1 and not other.auth_frames and not other.frames
+    assert mock.connections == 0
+
+
+async def test_address_comes_from_the_checked_read(mock, moved, tmp_path, monkeypatch):
+    write_profiles(tmp_path, [mock_profile(moved)])
+    write_tokens(tmp_path, {"build-box": mock.token})
+    reads = []
+    original = connection_sources.read_profile_catalog
+
+    def read(directory):
+        reads.append(directory)
+        catalog = original(directory)
+        write_profiles(directory, [mock_profile(mock)])
+        return catalog
+
+    monkeypatch.setattr(connection_sources, "read_profile_catalog", read)
+    assert await connect_once(mock_host(mock, tmp_path, follow=True)) == "9.9.9"
+    assert reads == [tmp_path] and moved.auth_frames and not mock.connections
+
+
+async def test_invalid_listed_endpoint_is_missing_before_dial(mock, tmp_path, monkeypatch):
+    # Exercise the setup boundary independently of the listing's own input checks.
+    catalog = connection_sources.parse_profile_catalog(json.dumps({"profiles": [mock_profile(mock)]}))
+    catalog.listing.profiles[0]["endpoint"]["url"] = "wss://127.0.0.1/"
+    monkeypatch.setattr(connection_sources, "read_profile_catalog", lambda directory: catalog)
+    with pytest.raises(ProfileOutOfStep, match="PROFILE_MISSING"):
+        await connect_once(mock_host(mock, tmp_path, follow=True))
+    assert not mock.connections
+
+
+@pytest.mark.parametrize("follow,change", [(True, "address"), (True, "pin"), (False, "address")])
+async def test_hosts_table_explains_profile_changes(mock, moved, tmp_path, fleet_factory, capsys, follow, change):
+    from bat_agent_connector.cli import r_hosts
+
+    profile = mock_profile(moved)
+    if change == "pin":
+        profile["remoteFingerprint"] = "CD" * 32
+    write_profiles(tmp_path, [profile])
+    write_tokens(tmp_path, {"build-box": mock.token})
+    fleet = fleet_factory(token_ref="bat-profile:build-box", bat_profiles_dir=str(tmp_path), follow_profile=follow)
+    rows = await service.hosts_list(fleet, probe=False)
+    assert rows["hosts"][0]["url"] == mock.url
+    r_hosts(rows)
+    out = capsys.readouterr().out
+    if not follow:
+        assert "address or certificate" in out and moved.url not in out
+    elif change == "pin":
+        assert "certificate" in out and "new host" in out and moved.url not in out
+    else:
+        assert moved.url in out and mock.url in out

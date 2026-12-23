@@ -13,6 +13,7 @@ from bat_agent_connector.config import tomllib
 from bat_agent_connector.operations import OperationError
 from tests import test_managed_setup as producer
 from tests.test_api_v1 import http, token
+from tests.test_host_profile_follow import moved as moved
 from tests.test_host_profile_follow import write_profiles, write_tokens
 
 installed = producer.installed
@@ -137,7 +138,7 @@ async def test_state_rows_and_capabilities_describe_the_source(installed, mock):
     assert "user@jump" not in json.dumps(state) and str(directory) not in json.dumps(state)
     sources = {row["name"]: row["source"] for row in state["hosts"]}
     assert sources == {
-        "followed": {"kind": "bat_profile", "profile_id": "build-box", "profile_name": "Build box", "follow": True, "state": ""},
+        "followed": {"kind": "bat_profile", "profile_id": "build-box", "profile_name": "Build box", "follow": True, "state": "", "url": mock.url},
         "copied": {"kind": "bat_profile", "profile_id": "routed", "profile_name": "Build box", "follow": False,
                    "state": "PROFILE_ROUTE_UNSUPPORTED"},
         "manual": {"kind": "manual"}}
@@ -164,7 +165,7 @@ async def test_out_of_step_host_is_recognisable_by_its_code(installed, mock):
     await daemon.inventory._refresh_scheduled("fixture")
     assert daemon.inventory.hosts()[0]["reachable"] is True
     seen = mock.connections
-    write_profiles(directory, [app_profile(mock, remotePort=1)])
+    write_profiles(directory, [app_profile(mock, remoteFingerprint="CD" * 32)])
     await daemon.inventory._refresh_scheduled("fixture")
     row = daemon.inventory.hosts()[0]
     assert (row["reachable"], row["failure_reason"], row["source"]["state"]) == (False, "PROFILE_DRIFT", "PROFILE_DRIFT")
@@ -250,3 +251,68 @@ async def test_switch_to_routed_profile_cannot_keep_following(installed, mock):
     await following_host(installed, mock, sshTarget="user@jump")
     params = {"import_profile_id": "routed", "follow_profile": True}
     assert refused(installed, params) == ("PROFILE_ROUTE_UNSUPPORTED", 409)
+
+
+@pytest.mark.parametrize("following,reselect", [(True, True), (False, True), (False, False)])
+@pytest.mark.parametrize("stage", ["preview", "admission", "apply"])
+async def test_review_changed_certificate(installed, mock, following, reselect, stage):
+    directory = bind_profiles(installed, mock)
+    target = {"host": "fixture"}
+    initial = {"import_profile_id": "build-box", "follow_profile": following}
+    first = await settle(installed, create(installed, "setup.host", target, initial))
+    assert first["status"] == "succeeded"
+    before = config_bytes(installed)
+    params = {} if following else {"follow_profile": True}
+    if reselect:
+        params["import_profile_id"] = "build-box"
+    if stage != "preview":
+        preview(installed, params)
+    if stage == "apply":
+        operation = create(installed, "setup.host", target, params, key="edit")
+    write_profiles(directory, [app_profile(mock, remoteFingerprint="CD" * 32)])
+    code = "HOST_IDENTITY_CHANGED" if reselect else "PROFILE_DRIFT"
+    if stage == "preview":
+        with pytest.raises(OperationError, match="certificate") as error:
+            preview(installed, params)
+        assert (error.value.code, error.value.status) == (code, 409)
+    elif stage == "admission":
+        with pytest.raises(OperationError) as error:
+            create(installed, "setup.host", target, params, key="edit")
+        assert (error.value.code, error.value.status) == (code, 409)
+    else:
+        result = await settle(installed, operation)
+        assert (result["status"], result["error_code"]) == ("failed", code)
+    assert config_bytes(installed) == before
+
+
+@pytest.mark.parametrize("following,reselect", [(True, True), (False, True), (False, False)])
+@pytest.mark.parametrize("stage", ["preview", "admission", "apply"])
+async def test_review_moved_profile(installed, mock, moved, following, reselect, stage):
+    directory = bind_profiles(installed, mock)
+    daemon, principal, _ = installed
+    target = {"host": "fixture"}
+    initial = {"import_profile_id": "build-box", "follow_profile": following}
+    first = await settle(installed, create(installed, "setup.host", target, initial))
+    assert first["status"] == "succeeded"
+    before = config_bytes(installed)
+    params = {} if following else {"follow_profile": True}
+    if reselect:
+        params["import_profile_id"] = "build-box"
+    if stage == "preview":
+        write_profiles(directory, [app_profile(moved)])
+    shown = preview(installed, params)
+    assert [change["field"] for change in shown["changes"]] == ([] if following else ["follow_profile"])
+    if stage == "admission":
+        write_profiles(directory, [app_profile(moved)])
+    operation, _ = daemon.ops.create(principal, action="setup.host", target=target, params=params,
+        preconditions={key: shown[key] for key in ("config_revision", "review_digest")}, idempotency_key="edit")
+    if stage == "apply":
+        write_profiles(directory, [app_profile(moved)])
+    result = await settle(installed, operation)
+    assert result["status"] == "succeeded", result
+    assert moved.auth_frames
+    after = config_bytes(installed)
+    if following:
+        assert after == before
+    expected = tomllib.loads(before.decode())["hosts"]["fixture"]
+    assert tomllib.loads(after.decode())["hosts"]["fixture"] == dict(expected, follow_profile=True)

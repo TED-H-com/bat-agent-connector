@@ -871,8 +871,8 @@ general terminal transcript.
 Extend the existing registered `setup.host` action, scope `manage`; use the
 installation's original principal, `config_revision` and existing-key replay
 before admission. Do not add a chat confirmation or separate start action.
-See [admission](../../src/bat_agent_connector/managed_setup.py#L548) and
-[publication and recovery](../../src/bat_agent_connector/managed_setup.py#L740).
+See [admission](../../src/bat_agent_connector/managed_setup.py#L556) and
+[publication and recovery](../../src/bat_agent_connector/managed_setup.py#L748).
 
 For **This computer**, use `params.import_local_host: true` with no
 `import_profile_id`, `url`, `fingerprint`, `secret_ref` or `follow_profile: true`.

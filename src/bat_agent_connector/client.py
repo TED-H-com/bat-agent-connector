@@ -310,17 +310,18 @@ class BatClient:
                 await _retry_pause(min(self._backoff.next_delay(), remaining))
 
     async def _connect_locked(self) -> None:
+        url = self.host.url
         if self.host.follow_profile:
-            # Before the token is read and before any socket: the application
-            # profile must still have the address and pin this host accepted.
+            # Dial only the route from the same read that checked the accepted pin.
             source = profile_source(self.host)
-            if source is None or source.state:
-                raise ProfileOutOfStep(self.host.name, source.state if source else "PROFILE_MISSING")
+            if source is None or source.state or not source.url:
+                raise ProfileOutOfStep(self.host.name, source.state if source and source.state else "PROFILE_MISSING")
+            url = source.url
         token = self.host.resolve_token()
         t0 = time.monotonic()
         try:
             ws = await connect(
-                self.host.url,
+                url,
                 ssl=self._ssl_context(),
                 open_timeout=self._connect_timeout,
                 ping_interval=20,

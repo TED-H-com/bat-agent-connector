@@ -377,16 +377,22 @@ def _candidate(daemon, action, target, params, *, expired=False, source_binding=
                 host["token_ref"] = _secret(daemon, params["secret_ref"], "bat", expired=expired)
             if not host.get("token_ref"):
                 raise _error("CREDENTIAL_REQUIRED", "Add a BAT credential before connecting")
+        # Selecting the same profile can change the route, never the accepted identity.
+        if (selected is not None and (follow or existing.get("follow_profile"))
+                and profile_reference(existing.get("token_ref", "")) == selected):
+            host["url"] = _url(existing["url"])
         if existing and (_url(existing["url"]) != host["url"]
                          or normalize_fingerprint(existing["fingerprint"]) != host["fingerprint"]
                          or existing.get("profile_id", "default") != host["profile_id"]):
-            raise _error("HOST_IDENTITY_CHANGED", "Use a new host name when changing its endpoint, trust or profile", 409)
+            raise _error("HOST_IDENTITY_CHANGED", "Use a new host name when changing its endpoint, certificate or profile", 409)
         if follow is True:
             if profile_reference(str(host.get("token_ref", ""))) is None:
                 raise _error("INVALID_PARAMS", "Only a host created from a BAT profile can follow that profile")
             host["follow_profile"] = True
         elif follow is False or host.get("token_ref") != existing.get("token_ref"):
             host.pop("follow_profile", None)
+        if existing and host.get("follow_profile"):
+            host.update(url=existing["url"], fingerprint=existing["fingerprint"])
         for key in ("writes", "orchestrate", "shared_clone_worktrees"):
             value = params.get(key, host.get(key, False))
             if type(value) is not bool:
@@ -465,7 +471,9 @@ def _candidate(daemon, action, target, params, *, expired=False, source_binding=
         found = profile_source(config.host(target["host"]))
         if found is None or found.state:
             code = found.state if found else "PROFILE_MISSING"
-            raise _error(code, "The BAT profile does not match this host's connection; it cannot be followed now", 409)
+            if code == "PROFILE_DRIFT":
+                raise _error(code, "The BAT profile has a different certificate. Use a new host name to connect.", 409)
+            raise _error(code, "The BAT profile cannot be followed now", 409)
     if action == "setup.host" and "source_digest" in params:
         validate_source(daemon, source, params)
     return config, document, encoded, revision, hashlib.sha256(encoded).hexdigest()

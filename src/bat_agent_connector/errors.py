@@ -82,7 +82,9 @@ class ProfileOutOfStep(ConnectionLost):
     """A following host whose application profile no longer matches; nothing was dialled."""
 
     def __init__(self, host: str, code: str) -> None:
-        super().__init__(f"{host}: {code}: the application profile does not match the accepted connection; not connecting")
+        reason = ("the application profile has a different certificate" if code == "PROFILE_DRIFT"
+                  else "the application profile does not match the accepted connection")
+        super().__init__(f"{host}: {code}: {reason}; not connecting")
         self.code = code
 
 

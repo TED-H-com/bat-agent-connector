@@ -8,13 +8,14 @@ import asyncio
 
 from tests import test_managed_setup as producer
 from tests.test_api_v1 import http, token
+from tests.test_host_profile_follow import moved as moved
 from tests.test_host_profile_follow import write_profiles
 from tests.test_managed_setup_follow import app_profile, bind_profiles
 
 installed = producer.installed
 
 
-async def test_followed_host_is_refused_while_edited_and_keeps_its_history(installed, mock):
+async def test_followed_host_is_refused_while_edited_and_keeps_its_history(installed, mock, moved):
     daemon, principal, root = installed
     directory = bind_profiles(installed, mock)
     bearer = token(daemon, principal.actor, *principal.scopes)
@@ -51,14 +52,26 @@ async def test_followed_host_is_refused_while_edited_and_keeps_its_history(insta
         row = await host_row()
         assert row["reachable"] is True and row["failure_reason"] is None
         assert row["source"] == {"kind": "bat_profile", "profile_id": "build-box", "profile_name": "Build box",
-                                 "follow": True, "state": ""}
+                                 "follow": True, "state": "", "url": mock.url}
         sessions = [tuple(r) for r in db.execute("SELECT host,session_id,first_seen_at FROM sessions_observed ORDER BY session_id")]
         assert sessions
         listed = {s["session_id"] for s in (await call("GET", "/sessions?host=fixture&order=id"))["sessions"]}
         assert listed == {r[1] for r in sessions}
         dialled = mock.connections
 
-        write_profiles(directory, [app_profile(mock, remotePort=1)])
+        binding = daemon.inventory._binding("fixture")
+        write_profiles(directory, [app_profile(moved)])
+        row = await host_row()
+        assert row["reachable"] and row["source"]["url"] == moved.url
+        assert moved.auth_frames and mock.connections == dialled
+        setup_row = (await call("GET", "/managed/setup"))["hosts"][0]
+        assert setup_row["url"] == mock.url and setup_row["source"] == row["source"]
+        second = await producer.settle(installed, producer.create(
+            installed, "setup.host", request["target"], request["params"], key="review-again"))
+        assert second["status"] == "succeeded" and second["operation_id"] != operation["operation_id"]
+        assert all(daemon.ops.get(op["operation_id"])["target"] == request["target"] for op in (operation, second))
+        assert daemon.inventory._binding("fixture") == binding and mock.connections == dialled
+        write_profiles(directory, [app_profile(moved, remoteFingerprint="CD" * 32)])
         row = await host_row()
         assert (row["reachable"], row["failure_reason"]) == (False, "PROFILE_DRIFT")
         assert row["source"]["state"] == "PROFILE_DRIFT" and row["source"]["follow"] is True

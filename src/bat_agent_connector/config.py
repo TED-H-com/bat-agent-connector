@@ -29,7 +29,7 @@ Config file (default ``~/.config/bat-agent-connector/hosts.toml``)::
     auto_cleanup = false               # deprecated: parses only; never enables cleanup writes
     codex_model = ""                   # default model for Codex sessions started/failed over here ("" = BAT default)
     profile_id = "default"             # workspace profile on the host
-    follow_profile = false             # with token_ref bat-profile: connect only while that profile keeps url and pin
+    follow_profile = false             # with token_ref bat-profile: use its current address while the pin matches
     managed_roots = []                 # host folders the connector owns (its own clones); see resource_policy.py
     shared_clone_worktrees = true      # legacy: new worktrees may live in a human checkout's .bat-worktrees
 
@@ -152,7 +152,7 @@ class HostConfig:
     codex_model: str | None = None
     profile_id: str = "default"
     bat_profiles_dir: str = ""  # Empty selects the current platform's BAT source at resolution time.
-    follow_profile: bool = False  # connect only while the application profile keeps the accepted url and pin
+    follow_profile: bool = False  # use the application profile address while the accepted pin matches
     labels: list[str] = field(default_factory=list)
     managed_roots: tuple[str, ...] = ()
     shared_clone_worktrees: bool = True

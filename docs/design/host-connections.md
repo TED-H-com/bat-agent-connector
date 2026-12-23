@@ -15,9 +15,18 @@ The central does not keep a second list that a person edits. A central host that
 was created from an application profile records which profile it came from
 (`token_ref = "bat-profile:<id>"` and `bat_profiles_dir`) and the address, pin and
 remote profile it accepted (`url`, `fingerprint`, `profile_id`). With
-`follow_profile = true` it connects only while the application profile still has
-the accepted address and pin. When the profile changes, the central refuses to
-connect and says why; it never copies the new values silently.
+`follow_profile = true` the next connection uses the current address of that
+profile while its certificate pin matches. An open connection stays open.
+The saved address, pin and remote profile still identify the same history and
+evidence. Following never rewrites them or moves records to a new host.
+
+The address is a route because the TLS context checks neither name nor chain.
+Before sending the token, the client checks the peer certificate against the
+pin accepted for this host. A new address therefore cannot receive the token
+without presenting that certificate and proving possession of its private key.
+
+The Git SSH alias is configured separately and does not follow the address.
+SSH checks the host key for that connection.
 
 ### One authority per fact
 
@@ -69,19 +78,21 @@ Before every connection of a following host, and before its token is resolved, t
 central reads the application's profile list from that directory with the
 existing bounded, read-only listing reader. One function
 (`connection_sources.profile_source`) answers with the profile id, its name when
-readable, and one state:
+readable, the validated URL for an in-step following host, and one state:
 
 | State | Meaning |
 | --- | --- |
-| `""` | the profile is listed, complete, has no SSH route, and its endpoint URL and pin equal the accepted ones |
+| `""` | complete remote profile, no SSH route, valid address and matching pin (copied hosts also require a matching address) |
 | `DATA_DIRECTORY_UNAVAILABLE`, `DATA_DIRECTORY_INVALID`, `DATA_DIRECTORY_UNREADABLE` | the directory cannot be selected or read (the existing reader codes, unchanged) |
 | `PROFILE_INDEX_UNAVAILABLE`, `PROFILE_INDEX_INVALID` | the index cannot be read or parsed (the existing reader codes, unchanged) |
-| `PROFILE_MISSING` | the list is readable and has no complete remote profile with that id |
+| `PROFILE_MISSING` | no complete remote profile with that id, or an invalid route address for following |
 | `PROFILE_ROUTE_UNSUPPORTED` | the profile has a non-empty `sshTarget` |
-| `PROFILE_DRIFT` | the endpoint URL or the pin differs from the accepted values |
+| `PROFILE_DRIFT` | the certificate pin changed, or for a copied host the address changed |
 
 - The profile id is matched exactly, as the token lookup matches it.
-- WSS addresses match by case-insensitive host name and port. An omitted port
+- A following host dials the URL from the very same check. The address must
+  pass setup's `setup_endpoint` validation, including an explicit port.
+- Copied WSS addresses match by case-insensitive host name and port. An omitted port
   means 443 for comparison. Setup still requires and writes an explicit port.
   Only an empty path or one slash is allowed. Credentials, queries, fragments
   and invalid addresses count as drift. Pins use the existing fingerprint
@@ -125,7 +136,9 @@ the value `unavailable`. A refused host is therefore recognisable by its code an
 not only as unreachable.
 
 A host that does not follow behaves exactly as before in every path. For such a
-host that still refers to a profile, the same state is shown as information only.
+host that still refers to a profile, the state is information only. The client
+dials the saved address. `batc hosts` also reports a changed route or certificate,
+including with `--no-probe`.
 
 ### Older Connectors
 
@@ -153,7 +166,11 @@ requires a new host name. Local Git still requires separate confirmation.
 - `setup.host` accepts `follow_profile` (boolean).
   - With `import_profile_id`, `true` additionally requires that the profile has no
     SSH route (`PROFILE_ROUTE_UNSUPPORTED`, 409). The entry is written as before
-    plus the key.
+    plus the key. Selecting the same profile again for a following host or
+    enabling following for a copied host keeps the accepted URL even after a
+    move. A new pin on reimport or a different remote profile still returns
+    `HOST_IDENTITY_CHANGED`. To accept a new certificate, create a new host
+    from the profile under a different name. The old host retains its history.
   - Without `import_profile_id`, on an existing host whose `token_ref` is
     `bat-profile:<id>`: `true` requires the state `""`, otherwise 409 with the state
     code; `false` removes the key.
@@ -172,6 +189,8 @@ requires a new host name. Local Git still requires separate confirmation.
   whose `token_ref` names the profile).
 - Setup host rows and `GET /api/v1/hosts` rows add `source`: `{"kind": "manual"}`
   or `{"kind": "bat_profile", "profile_id", "profile_name", "follow", "state"}`.
+  Only a following host with an empty state adds `source.url`, the address
+  for its next connection. The setup row's top-level `url` remains the saved one.
   Each request reads each profile directory once.
 - `GET /api/v1/capabilities` and the setup state announce the rule with
   `profile_follow_contract_version: 1`.
@@ -222,9 +241,6 @@ writes, locks or rewrites any file of the application.
 4. **One shared connection per host.** The central's traffic to a host and the
    application's windows share one connection or one route, depending on the
    owner's decision below.
-5. **Accepting a changed address without losing history.** A reviewed operation
-   accepts a profile's new address and re-binds the evidence that is keyed to the
-   old address.
 
 ## Decisions that belong to the owner
 
