@@ -58,8 +58,8 @@ HTTP 拒絕重複／未知 query keys；RPC 拒絕未知欄位或 caller 提供 
 `reading.incomplete_reasons` 涵蓋 live 與封存缺口。未要求閱讀索引的呼叫也需要
 區分未確認的歷史與正常翻頁，因此發生問題時回傳選填的 `history_issue`。
 `archive_budget` 表示掃描達上限，`archive_unconfirmed` 表示無法確認來源，
-`history_changed` 表示重讀後仍無法確認同一份歷史，`detail_bounded` 表示含預覽的
-讀取中有文字遭截短。主機未提供剩餘字數時，預覽結尾的 `…[+0 chars]` 表示字數未知。
+`history_changed` 表示重讀後仍無法確認同一份歷史，`detail_bounded` 表示回傳訊息中
+仍有未還原的預覽。顯示字數上限截短已還原的文字時，不會觸發此原因。主機未提供剩餘字數時，預覽結尾的 `…[+0 chars]` 表示字數未知。
 無法還原的回覆不能作為狀態、審查結論、配額或分工計畫的依據。
 
 ## Deadline、資源與身分

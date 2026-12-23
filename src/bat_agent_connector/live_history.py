@@ -56,7 +56,6 @@ class History:
     skipped: int = 0
     windowed: bool = False
     issue: str | None = None
-    had_previews: bool = False
     remaining: int = ROW_LIMIT
 
     def tail(self, size):
@@ -212,7 +211,6 @@ async def read(
             if history.key:
                 positions = {id(row): i for i, row in enumerate(rows) if preview(row)}
                 if positions:
-                    history.had_previews = True
                     for row in details(history):
                         pos = positions.pop(id(row), None)
                         if pos is None:

@@ -7,6 +7,7 @@ import pytest
 from bat_agent_connector import (
     channels,
     lifecycle,
+    relay,
     service,
     session_reading,
     task_core,
@@ -763,3 +764,34 @@ async def test_echo_precedes_baseline_cutoff(mock, fleet_factory, in_tail):
                                       after_ms=BASE - 1 if in_tail else BASE)
     assert any(m["id"] == MARKER for m in state["messages"])
     assert mock.channels() == ([STATE] if in_tail else [STATE, PAGE])
+
+
+@pytest.fixture
+def long_planner_reply(mock):
+    paged(mock, 1)[0] = large("quota exhausted\n" + PLAN + "\n" + "x" * 45000)
+
+
+async def test_restored_plan_survives_display_limit(long_planner_reply, fleet_factory):
+    page = await read(fleet_factory(), max_chars=60000, max_message_chars=40000)
+    assert page["messages"][0]["text"].endswith("chars]")
+    assert PLAN in relay.latest_fanout(page)
+    assert "history_issue" not in page
+
+
+async def test_restored_quota_survives_display_limit(long_planner_reply, fleet_factory):
+    assert await lifecycle._quota_stopped(fleet_factory(), "h1", SID)
+
+
+async def test_restored_task_output_survives_display_limit(long_planner_reply, fleet_factory):
+    assert task_core.classify_read(await read(fleet_factory())) == "quota_limited"
+
+
+async def test_only_emitted_previews_report_bounded_detail(mock, fleet_factory):
+    live = paged(mock, 2)
+    live[0] = large("earlier")
+    live[1].update(content="x" * 3000)
+    mock.unavailable_rows.add((SID, 0))
+    fleet = fleet_factory()
+    page = await read(fleet, max_chars=500)
+    assert page["truncated_by_size"] and "history_issue" not in page
+    assert (await read(fleet))["history_issue"] == "detail_bounded"

@@ -25,7 +25,7 @@ from .fleet import Fleet
 from .iso_time import parse_datetime
 from .redact import redact
 from .safety import Audit, audit_error_outcome, audit_reply_outcome
-from .summarize import CLIPPED, clip, is_tool, iso_local, summarize_message, summarize_pending, ts_to_ms
+from .summarize import clip, is_tool, iso_local, summarize_message, summarize_pending, ts_to_ms
 
 MAX_LAST_N = 100
 MAX_READ_CHARS = 60_000
@@ -862,6 +862,7 @@ async def session_read(
     out_msgs: list[dict] = []
     used = 0
     truncated = False
+    emitted_preview = False
     for m in page:  # newest first, so the size cap keeps the most recent messages
         s = summarize_message(m, include_tools=include_tools, max_chars=max_message_chars)
         if s is None:
@@ -871,6 +872,7 @@ async def session_read(
             truncated = True
             break
         used += size
+        emitted_preview |= live_history.preview(m)
         out_msgs.append(s)
     out_msgs.reverse()
     more_visible = len(visible) > len(out_msgs)
@@ -885,7 +887,7 @@ async def session_read(
         has_more = more_visible or bool(issue or (not covered and (history.before or more_archive)))
     if issue:
         slice_info["history_issue"] = issue
-    elif history.had_previews and any(CLIPPED.search(m["text"]) for m in out_msgs):
+    elif emitted_preview:
         slice_info["history_issue"] = "detail_bounded"
     pending = None
     if state:
