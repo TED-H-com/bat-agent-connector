@@ -412,7 +412,14 @@ async def _invoke(ctx, plan, name, channel, params, *, handoff=False):
     client, fleet, host, sid = ctx.service.context['fleet'].client(plan['host']), ctx.service.context['fleet'], plan['host'], plan['session_id']
     audit = Audit(fleet.config.safety)
     base = {'actor': ctx.actor, 'tool': 'api:session.failover', 'host': host, 'session_id': sid}
-    ctx.set_refs(**{name + '_sent': False})
+    try:
+        ctx.set_refs(**{name + '_sent': False})
+    except sqlite3.Error as exc:
+        # Nothing was sent. A start without the stored fact could never be proven unsent later; a
+        # handoff stays as before, because only that stored fact lets its reviewed resume continue.
+        if handoff:
+            raise
+        raise StepFailed('FAILOVER_NOT_SENT', f'failover frame was not sent: {type(exc).__name__}') from exc
     sent = False
     audit_sent = False
     bindings = None
