@@ -12,7 +12,7 @@ import statistics
 import time
 import uuid
 from collections.abc import Awaitable, Callable
-from itertools import islice
+from itertools import chain, islice
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +32,8 @@ MAX_READ_CHARS = 60_000
 MAX_PROMPT_CHARS = 20_000
 DIGEST_TEXT_MAX_CHARS = 20_000
 TURN_SLICE_MAX_ITEMS = 2000
+ARCHIVE_PAGE_ROWS = 200
+ARCHIVE_REQUESTS = live_history.ROW_LIMIT // ARCHIVE_PAGE_ROWS
 SESSION_WAITING_FIELDS = (
     "pendingPermission", "pendingQuestion", "pendingPermissions", "pendingQuestions", "queuedMessages",
     "pendingApproval", "pendingAskUser", "queuedMessageCount", "isWaitingForInput",
@@ -564,6 +566,7 @@ def _is_user(m: dict) -> bool:
 
 async def _live_state(
     c: BatClient, sid: str, kind: str | None, meta: dict | None, marker: Any = None,
+    *, after_ms: int | None = None,
 ) -> dict | None:
     if not _state_safe(kind, meta):
         return None
@@ -574,10 +577,12 @@ async def _live_state(
     def echo(row):
         return _is_user(row) and row.get("id") == marker
 
-    history = await live_history.read(
-        c, sid, need=lambda h: not any(echo(m) for m in h.rows),
-        details=lambda h: filter(echo, h.rows),
-    )
+    def need(history):
+        if after_ms is not None:
+            return _msg_ms(history.rows[0]) > after_ms
+        return not any(echo(m) for m in history.rows)
+
+    history = await live_history.read(c, sid, need=need, details=lambda h: filter(echo, h.rows))
     if history.key or history.issue:
         return {**(history.state or {}), "messages": [] if history.issue else history.rows}
     return history.state
@@ -697,9 +702,13 @@ async def session_read(
             return filter(_is_user, history.rows)
         if turn_slice:
             return reversed(history.rows)
+        if history.windowed:
+            page = islice((m for m in requested(history) if visible_row(m)), last_n)
+        else:
+            page = islice((m for m in reversed(history.rows) if visible_row(m)), offset, offset + last_n)
         if index_reading:
-            return (m for m in reversed(history.rows) if include_tools or not is_tool(m))
-        return islice((m for m in requested(history) if visible_row(m)), last_n)
+            return chain(page, (m for m in reversed(history.rows) if not is_tool(m)))
+        return page
 
     history = live_history.History()
     if _state_safe(kind, meta):
@@ -718,7 +727,8 @@ async def session_read(
     positions = {id(row): history.skipped + i for i, row in enumerate(newest_first)} if history.windowed else {}
     archive_complete = False
     archive_reason = None
-    raw_budget = live_history.ROW_LIMIT
+    raw_budget = history.remaining if history.windowed else live_history.ROW_LIMIT
+    archive_requests = 0
     if history.windowed and not after:
         # Host cursors count source rows, including hidden tools. Look past an
         # exact page boundary once so the first archive row stays reachable.
@@ -740,13 +750,20 @@ async def session_read(
                 not (after_ms is not None and newest_first and _msg_ms(newest_first[-1]) <= after_ms))
 
     while need_archive() and raw_budget > 0:
-        chunk = min(200, raw_budget)
+        if history.windowed and archive_requests >= ARCHIVE_REQUESTS:
+            archive_reason = "archive_budget"
+            break
+        chunk = min(ARCHIVE_PAGE_ROWS, raw_budget)
+        archive_requests += 1
         r = await c.invoke("claude:load-archived", {"sessionId": sid, "offset": arch_off, "limit": chunk})
         if not isinstance(r, dict):
             archive_reason = "archive_unconfirmed"
             break
         archive_total = r.get("total", archive_total)
         msgs = [m for m in r.get("messages") or [] if isinstance(m, dict)]
+        if history.windowed and len(msgs) > chunk:
+            archive_reason = "archive_unconfirmed"
+            break
         if not msgs:
             archive_complete = r.get("hasMore") is False
             archive_reason = None if archive_complete else "archive_unconfirmed"
@@ -828,6 +845,8 @@ async def session_read(
         has_more = has_more or bool(history.before or history.issue or archive_reason)
     if history.issue:
         slice_info["history_issue"] = history.issue
+    elif history.windowed and archive_reason and not history.before:
+        slice_info["history_issue"] = archive_reason
     elif history.had_previews and any(CLIPPED.search(m["text"]) for m in out_msgs):
         slice_info["history_issue"] = "detail_bounded"
     pending = None
@@ -1006,7 +1025,8 @@ async def _wait_after(
 
     async def check() -> dict:
         meta = await _meta(c, sid)
-        state = await _live_state(c, sid, kind, meta, after)
+        boundary = _cursor(after, [], exact_id=turn is not None)
+        state = await _live_state(c, sid, kind, meta, after, after_ms=boundary["after_ms"])
         cursor = _cursor(after, [m for m in (state or {}).get("messages") or [] if isinstance(m, dict)],
                          exact_id=turn is not None)
         marker.update(cursor or {})

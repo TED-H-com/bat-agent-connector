@@ -54,6 +54,7 @@ class History:
     windowed: bool = False
     issue: str | None = None
     had_previews: bool = False
+    remaining: int = ROW_LIMIT
 
     def tail(self, size):
         """Keep the page signal even when a snapshot narrows BAT's window."""
@@ -119,7 +120,7 @@ async def _pages(client, sid, history, need, offset, limit, budget):
     marker = rows[0].pop("remotePage", None)
     ids = _ids(rows)
     if (not isinstance(marker, dict) or ids is None or len(rows) > PAGE_ROWS
-            or not isinstance(marker.get("key"), str) or not 0 < len(marker["key"].strip()) <= 512
+            or not isinstance(marker.get("key"), str) or not marker["key"].strip() or len(marker["key"]) > 512
             or type(marker.get("before")) is not int or type(marker.get("total")) is not int
             or not 0 <= marker["before"] < marker["total"] < 2**64
             or marker["before"] + len(rows) != marker["total"]
@@ -132,15 +133,24 @@ async def _pages(client, sid, history, need, offset, limit, budget):
     # Seek directly on deep reads. Retain the original absolute position for
     # indexing and detail requests, even when the newest rows were skipped.
     budget.rows -= len(rows)
-    if (history.windowed and offset >= len(rows)
-            and (marker["total"] >= limit or len(rows) < PAGE_ROWS)):
-        history.skipped = min(offset, marker["total"] - 1)
+    # Keep the oldest page intact at the archive seam so overlap checks do
+    # not depend on which of its rows the caller asked to display.
+    skip = min(offset, marker["total"] - PAGE_ROWS)
+    if skip >= len(rows) and (marker["total"] >= limit or len(rows) < PAGE_ROWS):
+        history.skipped = skip
         history.before = marker["total"] - history.skipped
         rows.clear()
     while history.before and need(history):
         if budget.rows <= 0 or not budget.pages:
             history.issue = "archive_budget"
             return
+        # Byte-limited pages may cover only one row each. Reserve the last
+        # request for the requested position if the scan has yet to reach it.
+        if budget.pages == 1 and offset > history.skipped + len(rows):
+            total = history.skipped + len(rows) + history.before
+            history.skipped = min(offset, total - 1)
+            history.before = total - history.skipped
+            rows.clear()
         count = min(PAGE_ROWS, budget.rows)
         budget.pages -= 1
         page = await client.invoke("claude:remote-history", {
@@ -196,9 +206,9 @@ async def read(
                 if positions:
                     history.had_previews = True
                     for row in details(history):
-                        if id(row) not in positions:
+                        pos = positions.pop(id(row), None)
+                        if pos is None:
                             continue
-                        pos = positions[id(row)]
                         try:
                             full = await _detail(client, sid, history.key, history.before + pos, row, budget)
                         except BatError as exc:
@@ -214,18 +224,19 @@ async def read(
                 history.issue = "history_changed"
             else:
                 history.issue = "archive_unconfirmed"
+        history.remaining = max(0, budget.rows)
         for row in rows:
             if preview(row):
                 _clip_preview(row)
         return history
 
 
-async def beginning(client, sid, recent):
+async def beginning(client, sid, recent, *, archive_checked=True):
     """Resolve a snapshot's first user turn only within its original version."""
     if not recent or "remotePage" not in recent[0]:
         return recent
     marker = recent[0]["remotePage"]
-    if not isinstance(marker, dict) or not marker.get("key"):
+    if not archive_checked or not isinstance(marker, dict) or not marker.get("key"):
         return []
     history = await read(client, sid, details=lambda h: (m for m in h.rows if m.get("role") == "user"))
     return history.rows if not history.incomplete and history.key == marker["key"] else []

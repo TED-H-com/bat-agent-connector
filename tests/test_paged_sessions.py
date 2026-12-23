@@ -395,3 +395,100 @@ async def test_legacy_quota_and_plan_keep_their_previous_text_limits(mock, fleet
     assert task_core.classify_read(await read(fleet)) == "quota_limited"
     result = await lifecycle.fanout_from_plan(fleet, "h1", SID, dry_run=True)
     assert result["plan"][0]["prompt"] == "build"
+
+
+async def test_live_and_archive_share_the_raw_scan_limit(mock, fleet_factory):
+    paged(mock, 1600)
+    mock.archives[SID] = [dict(m, id="old" + m["id"]) for m in rows(2000)]
+    fleet = fleet_factory()
+    full = await read(fleet, index_reading=True)
+    assert len(full["_reading_index"]["messages"]) == 3000
+    page = await read(fleet, index_reading=True, offset=2998)
+    assert len(page["_reading_index"]["messages"]) <= 3000
+    assert page["_reading_index"]["incomplete_reasons"] == ["archive_budget"]
+    assert page["next_offset"] == 3018
+    earlier = await read(fleet, index_reading=True, offset=page["next_offset"])
+    assert earlier["messages"][-1]["id"] == "oldr581"
+
+
+async def test_earlier_detail_in_requested_window_gets_priority(mock, fleet_factory):
+    live = paged(mock, 160)
+    for i in [5, *range(153, 160)]:
+        live[i].update(attachment="x" * 700000)
+    page = await read(fleet_factory(), last_n=1, offset=154, index_reading=True)
+    assert page["messages"][0]["text"] == "reply 5"
+    assert not page["_reading_index"]["complete"]
+    assert mock.channels().count(PAGE) <= 65
+
+
+async def test_archive_overlap_after_deep_seek(mock, fleet_factory):
+    live = paged(mock, 5000)
+    mock.archives[SID] = [{"id": "earlier", "content": "text"}, *live[:3]]
+    fleet = fleet_factory()
+    page = await read(fleet, offset=4998, last_n=3)
+    assert [m["id"] for m in page["messages"]] == ["earlier", "r0", "r1"]
+
+
+async def test_visible_timestamp_progress_remains_available_on_a_long_session(mock, fleet_factory):
+    paged(mock, 5000)
+    result = await service.session_wait(fleet_factory(), "h1", SID, after=BASE + 4998, timeout_s=1)
+    assert result["turn_done"] and result["turn_attribution"] == "timestamp_cursor"
+
+
+async def test_short_pages_can_continue_past_request_limit(mock, fleet_factory):
+    live = paged(mock, 200)
+    mock.handlers[PAGE] = lambda params: mock.history({**params, "limit": 1})
+    fleet = fleet_factory()
+    first = await read(fleet, offset=120, last_n=100)
+    assert first["history_issue"] == "archive_budget"
+    offset = first["next_offset"]
+    more = await read(fleet, offset=offset, last_n=100)
+    assert more["messages"][-1]["id"] == live[-1 - offset]["id"]
+
+
+async def test_short_archive_pages_respect_request_limit(mock, fleet_factory):
+    paged(mock, 140)
+    mock.handlers[ARCHIVE] = lambda p: {
+        "messages": [{"id": f"old-{p['offset']}", "content": "old"}], "total": 4000, "hasMore": True,
+    }
+    page = await read(fleet_factory(), index_reading=True)
+    assert mock.channels().count(ARCHIVE) <= 15
+    assert page["history_issue"] == "archive_budget"
+    assert not page["_reading_index"]["complete"]
+
+
+async def test_overlong_key_is_never_sent_back(mock, fleet_factory):
+    paged(mock)
+    state = mock.history({"sessionId": SID}, state=True)
+    state["messages"][0]["remotePage"]["key"] = "k" + " " * 512
+    mock.handlers[STATE] = lambda p: state
+    page = await read(fleet_factory(), index_reading=True)
+    assert PAGE not in mock.channels()
+    assert page["history_issue"] == "archive_unconfirmed"
+
+
+async def test_structured_preview_is_reassembled_before_filtering(mock, fleet_factory):
+    live = paged(mock, 1)
+    live[0] = large([{"type": "text", "text": "full reply"}])
+    page = await read(fleet_factory(), last_n=1)
+    assert page["messages"][0]["text"] == "full reply"
+
+
+async def test_oversized_archive_reply_is_not_indexed(mock, fleet_factory):
+    paged(mock, 140)
+    mock.handlers[ARCHIVE] = lambda p: {
+        "messages": [dict(m, id="old" + m["id"]) for m in rows(201)], "total": 201, "hasMore": False,
+    }
+    page = await read(fleet_factory(), index_reading=True)
+    assert page["_reading_index"]["incomplete_reasons"] == ["archive_unconfirmed"]
+    assert len(page["_reading_index"]["messages"]) == 140
+
+
+async def test_live_prompt_cannot_fill_a_gap_in_older_archive(mock, fleet_factory):
+    live = paged(mock)
+    live[0].update(role="user", content="later")
+    mock.archives[SID] = rows(80)
+    mock.archives[SID][-1].update(role="user", content="earlier")
+    client = fleet_factory().client("h1")
+    snap = await triage.session_snapshot(client, {"id": SID}, mock.metas[SID])
+    assert await lifecycle._first_user_prompt(client, SID, snap["messages"]) is None

@@ -308,6 +308,7 @@ def _texts(msgs: list[dict]) -> list[tuple[str, str]]:
 async def _first_user_prompt(c, sid: str, fallback_msgs: list[dict]) -> str | None:
     r = await c.invoke("claude:load-archived", {"sessionId": sid, "offset": 0, "limit": 1})
     total = r.get("total") if isinstance(r, dict) else None
+    archive_checked = total == 0
     if isinstance(total, int) and total > 0:
         r = await c.invoke(
             "claude:load-archived", {"sessionId": sid, "offset": max(0, total - 60), "limit": 60}
@@ -315,10 +316,11 @@ async def _first_user_prompt(c, sid: str, fallback_msgs: list[dict]) -> str | No
         msgs = (
             [m for m in (r or {}).get("messages") or [] if isinstance(m, dict)] if isinstance(r, dict) else []
         )
+        archive_checked = len(msgs) == total
         for role, t in _texts(msgs):
             if role == "user":
                 return t
-    for message in await live_history.beginning(c, sid, fallback_msgs):
+    for message in await live_history.beginning(c, sid, fallback_msgs, archive_checked=archive_checked):
         if _role(message) == "user" and (text := _msg_text(message)):
             return None if live_history.preview(message) else text
     return None
