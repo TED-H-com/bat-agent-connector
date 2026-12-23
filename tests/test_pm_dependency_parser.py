@@ -593,3 +593,40 @@ def test_quoted_shell_separators_do_not_create_tool_invocations(command):
     result = inventory({'package.json': '{"name":"app"}',
         '.github/workflows/ci.yml': 'jobs:\n  t:\n    steps:\n      - run: ' + command + '\n'})
     assert not result['verification_hints']
+
+
+@pytest.mark.parametrize("spare", [-1, 0])
+def test_edge_budget_counts_shared_kinds_and_utf8_bytes(spare):
+    from bat_agent_connector.pm_dependency_budget import trim_inventory
+
+    def capture(count):
+        edges = [{"edge_id": str(i), "dependency_key": "a" if i < 3 else "b", "kind": kind}
+                 for i, kind in enumerate(("runtime", "build", "build", "runtime"))][:count]
+        dependencies = [{"key": "a", "name": "套件", "kinds": ["build", "runtime"]}]
+        if count == 4:
+            dependencies.append({"key": "b", "name": "extra" * 20, "kinds": ["runtime"]})
+        return {"components": [], "dependencies": dependencies, "edges": edges, "verification_hints": [],
+                "parser_reasons": ["capture_budget"], "omitted_edges": 0, "omitted_hints": 0, "omitted_components": 0}
+
+    limit = _size(capture(3)) + 128 + spare
+    result = trim_inventory(capture(4), limit=limit)
+    assert result == {**capture(3 + spare), "omitted_edges": 1 - spare}
+
+
+def test_large_inventory_sizes_edges_without_serializing_trial_prefixes(monkeypatch):
+    from bat_agent_connector import pm_dependency_budget
+
+    sized = set()
+
+    def measure(value):
+        if isinstance(value, dict) and "edges" in value:
+            sized.add(len(value["edges"]))
+        return _size(value)
+
+    monkeypatch.setattr(pm_dependency_budget, "_size", measure)
+    deps = {f"lib{i}": "^1" for i in range(2000)}
+    result = inventory({"package.json": json.dumps({"name": "app", "dependencies": deps})})
+    kept = len(result["edges"])
+    assert 0 < kept < len(deps)
+    assert kept + result["omitted_edges"] == len(deps)
+    assert sized <= {0, kept, len(deps)}
