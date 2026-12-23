@@ -257,3 +257,40 @@ async def test_remote_alias_change_cannot_transfer_history(remote):
     await d.usage_collector.collect_once()
     row = read(d, wid)["rows"][0]
     assert row["status"] == "binding_changed" and row["metrics"] is None
+
+
+@pytest.mark.parametrize("fence", ["lease", "alias", "transport", "withdrawal"])
+async def test_remote_commit_fence_preserves_next_source(remote, monkeypatch, fence):
+    d, wid, first = remote
+    second = replace(first, source_id="second", host=None, path=first.path.with_name("next.jsonl"),
+                     session_id="next-session")
+    append(first.path, codex_usage())
+    append(second.path, {"type": "session_meta", "payload": {"id": second.session_id}}, codex_usage(2))
+    collector = d.usage_collector
+    revoked = replace(first, source_id="revoked", host="another-node")
+    sources = (first, revoked, second) if fence == "withdrawal" else (first, second)
+    collector.config = UsageConfig(10, sources)
+    host = collector.remote
+    original = host.read
+
+    async def change_before_commit(*args):
+        assert args[0] == first, "A revoked source must not be read"
+        page = await original(*args)
+        if fence == "lease":
+            # Only the commit check fails. The next read must check ownership anew.
+            checks = iter([False, True, True])
+            monkeypatch.setattr(d.journal, "owner_valid", lambda: next(checks))
+        elif fence == "alias":
+            host.aliases[first.host] = "other-alias"
+        elif fence == "transport":
+            collector.remote = LocalHost()
+        else:
+            collector.config = UsageConfig(10, (second,))
+        return page
+
+    host.read = change_before_commit
+    await collector.collect_once()
+    rows = d.journal.db.execute("SELECT source_id FROM resource_usage_sources").fetchall()
+    assert [row[0] for row in rows] == [second.source_id]
+    row = next(row for row in read(d, wid)["rows"] if row["source_id"] == second.source_id)
+    assert row["metrics"]["total"]["value"] == 240

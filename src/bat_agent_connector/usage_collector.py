@@ -141,6 +141,9 @@ class UsageCollector:
             for source in self.config.sources:
                 if not self.journal.owner_valid():
                     return
+                # Configuration can change while an earlier remote page is in flight.
+                if source not in self.config.sources:
+                    continue
                 db = self.journal.db
                 if not db.execute("SELECT 1 FROM pm_workspaces WHERE workspace_id=?", (source.workspace_id,)).fetchone():
                     continue
@@ -172,9 +175,11 @@ class UsageCollector:
                 except OSError:
                     error = "source_unavailable"
                 if not self.journal.owner_valid() or source not in self.config.sources:
-                    return
+                    if source.host is None:
+                        return
+                    continue
                 if source.host and (self.remote is not remote or remote and remote.binding(source.host) != transport_binding):
-                    return
+                    continue
                 with self.journal.tx():
                     current = db.execute("SELECT binding FROM resource_usage_sources WHERE source_id=?", (source.source_id,)).fetchone()
                     if current and current["binding"] != binding:
