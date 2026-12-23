@@ -1,7 +1,7 @@
 # Native Fleet creation evidence
 
 `fleet-core::creation_evidence` provides bounded records, guarded storage contracts,
-and a pure ownership resolver. The [Windows adapter](../../desktop/fleet-core/src/windows_creation/native.rs#L129)
+and a pure ownership resolver. The [Windows adapter](../../desktop/fleet-core/src/windows_creation/native.rs#L110)
 implements ownership reads, while its explicit [writer scope](../../desktop/fleet-core/src/windows_creation/writer.rs#L13)
 provides guarded appends, recorded directory creation and first-reservation bootstrap.
 These cores have no production caller, native route, IPC or public Apply entrypoint.
@@ -27,14 +27,14 @@ Existing external configuration is ReferenceOnly when its origin is known;
 unproven state is Unknown. No API here adopts it, repairs its ACL, rolls it back,
 or changes the backend to obtain ownership.
 
-The [single-level writer](../../desktop/fleet-core/src/windows_creation/writer.rs#L293)
-records each reserved directory before permitting descendants; [create-only publication](../../desktop/fleet-core/src/windows_creation/writer.rs#L404)
+The [single-level writer](../../desktop/fleet-core/src/windows_creation/writer.rs#L304)
+records each reserved directory before permitting descendants; [create-only publication](../../desktop/fleet-core/src/windows_creation/writer.rs#L415)
 rechecks the native context and write fence, then compares exact readback bytes.
-Only the original [reserve call](../../desktop/fleet-core/src/windows_creation/writer.rs#L139)
+Only the original [reserve call](../../desktop/fleet-core/src/windows_creation/writer.rs#L150)
 can bootstrap the absent evidence root, directory-record container and receipt, then
 record those two newly created directories. A partial namespace after a crash remains
-unproven; restart never adopts or deletes it. Explicit [publication preparation](../../desktop/fleet-core/src/windows_creation/writer.rs#L83)
-prepares the fixed publisher roots; [publisher directory preparation](../../desktop/fleet-core/src/windows_creation/platform.rs#L218)
+unproven; restart never adopts or deletes it. Explicit [publication preparation](../../desktop/fleet-core/src/windows_creation/writer.rs#L94)
+prepares the fixed publisher roots; [publisher directory preparation](../../desktop/fleet-core/src/windows_creation/platform.rs#L232)
 uses the writer only inside that prepared scope. These APIs still have no production
 caller, native route, IPC or public Apply entrypoint.
 
@@ -229,7 +229,7 @@ Decoding alone grants no ownership, publication or detach authority.
 | `Record` | Closed union of the eight document kinds (provisioning boxed); auxiliary documents at most 32,768 bytes. Deserialization alone is not authority. |
 | `EvidenceKey` | Fixed provision/lineage/closure/directory/managed/migration namespaces; variable filename components are 64-hex hashes. |
 | `ObservedSlot` | Absent, bounded Bytes/External, or Unavailable. The publisher's shared artifact limit is passed to observe: Installation 16 KiB, each other slot 1 MiB. The adapter must bound allocation/read, not just truncate afterward. |
-| `EvidenceIo` | Trusted synchronous platform boundary; the [private reader](../../desktop/fleet-core/src/windows_creation.rs#L272) stays read-only; the explicit [writer](../../desktop/fleet-core/src/windows_creation/writer.rs#L316) implements effect checks and create-only writes, including bootstrap. No production caller, native route, IPC or public Apply entrypoint exists. 私有 reader 維持唯讀；明確 writer 已提供效果檢查、create-only 寫入與 bootstrap，尚無 production caller、native route、IPC 或公開 Apply 入口。 |
+| `EvidenceIo` | Trusted synchronous platform boundary; the [private reader](../../desktop/fleet-core/src/windows_creation.rs#L299) stays read-only; the explicit [writer](../../desktop/fleet-core/src/windows_creation/writer.rs#L327) implements effect checks and create-only writes, including bootstrap. No production caller, native route, IPC or public Apply entrypoint exists. 私有 reader 維持唯讀；明確 writer 已提供效果檢查、create-only 寫入與 bootstrap，尚無 production caller、native route、IPC 或公開 Apply 入口。 |
 | `WriteFence` | Opaque pre-write login, at most 4096 record hashes and four bounded observations. |
 | `CapturedEvidence` | Opaque guarded receipt/record/observation capture; no deserializer or public constructor. |
 | `Resolution` | Opaque replay result, at most two admissible versions per slot for active Intended recovery. |
