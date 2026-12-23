@@ -79,6 +79,9 @@ class History:
     head: int = 0
     seen: dict[int, dict] = field(default_factory=dict)
     tried: set[int] = field(default_factory=set)
+    # Previews whose detail the host answered without a usable row while detail budget
+    # was left. A later read of the same page key fails the same way.
+    failed: set[int] = field(default_factory=set)
     index: Indexed | None = None
 
     def tail(self, size):
@@ -289,7 +292,14 @@ async def _index(client, sid, history, span, budget, detail_budget):
         out.issue = "archive_unconfirmed"
     out.remaining = max(0, budget.rows)
     out.full = out.remaining >= ROW_LIMIT - (total - head)
-    for index in sorted(out.rows, reverse=True):
+    order = sorted(out.rows, reverse=True)
+    if out.base is not None:
+        # Details next to the indexed span extend it, nearest first. Rows inside the
+        # span were indexed by an earlier read and come last.
+        low, high = out.base
+        order = ([i for i in reversed(order) if i >= high] + [i for i in order if i < low]
+                 + [i for i in order if low <= i < high])
+    for index in order:
         row = out.rows[index]
         if not preview(row) or is_tool(row) or index in history.tried:
             continue
@@ -352,14 +362,18 @@ async def read(
                         if pos is None:
                             continue
                         history.tried.add(history.before + pos)
+                        answered = True
                         try:
                             full = await _detail(client, sid, history.key, history.before + pos, row, budget)
                         except BatError as exc:
                             if isinstance(exc, InvokeError) and _CHANGED in str(exc):
                                 raise
-                            full = None
+                            # A lost connection or timeout says nothing about the row.
+                            full, answered = None, isinstance(exc, InvokeError)
                         if full is not None:
                             rows[pos] = full
+                        elif answered and budget.chunks and budget.remaining:
+                            history.failed.add(history.before + pos)
             if index and history.key and history.windowed and history.issue in (None, "archive_budget"):
                 await _index(client, sid, history, span, index_budget, budget)
         except BatError as exc:

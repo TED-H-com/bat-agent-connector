@@ -134,6 +134,24 @@ async def test_unreadable_page_keeps_the_indexed_span(served, mock):
     assert PAGE not in mock.channels()
 
 
+async def test_older_large_rows_reach_the_index_when_newer_ones_fill_the_detail_budget(served, mock):
+    live = paged(mock, 220)
+    # About six of these previews fit in the detail budget of one read.
+    for i in range(100, 197, 8):
+        live[i]["attachment"] = "a" * 600 * 1024
+    reader = Reader(served, mock)
+    spans = []
+    for _ in range(3):
+        doc = await reader.read()
+        span = session_reading.stored_span(reader.daemon.journal, "h1", SID)
+        spans.append((span["start"], span["end"]))
+        if doc["reading"]["complete"]:
+            break
+    # Each read extends the indexed span past the previews next to it.
+    assert spans == [(149, 220), (109, 220), (0, 220)]
+    assert doc["reading"]["complete"] and doc["reading"]["known_count"] == 220
+
+
 async def test_new_page_key_rescans_from_the_newest_row_and_keeps_receipts(served, mock):
     live = paged(mock)
     reader = Reader(served, mock)

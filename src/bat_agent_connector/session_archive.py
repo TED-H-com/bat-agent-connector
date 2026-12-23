@@ -91,11 +91,14 @@ def transcript_row(row):
 
 
 def live_cursor(cursor):
-    """The paged live part of a source cursor: host page key and the saved span [low, total)."""
+    """The paged live part of a source cursor: host page key, the saved span [low, total)
+    and the rows in it whose previews the host cannot restore."""
     live = cursor.get("live")
     if (isinstance(live, dict) and isinstance(live.get("key"), str) and type(live.get("total")) is int
             and type(live.get("low")) is int and 0 <= live["low"] <= live["total"]
-            and (live.get("first") is None or isinstance(live["first"], str))):
+            and (live.get("first") is None or isinstance(live["first"], str))
+            and isinstance(live.get("omitted", []), list)
+            and all(type(i) is int and live["low"] <= i < live["total"] for i in live.get("omitted", []))):
         return live
     return None
 
@@ -329,7 +332,9 @@ class SessionArchive:
         """Read new rows down to the saved span, then one older batch toward row 0.
 
         Host row indices are stable for one ``remotePage.key``. The span [low, total)
-        under that key is saved; a new key starts again from the newest rows.
+        under that key is saved; a new key starts again from the newest rows. A preview
+        the host answers without a usable detail is omitted for good under that key and
+        listed in the span, so it neither holds the span nor uses later detail budgets.
         Returns (batches, omitted, unconfirmed, live); a failed read keeps the span.
         """
         loop = asyncio.get_running_loop()
@@ -339,16 +344,18 @@ class SessionArchive:
             same = live is not None and h.key == live["key"] and h.before + len(h.rows) >= live["total"]
             return live["total"] if same else None
 
-        def newest(h, low, high=None):
-            return (m for i, m in reversed(list(enumerate(h.rows, h.before)))
-                    if i >= low and (high is None or i < high) and transcript_row(m))
+        def transcript(h, low, high=None):
+            return [m for i, m in enumerate(h.rows, h.before)
+                    if i >= low and (high is None or i < high) and transcript_row(m)]
 
         history = live_history.History()
         try:
             # Rows below the saved total are retained; their previews are not fetched again.
+            # Oldest first: the span grows upward from its total, so the next pass starts
+            # where this pass's detail budget ended.
             history = await asyncio.wait_for(live_history.read(
                 client, sid, limit=LIVE_LIMIT, need=lambda h: floor(h) is None or h.before > floor(h),
-                details=lambda h: newest(h, floor(h) or 0)), READ_TIMEOUT / 6)
+                details=lambda h: transcript(h, floor(h) or 0)), READ_TIMEOUT / 6)
         except BatError:
             # Only the initial state request can fail here. A gone
             # terminal still permits an independent archive read.
@@ -364,28 +371,41 @@ class SessionArchive:
             keep = live if history.state is None or history.issue else None
             return [(live_rows, False)], omitted, bool(history.incomplete or missing), keep
 
-        def batch(pairs, low):
+        def batch(pairs, low, failed):
             source = [(i, m) for i, m in pairs if not live_history.preview(m)]
             rows, omitted, cut = _normalize([m for _, m in source], contiguous=True)
             cut = source[cut][0] if cut is not None else -1
             at = {m["id"]: i for i, m in source if isinstance(m.get("id"), str)}
-            gaps = [i for i, m in pairs if i > cut and i >= low and live_history.preview(m) and transcript_row(m)]
-            return rows, omitted, cut, gaps, lambda above: next((m["id"] for m in rows if at[m["id"]] >= above), None)
+            missing = [i for i, m in pairs if i > cut and i >= low and live_history.preview(m) and transcript_row(m)]
+            # A failed preview would fail again: it is lost, not a gap to retry.
+            lost = {i for i in missing if i in failed}
+            gaps = [i for i in missing if i not in lost]
+            return rows, omitted, cut, gaps, lost, lambda above: next((m["id"] for m in rows if at[m["id"]] >= above), None)
+
+        def settle(span, lost):
+            # Lost rows outside the span are read again with it later.
+            inside = sorted(i for i in lost if span["low"] <= i < span["total"])
+            return {**span, "omitted": inside} if inside else span
 
         end = history.before + len(history.rows)
         start = floor(history)
-        tail, omitted, cut, gaps, oldest = batch(list(enumerate(history.rows, history.before)), start or 0)
+        tail, omitted, cut, gaps, lost, oldest = batch(
+            list(enumerate(history.rows, history.before)), start or 0, history.failed)
         batches = [(tail, False)]
+        # Lost rows of the saved span stay disclosed while its key lasts.
+        lost |= set(live.get("omitted", ())) if start is not None else set()
         if history.issue not in (None, "archive_budget"):
-            return batches, omitted + len(gaps) + max(history.before, cut + 1), True, live
+            low = max(history.before, cut + 1)
+            return batches, omitted + len(gaps) + low + sum(i >= low for i in lost), True, live
         if start is None or history.before > start or cut >= start:
             # First pass, a new host key or more new rows than one pass reads.
             low = max(history.before, cut + 1)
+            lost = {i for i in lost if i >= low}
             span = {"key": history.key, "total": min(gaps, default=end), "low": low, "first": oldest(low)}
-            return batches, omitted + len(gaps) + low, bool(gaps), span
+            return batches, omitted + len(gaps) + low + len(lost), bool(gaps or lost), settle(span, lost)
         span = {"key": history.key, "total": min(gaps, default=end), "low": live["low"],
                 "first": live["first"] or oldest(live["low"])}
-        low, unconfirmed, remaining = span["low"], bool(gaps), deadline - loop.time()
+        low, unconfirmed, remaining = span["low"], bool(gaps or lost), deadline - loop.time()
         if low and remaining > 0:
             # One batch directly below the span: the read seeks past the newer
             # rows when the limit is at most the host total.
@@ -393,21 +413,22 @@ class SessionArchive:
                 window = await asyncio.wait_for(live_history.read(
                     client, sid, offset=end - low, limit=min(LIVE_LIMIT + live_history.PAGE_ROWS, end),
                     need=lambda h: h.key == span["key"] and low - h.before < LIVE_LIMIT,
-                    details=lambda h: newest(h, low - LIVE_LIMIT, low)), remaining)
+                    # Newest first: this batch extends the span downward from its low.
+                    details=lambda h: reversed(transcript(h, low - LIVE_LIMIT, low))), remaining)
             except Exception:
                 window = None
             if window is None or window.key != span["key"]:
                 unconfirmed = True
             else:
                 below = [(i, m) for i, m in enumerate(window.rows, window.before) if i < low][-LIVE_LIMIT:]
-                rows, missed, cut, more, older = batch(below, 0)
+                rows, missed, cut, more, gone, older = batch(below, 0, window.failed)
                 reached = max(below[0][0] if below else low, cut + 1)
                 span["low"] = max([reached] + [i + 1 for i in more])
                 batches.insert(0, (rows, True, span["first"]))
                 span["first"] = older(span["low"]) or span["first"]
-                omitted, gaps, low = omitted + missed, gaps + more, reached
-                unconfirmed = unconfirmed or bool(more) or window.issue not in (None, "archive_budget")
-        return batches, omitted + len(gaps) + low, unconfirmed, span
+                omitted, gaps, low, lost = omitted + missed, gaps + more, reached, lost | gone
+                unconfirmed = unconfirmed or bool(more or gone) or window.issue not in (None, "archive_budget")
+        return batches, omitted + len(gaps) + low + len(lost), unconfirmed, settle(span, lost)
 
     async def capture(self, host, sid):
         binding, identity = self.identity(host, sid)

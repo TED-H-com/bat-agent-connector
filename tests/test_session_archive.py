@@ -537,10 +537,59 @@ async def test_unavailable_newest_detail_does_not_block_older_rows(ready, mock):
     page = read(d)
     assert members(d) == [f"msg-{i}" for i in range(1040)]
     assert page["coverage"]["reason"] == "archive_unconfirmed" and page["coverage"]["omitted_messages"] == 1
-    # Later passes retry only the missing detail.
+    # A detail over the limit fails on every read. Later passes do not request it
+    # again and still disclose the missing row.
     _, pages = await capture_pass(d, mock)
-    assert pages and all(p.get("detail") is not None and p["before"] == 1041 for p in pages)
-    assert not read(d)["coverage"]["source_end_observed"]
+    assert not pages
+    coverage = read(d)["coverage"]
+    assert coverage["reason"] == "archive_unconfirmed" and coverage["omitted_messages"] == 1
+    assert not coverage["source_end_observed"]
+
+
+@pytest.mark.parametrize("unrestorable", [False, True])
+async def test_older_large_rows_are_saved_when_newer_ones_fill_the_detail_budget(ready, mock, unrestorable):
+    d = ready
+    # About six of these previews fit in the detail budget of one read.
+    large = list(range(100, 197, 8))
+    rows = turns(0, 220)
+    for i in large:
+        rows[i]["attachment"] = "a" * 600 * 1024
+    if unrestorable:
+        # Over the 1 MiB detail limit: its detail fails on every read.
+        rows[104]["attachment"] = "a" * 1100 * 1024
+    paged_session(mock, rows)
+    totals, retried = [], []
+    for _ in range(4):
+        _, pages = await capture_pass(d, mock)
+        totals.append(source_cursor(d)["live"]["total"])
+        retried.append(any(p.get("detail") is not None and p["before"] == 105 for p in pages))
+    assert totals == [132 if unrestorable else 148, 180 if unrestorable else 196, 220, 220]
+    assert members(d) == [f"msg-{i}" for i in range(220) if not (unrestorable and i == 104)]
+    # Nothing is left to restore, so the last pass requested no detail at all.
+    assert not any(p.get("detail") is not None for p in pages)
+    coverage = read(d)["coverage"]
+    if unrestorable:
+        assert retried == [True, False, False, False]
+        assert source_cursor(d)["live"]["omitted"] == [104]
+        assert coverage["reason"] == "archive_unconfirmed" and coverage["omitted_messages"] == 1
+        assert not coverage["source_end_observed"]
+    else:
+        assert coverage["source_end_observed"] and coverage["omitted_messages"] == 0
+
+
+async def test_unrestorable_row_below_the_first_window_does_not_stop_the_backfill(ready, mock):
+    d = ready
+    rows = turns(0, 2200)
+    rows[1150]["attachment"] = "a" * 1100 * 1024
+    paged_session(mock, rows)
+    lows = []
+    for _ in range(3):
+        await d.session_archive.capture("h1", SID)
+        lows.append(source_cursor(d)["live"]["low"])
+    assert lows == [1200, 200, 0]
+    assert members(d) == [f"msg-{i}" for i in range(2200) if i != 1150]
+    coverage = read(d)["coverage"]
+    assert coverage["reason"] == "archive_unconfirmed" and coverage["omitted_messages"] == 1
 
 
 async def test_batch_byte_limit_leaves_older_rows_for_the_next_pass(ready, mock):
