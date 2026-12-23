@@ -474,3 +474,10 @@ read the original receipt and repair audit storage; do not send it again. Unknow
 results retain the original operation/key/actor and require its existing readback.
 Intent audit failure before dispatch still refuses that effect. No historical
 `REFUSED` row is reclassified. This adds no capability, action, scope or schema.
+
+Remote resource usage keeps `features.pm_resources.version=1`, advertises
+`remote_collection=true` and `remote_hosts={transport:"ssh_pull",helper_version:1}`.
+Resource rows add `host` (configured Fleet host or null), use `host_kind=fleet_host`
+and `host_id=host` for remote sources, and retain central server IDs for local rows.
+Daily bucket series add `host`. `host_unreachable` withholds metrics and series;
+see [remote usage collection](remote-usage-collection.md) for limits and privacy.

@@ -319,8 +319,10 @@ class TaskDaemon:
         self.ops.context["attempt_result_collector"] = self.result_collector
         from .deploy_status import DeployStatus
         from .usage_collector import UsageCollector
+        from .usage_host import UsageHost
         self.deploy_status = DeployStatus(config.deploy_status)
-        self.usage_collector = UsageCollector(self.journal, config.usage)
+        self.usage_collector = UsageCollector(self.journal, config.usage,
+            UsageHost(self.adapter.verifier.settings.ssh_hosts))
         self.ops.context["usage_collector"] = self.usage_collector
         from .session_history import HistoryCollector
         self.history_collector = HistoryCollector(self.journal, config.session_history)
