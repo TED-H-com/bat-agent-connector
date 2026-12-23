@@ -1146,8 +1146,17 @@ class TaskDaemon:
                     continue
                 active = self._active_ticks.get(tid)
                 if active is None or active.done():
-                    self._active_ticks[tid] = asyncio.create_task(self._tick_task(tid))
+                    tick = asyncio.create_task(self._tick_task(tid))
+                    self._active_ticks[tid] = tick
+                    tick.add_done_callback(lambda done, k=tid: self._tick_finished(k, done))
             await asyncio.sleep(2)
+
+    def _tick_finished(self, task_id: str, tick: asyncio.Task) -> None:
+        # Only running ticks stay visible, so a managed stop is not refused by finished work.
+        if self._active_ticks.get(task_id) is tick:
+            del self._active_ticks[task_id]
+        if not tick.cancelled() and tick.exception() is not None:
+            logging.warning("Task %s tick failed: %s", task_id[:8], type(tick.exception()).__name__)
 
     async def _push_loop(self):
         """Separate from task ticks so a slow callback never delays coordination."""

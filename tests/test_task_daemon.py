@@ -1,9 +1,13 @@
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 
-from bat_agent_connector.config import parse_config
+from bat_agent_connector import api_auth, task_daemon
+from bat_agent_connector.browser_sessions import BrowserSessions
+from bat_agent_connector.config import Config, parse_config
 from bat_agent_connector.task_daemon import TaskDaemon
+from tests.test_api_v1 import http, token
 
 
 @pytest.fixture
@@ -120,3 +124,113 @@ async def test_task_daemon_worker(mock_daemon, monkeypatch):
     # Check that it called _tick_task for both tasks
     assert len(tick_calls) == 2
     assert set(tick_calls) == {"task_1", "task_2"}
+
+
+async def within(awaitable, what):
+    try:
+        return await asyncio.wait_for(awaitable, 30)
+    except asyncio.TimeoutError as exc:
+        raise AssertionError(f"timed out waiting for {what}") from exc
+
+
+async def next_pause(pauses, loop, what):
+    """The loop's next pause, or a failure naming why the loop ended instead."""
+    getter = asyncio.ensure_future(pauses.get())
+    done, _ = await asyncio.wait({getter, loop}, timeout=30, return_when=asyncio.FIRST_COMPLETED)
+    if getter in done:
+        return getter.result()
+    getter.cancel()
+    if loop.done():
+        raise AssertionError(f"loop ended before {what}: {type(loop.exception()).__name__}")
+    raise AssertionError(f"timed out waiting for {what}")
+
+
+def paused_sleep(monkeypatch, module):
+    """Replace only this module's sleep: each pause is reported and waits for the test."""
+    pauses, proceed = asyncio.Queue(), asyncio.Queue()
+
+    async def pause(seconds):
+        pauses.put_nowait(seconds)
+        await proceed.get()
+
+    monkeypatch.setattr(module, "asyncio", SimpleNamespace(
+        **{name: getattr(asyncio, name) for name in dir(asyncio) if name != "sleep"}, sleep=pause))
+    return pauses, proceed
+
+
+@pytest.fixture
+async def managed(tmp_path):
+    d = TaskDaemon(Config(hosts={}), tmp_path / "state" / "tasks.db")
+    bearer = token(d, "desktop-test", *api_auth.SCOPES)
+    d.managed_installation = {"installation_id": "test", "actor": "desktop-test", "runtime_version": "test"}
+    d.api.browser_sessions = BrowserSessions(d, tmp_path, "test")
+    d.managed_stop = asyncio.Event()
+    server = await asyncio.start_server(d._handle, "127.0.0.1", 0)
+    try:
+        yield d, bearer, server.sockets[0].getsockname()[1]
+    finally:
+        server.close()
+        await server.wait_closed()
+        await d.fleet.close()
+        await d.inventory.close()
+        d.journal.close()
+        d.release_owner()
+
+
+async def test_managed_stop_waits_only_for_running_task_ticks(managed, monkeypatch):
+    d, bearer, port = managed
+    pauses, _ = paused_sleep(monkeypatch, task_daemon)
+    task = d.journal.submit(project="p", host="h1", workspace="w", original_words="finish",
+                            idempotency_key="managed-stop-finish")
+    terminal, release = asyncio.Event(), asyncio.Event()
+
+    async def tick(task_id):
+        d.journal.change(task_id, "failed", fields={"result": "FixtureFinished"})
+        terminal.set()
+        await release.wait()
+
+    monkeypatch.setattr(d.coordinator, "tick", tick)
+    worker = asyncio.create_task(d._worker())
+    try:
+        await next_pause(pauses, worker, "the first worker pause")
+        await within(terminal.wait(), "the task tick to record its terminal state")
+        running = d._active_ticks[task["task_id"]]
+        status, body = await http(port, "POST", "/api/v1/managed/stop", tok=bearer, body={})
+        assert status == 409 and body["error"] == {"code": "SERVICE_BUSY", "message": "current work is still running"}
+        assert not d.managed_stop.is_set()
+        release.set()
+        await within(asyncio.gather(running, return_exceptions=True), "the released task tick")
+        status, body = await http(port, "POST", "/api/v1/managed/stop", tok=bearer, body={})
+        assert status == 200 and body == {"protocol": 1, "stopped": True}
+        assert d.journal.get(task["task_id"])["state"] == "failed"
+    finally:
+        release.set()
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+
+
+async def test_escaped_tick_failure_is_logged_once_and_leaves_active_ticks(managed, monkeypatch, caplog):
+    d, _, _ = managed
+    pauses, _ = paused_sleep(monkeypatch, task_daemon)
+    task = d.journal.submit(project="p", host="h1", workspace="w", original_words="escape",
+                            idempotency_key="escaped-tick")
+    fail = asyncio.Event()
+
+    async def tick(_task_id):
+        await fail.wait()
+        raise RuntimeError("private tick detail")
+
+    monkeypatch.setattr(d, "_tick_task", tick)
+    worker = asyncio.create_task(d._worker())
+    try:
+        await next_pause(pauses, worker, "the first worker pause")
+        running = d._active_ticks[task["task_id"]]
+        fail.set()
+        await within(asyncio.gather(running, return_exceptions=True), "the failing task tick")
+        assert task["task_id"] not in d._active_ticks
+    finally:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+    records = [r for r in caplog.records if "RuntimeError" in r.getMessage()]
+    assert len(records) == 1 and task["task_id"][:8] in records[0].getMessage()
+    assert "private tick detail" not in caplog.text

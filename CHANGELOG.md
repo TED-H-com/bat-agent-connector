@@ -12,6 +12,11 @@
   that was slow to stop kept running when the run was cancelled during its five-second shutdown
   wait. The Goose version check now stops its process when it is cancelled and reads at most
   64 KiB.
+- **Stop background service** and Connector upgrades can now stop the owned service after it
+  has worked on a task. Before, once the service had run any task, every stop was refused as busy
+  ("current work is still running") for as long as that service process ran, even when every task
+  had finished. A task step that ends with an unexpected error is now logged with the error type and
+  the task's short ID.
 - A task that finished because the trusted tests passed on its clean candidate now counts as
   verified work in the PM workload observation. Before, every such task was reported as
   `task_not_verified` and its ended session could not be kept as history, because the check still
