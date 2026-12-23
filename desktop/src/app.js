@@ -3632,7 +3632,7 @@ async function viewOperation(main, id) {
       const refs = op.external_refs || {};
       const retainedCheckpoint = op.action === "checkpoint.continue" && op.status === "failed" &&
         ["CHECKPOINT_STAGING_RETAINED", "CHECKPOINT_DESTINATION_APPEARED"].includes(op.error_code);
-      const reason = retainedCheckpoint ? t("error_code_" + op.error_code) : startRefusal(op, t) || op.status_reason;
+      const reason = retainedCheckpoint ? t("error_code_" + op.error_code) : op.status_reason;
       const retry = refs.merged_sha && op.action === "delivery.merge_and_deploy" && op.status === "failed"
         ? h("button", { class: "primary", onclick: async () => {
           let sourceRefresh = true;

@@ -1,4 +1,5 @@
 import {clientActionCode, clientActionReason, clientActionMessageKey} from './central-service-status.js';
+import {joinLabel} from './label-text.js';
 
 // Only client-created messages may become a summary without a known error code.
 // Server diagnostics and programming errors remain behind Details.
@@ -54,4 +55,8 @@ const startErrors = new Set(['AGENT_NOT_OFFERED', 'AGENT_NOT_INSTALLED', 'AGENT_
 export function startRefusal(operation, t) {
   const code = operation?.error_code ?? operation?.error?.code;
   return startErrors.has(code) ? t('error_code_' + code) : '';
+}
+
+export function startDialogReason(operation, t) {
+  return joinLabel([startRefusal(operation, t), operation?.status_reason]);
 }

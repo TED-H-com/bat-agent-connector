@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- When a start is refused, the Dashboard now shows an English or Traditional Chinese explanation
+  alongside the operation's recorded reason in the start dialog.
 - Antigravity and Grok are marked as previews: agent pickers that start, hand off or run work show
   "Antigravity (preview)" and "Grok (preview)" (「試演模式」 in Traditional Chinese), and the CLI
   `--agent` help says they are previews that the host's Better Agent Terminal must offer.

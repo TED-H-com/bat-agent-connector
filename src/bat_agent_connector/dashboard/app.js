@@ -11615,7 +11615,7 @@ var init_i18n = __esmMin((() => {
 			error_code_CLAUDE_TURN_IDS_NOT_OFFERED: "這台主機未提供 Claude 工作階段的回合識別碼，批次執行與維護修復需要這項資訊。未送出啟動要求。可將工作包當作單一工作階段啟動，或改選 Codex。",
 			error_code_AGENT_NOT_INSTALLED: "這台主機尚未安裝所選的代理，或找不到執行檔。未送出啟動要求。",
 			error_code_START_SESSION_MISMATCH: "主機回報的工作階段與要求不符。已保留工作階段，未送出指示。請查看原始操作。",
-			error_code_CONFINEMENT_UNSUPPORTED: "這台主機無法依要求隔離工作階段。以隔離模式啟動 Antigravity 或 Grok 需要 Connector 已驗證的主機帳號。",
+			error_code_CONFINEMENT_UNSUPPORTED: "這台主機無法提供此工作階段所需的隔離。以隔離模式啟動 Antigravity 或 Grok 需要 Connector 已驗證的主機帳號；接替的工作階段也必須保留前一個工作階段的受保護資料夾。",
 			error_code_CONFINEMENT_MISMATCH: "工作階段的權限設定與記錄的隔離設定不符，Connector 已停止處理。請先查看原始操作。",
 			error_code_CONFINEMENT_START_UNSETTLED: "Connector 目前無法確認此工作階段先前的啟動結果。請查看原始操作的結果，不要重新啟動。",
 			error_code_CONFINEMENT_RAISE_REFUSED: "此工作階段處於隔離模式，無法放寬權限，已拒絕這項變更。請維持目前的權限。",
@@ -13521,7 +13521,7 @@ var init_i18n = __esmMin((() => {
 			error_code_CLAUDE_TURN_IDS_NOT_OFFERED: "This host does not provide turn IDs for Claude sessions. Batches and maintenance repairs need them. No start request was sent. Start the package as a single session or choose Codex.",
 			error_code_AGENT_NOT_INSTALLED: "The selected agent is not installed or could not be found on this host. No start request was sent.",
 			error_code_START_SESSION_MISMATCH: "The host reported an unexpected session. The session was kept and no instructions were sent. Check the original operation.",
-			error_code_CONFINEMENT_UNSUPPORTED: "The host cannot provide the requested confinement. Antigravity and Grok require a verified host account for a confined start.",
+			error_code_CONFINEMENT_UNSUPPORTED: "The host cannot provide the confinement this session requires. A confined Antigravity or Grok start needs a host account verified by Connector, and a replacement session must keep its predecessor's protected folders.",
 			error_code_CONFINEMENT_MISMATCH: "The session's permission settings differ from the confinement recorded for it, so Connector did not continue. Check the original operation first.",
 			error_code_CONFINEMENT_START_UNSETTLED: "Connector cannot yet confirm how an earlier start of this session ended. Check the original operation for its result instead of starting again.",
 			error_code_CONFINEMENT_RAISE_REFUSED: "This session is confined, and a confined session cannot receive wider permissions. The change was refused. Keep the current permissions.",
@@ -17214,6 +17214,27 @@ function icon(name, { label, size = 16 } = {}) {
 	}
 	return svg;
 }
+// src/label-text.js
+var SENTINEL = /^(?:undefined|null|nan|\[object object\])$/i;
+function labelSegment(value) {
+	if (typeof value === "string") {
+		const text = value.trim();
+		return text && !SENTINEL.test(text) ? text : "";
+	}
+	if (typeof value === "number") return Number.isFinite(value) ? String(value) : "";
+	if (typeof value === "boolean") return value ? "true" : "false";
+	return "";
+}
+function firstLabel(...values) {
+	for (const value of values) {
+		const text = labelSegment(value);
+		if (text) return text;
+	}
+	return "";
+}
+function joinLabel(parts, separator = " · ") {
+	return parts.map(labelSegment).filter(Boolean).join(separator);
+}
 // src/error-presentation.js
 var ApiError = class extends Error {
 	constructor(status, code, message, { localized = false } = {}) {
@@ -17286,6 +17307,9 @@ var startErrors = new Set([
 function startRefusal(operation, t) {
 	const code = operation?.error_code ?? operation?.error?.code;
 	return startErrors.has(code) ? t("error_code_" + code) : "";
+}
+function startDialogReason(operation, t) {
+	return joinLabel([startRefusal(operation, t), operation?.status_reason]);
 }
 // src/ui/sheet-history.js
 function sheetHistory({ show, hide, canRestore = () => true }) {
@@ -20789,27 +20813,6 @@ function stackDailyBuckets(buckets, now = new Date(), bounds) {
 			};
 		})
 	};
-}
-// src/label-text.js
-var SENTINEL = /^(?:undefined|null|nan|\[object object\])$/i;
-function labelSegment(value) {
-	if (typeof value === "string") {
-		const text = value.trim();
-		return text && !SENTINEL.test(text) ? text : "";
-	}
-	if (typeof value === "number") return Number.isFinite(value) ? String(value) : "";
-	if (typeof value === "boolean") return value ? "true" : "false";
-	return "";
-}
-function firstLabel(...values) {
-	for (const value of values) {
-		const text = labelSegment(value);
-		if (text) return text;
-	}
-	return "";
-}
-function joinLabel(parts, separator = " · ") {
-	return parts.map(labelSegment).filter(Boolean).join(separator);
 }
 // src/global-labels.js
 init_i18n();
@@ -72754,7 +72757,7 @@ function sessionStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatus, 
 		result.replaceChildren();
 		if (!allowed()) result.append(h("p", { class: "muted" }, t("start_unavailable")));
 		if (!fixed) return;
-		const reason = startRefusal(operation, t) || operation?.status_reason;
+		const reason = startDialogReason(operation, t);
 		result.append(h("p", {}, operation ? opStatus(operation) : t(saved.intent.refused ? "start_refused" : "start_unknown"), " ", saved.intent.operation_id ? h("a", { href: `#/op/${saved.intent.operation_id}` }, t("permissions_details")) : null, reason ? ` · ${reason}` : ""));
 		result.append(h("p", { class: "muted" }, t("start_fixed")));
 		if (!saved.intent.request || !saved.intent.key) result.append(h("p", { class: "error" }, t("permissions_damaged")));
@@ -73570,7 +73573,7 @@ function orchestrationPanel({ h, t, api, caps, guard, ready, errorBox, opStatus,
 		if (!allowed()) result.append(h("p", { class: "muted" }, t("orch_unavailable", { scopes: scopes(mode).join(" + ") })));
 		if (!saved.intent) return;
 		const intent = saved.intent;
-		const reason = startRefusal(operation, t) || operation?.status_reason;
+		const reason = startDialogReason(operation, t);
 		result.append(h("p", {}, operation ? operation.status === "waiting_external" ? t("orch_waiting_children") : opStatus(operation) : t(intent.refused ? "start_refused" : "start_unknown"), " ", ...intent.operation_id ? [h("a", { href: `#/op/${intent.operation_id}` }, t("permissions_details"))] : [], reason ? ` · ${reason}` : ""));
 		result.append(h("p", { class: "muted" }, t("orch_fixed")));
 		if (!intent.request || !intent.key) result.append(h("p", { class: "error" }, t("permissions_damaged")));
@@ -74160,7 +74163,7 @@ function repositoryStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatu
 		if (!allowed()) outcome.append(h("p", { class: "muted" }, t("pub_unavailable")));
 		else if (!bindings().length && !fixed) outcome.append(h("p", { class: "muted" }, t(project ? "dispatch_no_bindings" : "pub_no_bindings")));
 		if (!fixed) return;
-		const reason = startRefusal(operation, t) || operation?.status_reason;
+		const reason = startDialogReason(operation, t);
 		outcome.append(h("p", {}, operation ? opStatus(operation) : t(saved.intent.refused ? "start_refused" : "start_unknown"), " ", saved.intent.operation_id ? h("a", { href: `#/op/${saved.intent.operation_id}` }, t("permissions_details")) : null, reason ? ` · ${reason}` : ""), h("p", { class: "muted" }, t("pub_fixed")));
 		if (!original || !saved.intent.key) outcome.append(h("p", { class: "error" }, t("permissions_damaged")));
 		if (original?.params.artifacts?.length) outcome.append(h("p", { class: "muted" }, t("dispatch_fixed_inputs")), h("ul", { class: "dispatch-fixed-inputs" }, ...original.params.artifacts.map((r) => h("li", {}, `${r.artifact_id} · r${r.revision} · ${r.digest}`))));
@@ -81840,7 +81843,7 @@ async function viewOperation(main, id) {
 			}
 			const refs = op.external_refs || {};
 			const retainedCheckpoint = op.action === "checkpoint.continue" && op.status === "failed" && ["CHECKPOINT_STAGING_RETAINED", "CHECKPOINT_DESTINATION_APPEARED"].includes(op.error_code);
-			const reason = retainedCheckpoint ? t("error_code_" + op.error_code) : startRefusal(op, t) || op.status_reason;
+			const reason = retainedCheckpoint ? t("error_code_" + op.error_code) : op.status_reason;
 			const retry = refs.merged_sha && op.action === "delivery.merge_and_deploy" && op.status === "failed" ? h("button", {
 				class: "primary",
 				onclick: async () => {

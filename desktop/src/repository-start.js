@@ -1,4 +1,4 @@
-import {startRefusal} from './error-presentation.js';
+import {startDialogReason} from './error-presentation.js';
 import {SESSION_KINDS, agentOptions} from './session-agents.js';
 // One explicitly published head and one new managed session. Central owns every effect.
 import {composerShortcut} from './composer-shortcut.js';
@@ -280,7 +280,7 @@ export function repositoryStartPanel({h, t, api, caps, guard, ready, errorBox, o
     if (!allowed()) outcome.append(h('p', {class: 'muted'}, t('pub_unavailable')));
     else if (!bindings().length && !fixed) outcome.append(h('p', {class: 'muted'}, t(project ? 'dispatch_no_bindings' : 'pub_no_bindings')));
     if (!fixed) return;
-    const reason = startRefusal(operation, t) || operation?.status_reason;
+    const reason = startDialogReason(operation, t);
     outcome.append(h('p', {}, operation ? opStatus(operation) : t(saved.intent.refused ? 'start_refused' : 'start_unknown'), ' ',
       saved.intent.operation_id ? h('a', {href: `#/op/${saved.intent.operation_id}`}, t('permissions_details')) : null,
       reason ? ` · ${reason}` : ''), h('p', {class: 'muted'}, t('pub_fixed')));

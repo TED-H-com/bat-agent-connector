@@ -1,4 +1,4 @@
-import {startRefusal} from './error-presentation.js';
+import {startDialogReason} from './error-presentation.js';
 import {SESSION_KINDS, agentOptions} from './session-agents.js';
 import {skeleton} from './ui/components.js';
 // One fixed standalone start. Reload and events only read accepted operations.
@@ -203,7 +203,7 @@ export function sessionStartPanel({h, t, api, caps, guard, ready, errorBox, opSt
     result.replaceChildren();
     if (!allowed()) result.append(h("p", {class: "muted"}, t("start_unavailable")));
     if (!fixed) return;
-    const reason = startRefusal(operation, t) || operation?.status_reason;
+    const reason = startDialogReason(operation, t);
     result.append(h("p", {}, operation ? opStatus(operation) : t(saved.intent.refused ? "start_refused" : "start_unknown"), " ",
       saved.intent.operation_id ? h("a", {href: `#/op/${saved.intent.operation_id}`}, t("permissions_details")) : null,
       reason ? ` · ${reason}` : ""));
