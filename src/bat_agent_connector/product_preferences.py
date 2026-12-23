@@ -198,7 +198,8 @@ def _programs(raw):
 
 def _merge_agents(presets, programs):
     if "agents" not in programs:
-        return presets
+        # Antigravity and Grok are previews: only the host's own program listing offers them.
+        return {**presets, "agents": [row for row in presets.get("agents", []) if row["id"] not in PROGRAM_KINDS]}
     # The Claude row carries no stale flag (pickers would disable Claude), so a kept listing adds no turn IDs.
     claude = programs.get("claude_turn_ids")
     named = {"turn_ids": claude} if type(claude) is bool and not programs["stale"] else {}

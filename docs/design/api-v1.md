@@ -287,7 +287,8 @@ Host-account verdict 另含 `checked_uid` 與 `channel`：status、method=sudo_e
 因此清單沿用上次的資料或無法讀取時，Claude 項目不回傳 `turn_ids`。
 清單與 preset 分開快取 30 秒，綁定主機來源，`refresh=1` 會重新讀取。
 合併後的 `observed_at` 取較早的觀測時間，任一來源過期時目錄也標示 `stale`。
-沒有清單或回覆格式錯誤且沒有可沿用資料時，仍回傳原本的 preset 目錄。
+沒有清單或回覆格式錯誤且沒有可沿用資料時，仍回傳原本的 preset 目錄，但不含 Antigravity
+與 Grok：這兩個預覽代理只在主機的清單提供時列出。
 目錄不代表已登入、已授權或可用的模型，送出前仍會重新核對主機與指定的 preset。
 
 Dashboard 依 start_effect 選啟動提示，不把所有非 verified status 當成 blocked、不在 JS 複製 reason 清單。Fallback／refusal 保留 reason code；Codex 保留原 sandbox 提示，refused 時先顯示拒絕。

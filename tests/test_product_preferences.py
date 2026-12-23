@@ -242,6 +242,22 @@ async def test_missing_program_listing_preserves_preset_catalog(program_host, da
     assert not catalog["stale"] and catalog["reason"] is None
 
 
+@pytest.mark.parametrize("failure", ["unsupported", "malformed"])
+async def test_without_the_program_listing_preview_agents_are_not_offered(program_host, daemon, failure):
+    program_host.handlers["agent:list-presets"] = lambda _: [
+        {"id": "claude-code", "name": "Host Claude"}, {"id": "codex-agent", "name": "Host Codex"},
+        {"id": "agy-agent", "name": "Host Antigravity"}, {"id": "grok-agent-worktree", "name": "Host Grok"}]
+    if failure == "unsupported":
+        del program_host.bac.features["agents"]
+        await daemon.fleet.client("h1").close()
+    else:
+        program_host.bac.agents[0]["available"] = 1
+    catalog = (await preferences.read(daemon.ops, PERSON, "h1"))["agent_catalog"]
+    # A preset alone says nothing about whether the host can run Antigravity or Grok.
+    assert catalog["agents"] == [{"id": "claude", "label": "Host Claude"}, {"id": "codex", "label": "Host Codex"}]
+    assert catalog["status"] == "available" and not catalog["stale"] and catalog["reason"] is None
+
+
 async def test_program_cache_expires_and_failed_refresh_preserves_stale_rows(program_host, daemon):
     async def catalog(**options):
         return (await preferences.read(daemon.ops, PERSON, "h1", **options))["agent_catalog"]
