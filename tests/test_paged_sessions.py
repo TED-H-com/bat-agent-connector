@@ -492,3 +492,38 @@ async def test_live_prompt_cannot_fill_a_gap_in_older_archive(mock, fleet_factor
     client = fleet_factory().client("h1")
     snap = await triage.session_snapshot(client, {"id": SID}, mock.metas[SID])
     assert await lifecycle._first_user_prompt(client, SID, snap["messages"]) is None
+
+
+async def test_failed_state_reload_preserves_history_change(mock, fleet_factory):
+    paged(mock)
+
+    def refresh_failed(params):
+        raise ValueError("Earlier history unavailable. Reopen the original transcript.")
+
+    def changed(params):
+        mock.handlers[STATE] = refresh_failed
+        raise ValueError("History changed. Reload the session.")
+
+    mock.handlers[PAGE] = changed
+    page = await read(fleet_factory(), index_reading=True)
+    assert page["history_issue"] == "history_changed"
+    assert not page["_reading_index"]["complete"]
+    assert mock.channels().count(STATE) == 2
+    assert not page["messages"] and ARCHIVE not in mock.channels()
+
+
+async def test_invalid_message_id_cannot_break_observation(mock, fleet_factory, controller_context):
+    paged(mock)[-1]["id"] = []
+    page = await read(fleet_factory(), index_reading=True)
+    observed = session_reading.observe(controller_context[0], READER, page)
+    assert not observed["reading"]["complete"]
+    assert "reading" not in observed["messages"][-1]
+    assert PAGE not in mock.channels()
+
+
+async def test_unreadable_tool_summary_ends_with_clip_marker(mock, fleet_factory):
+    live = paged(mock, 1)
+    live[0] = {"id": "tool", "toolName": "Read", "input": {}, "result": "z" * 9500, "denyReason": "denied"}
+    mock.unavailable_rows.add((SID, 0))
+    page = await read(fleet_factory(), include_tools=True, max_chars=15000, max_message_chars=15000)
+    assert page["messages"][0]["text"].endswith(" …[+0 chars]")

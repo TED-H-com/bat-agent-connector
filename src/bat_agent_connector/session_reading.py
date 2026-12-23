@@ -144,7 +144,8 @@ def observe(journal, principal, response, *, generation=None):
                     (host, sid, int(snapshot["complete"]), time.time(), generation))
         indexed = {message["id"]: message for message in snapshot["messages"]}
         for message in response["messages"]:
-            source = indexed.get(message.get("id"))
+            mid = message.get("id")
+            source = indexed.get(mid) if isinstance(mid, str) else None
             if source and message.get("role") != "tool":
                 marked = journal.db.execute("""SELECT 1 FROM session_message_reads
                     WHERE principal_id=? AND host=? AND session_id=? AND message_id=? AND revision=?""",

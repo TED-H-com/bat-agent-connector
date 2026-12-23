@@ -26,7 +26,10 @@ def preview(row: dict) -> bool:
 
 def _clip_preview(row: dict) -> None:
     # BAT sends no original length. Zero denotes an unknown number of missing characters.
-    key = "result" if is_tool(row) else "content"
+    key = "content"
+    if is_tool(row):
+        # The tool summary renders a denial after the result.
+        key = "denyReason" if isinstance(row.get("denyReason"), str) and row["denyReason"] else "result"
     value = row.get(key)
     text = value if isinstance(value, str) else ""
     row[key] = text.removesuffix("…") + " …[+0 chars]"
@@ -184,7 +187,12 @@ async def read(
     """Read one version. Only a stale cursor permits one fresh state request."""
     budget = _Budget(rows=limit)
     for attempt in range(2):
-        state = await client.invoke("claude:get-session-state", {"sessionId": sid})
+        try:
+            state = await client.invoke("claude:get-session-state", {"sessionId": sid})
+        except BatError:
+            if attempt:
+                return History(windowed=True, issue="history_changed")
+            raise
         if not isinstance(state, dict):
             return History(windowed=True, issue="history_changed") if attempt else History()
         source = state.get("messages") or []

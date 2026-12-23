@@ -351,3 +351,15 @@ async def test_capture_discloses_live_cap_and_unavailable_detail(ready, mock):
     assert not page["coverage"]["source_end_observed"]
     assert page["coverage"]["omitted_messages"] == 42
     assert page["messages"][-1]["id"] == "msg-1039"
+
+
+async def test_legacy_absent_state_preserves_confirmed_archive(ready, mock):
+    def missing(params):
+        raise ValueError("Session is no longer loaded")
+
+    mock.handlers["claude:get-session-state"] = missing
+    mock.archives[SID] = [msg(1)]
+    await ready.session_archive.capture("h1", SID)
+    page = read(ready)
+    assert page["coverage"]["source_end_observed"]
+    assert page["messages"][0]["id"] == "msg-1"

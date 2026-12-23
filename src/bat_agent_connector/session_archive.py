@@ -13,6 +13,7 @@ import time
 from collections import Counter
 
 from . import live_history, service
+from .errors import BatError
 from .fleet import Fleet
 from .operations import OperationError
 from .summarize import summarize_message
@@ -317,8 +318,11 @@ class SessionArchive:
                             live_history.read(client, sid, limit=LIVE_LIMIT, details=lambda h: (
                                 m for m in reversed(h.rows) if m.get("role") in ("user", "assistant")
                             )), READ_TIMEOUT / 6)
+                    except BatError:
+                        # Only the initial state request can fail here. A gone
+                        # terminal still permits an independent archive read.
+                        pass
                     except Exception:
-                        # A gone live terminal does not prevent archive reads.
                         history.issue = "archive_unconfirmed"
                 confirmed = True
                 evidence = {"batches": [], "omitted": 0, "clipped": 0}
