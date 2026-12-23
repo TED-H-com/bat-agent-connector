@@ -9,6 +9,7 @@ import inspect
 import json
 import re
 import ssl
+import uuid
 from collections.abc import Callable
 from typing import Any
 
@@ -556,6 +557,73 @@ class MockBac:
         return negotiated
 
 
+# BAT 3.2.22 remote_history.rs and remote_tool_preview.rs
+_STALE = "History changed. Reload the session."
+_UNAVAILABLE = "Earlier history unavailable. Reopen the original transcript."
+
+
+def _encoded(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def _compact_tool(row):
+    remaining = 32 * 1024
+    marker = "\n… [mobile preview] …\n".encode()
+
+    def preview(value):
+        nonlocal remaining
+        if isinstance(value, list):
+            return [preview(item) for item in value]
+        if isinstance(value, dict):
+            return {k: preview(v) for k, v in value.items()}
+        if not isinstance(value, str) or "data:image/" in value:
+            return value
+        data = value.encode()
+        if len(data) <= 256:
+            return value
+        limit = max(len(marker), min(8192, remaining))
+        if len(data) > limit:
+            avail = limit - len(marker)
+            head = data[:avail * 3 // 4].decode(errors="ignore")
+            tail = data[len(data) - avail // 4:].decode(errors="ignore")
+            value = head + marker.decode() + tail
+        remaining = max(0, remaining - len(value.encode()))
+        return value
+
+    flags = {}
+    for field in ("input", "result"):
+        value = preview(row.get(field))
+        flags[field] = value != row.get(field)
+        if flags[field]:
+            row[field] = value
+    if any(flags.values()):
+        row["payloadPreview"] = flags
+
+
+def _history_row(source, key, index):
+    row = copy.deepcopy(source)
+    if "toolName" in row and "input" in row and row.get("channel") not in {
+        "agent:permission-request", "claude:permission-request", "agent:ask-user", "claude:ask-user",
+    }:
+        _compact_tool(row)
+    if len(_encoded(row)) > 512 * 1024:
+        fields = ("id", "sessionId", "parentToolUseId", "timestamp", "role", "toolName", "status")
+        row = {k: row[k] for k in fields if k in row and len(_encoded(row[k])) <= 4096}
+        if "toolName" in source:
+            row.update(input={}, payloadPreview={"input": True, "result": True})
+        else:
+            content = source.get("content")
+            row["content"] = (content[:4096] if isinstance(content, str) else "") + "…"
+    elif "payloadPreview" not in row:
+        return row
+    row["remoteDetail"] = {"key": key, "index": index}
+    return row
+
+
+def _unsigned(value):
+    return type(value) is int and 0 <= value < 2**64
+
+
 class MockBat:
     def __init__(self, token: str = TOKEN, protocol: str = "bat-remote/v2",
                  *, bac: bool = False) -> None:
@@ -627,6 +695,9 @@ class MockBat:
             "sess-codex-0002": {"cwd": "/srv/demo", "isStreaming": True, "lastDataAt": 1_790_000_100_000},
             "sess-unload-0003": None,
         }
+        self.paged_sessions: set[str] = set()
+        self.unavailable_rows: set[tuple[str, int]] = set()
+        self._histories: dict[str, tuple[list, str]] = {}
         self.states: dict[str, dict] = {
             "sess-claude-0001": {
                 "isStreaming": False,
@@ -791,6 +862,53 @@ class MockBat:
     def channels(self) -> list[str]:
         return [f["channel"] for f in self.invokes]
 
+    def history(self, params, *, state=False):
+        sid = params["sessionId"]
+        source = self.states[sid]
+        rows = source["messages"]
+        if sid not in self._histories or self._histories[sid][0] is not rows:
+            self._histories[sid] = rows, uuid.uuid4().hex
+        key = self._histories[sid][1]
+        end, limit = len(rows), 120
+        if state:
+            if params.get("probeOnly") is True:
+                return {"sessionId": sid}
+        else:
+            end = params.get("before")
+            if params.get("key") != key or not _unsigned(end) or end > len(rows):
+                raise ValueError(_STALE)
+            offset = params.get("detail")
+            if _unsigned(offset):
+                if not end:
+                    raise ValueError(_STALE)
+                if (sid, end - 1) in self.unavailable_rows:
+                    raise ValueError(_UNAVAILABLE)
+                data = _encoded(rows[end - 1])
+                if offset >= len(data) or data[offset] & 0xC0 == 0x80:
+                    raise ValueError(_STALE)
+                chunk = data[offset:offset + 65536].decode(errors="ignore")
+                pos = offset + len(chunk.encode())
+                return {"text": chunk, "next": pos, "done": pos == len(data)}
+            if _unsigned(params.get("limit")):
+                limit = max(1, min(limit, params["limit"]))
+        messages = []
+        remaining = 1024 * 1024 - 1024
+        for i in reversed(range(max(0, end - limit), end)):
+            if not state and (sid, i) in self.unavailable_rows:
+                raise ValueError(_UNAVAILABLE)
+            row = _history_row(rows[i], key, i)
+            remaining -= len(_encoded(row)) + 1
+            if remaining < 0:
+                break
+            messages.append(row)
+        messages.reverse()
+        start = end - len(messages)
+        if state:
+            if messages:
+                messages[0]["remotePage"] = {"key": key, "before": start, "total": end}
+            return dict(copy.deepcopy({k: v for k, v in source.items() if k != "messages"}), messages=messages)
+        return {"start": start, "end": end, "messages": messages, "hasMore": start > 0}
+
     # ------------------------------------------------------------------ channels
     def dispatch(self, ch: str, p: dict) -> Any:
         if ch in self.handlers:
@@ -812,6 +930,8 @@ class MockBat:
             return True
         if ch == "claude:get-session-meta":
             return copy.deepcopy(self.metas.get(sid))
+        if sid in self.paged_sessions and ch in ("claude:get-session-state", "claude:remote-history"):
+            return self.history(p, state=ch == "claude:get-session-state")
         if ch == "claude:get-session-state":
             return copy.deepcopy(self.states.get(sid))
         if ch == "claude:load-archived":
