@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 import { errorRing } from "../desktop/src/diagnostics.js";
+import { sessionAgents } from "../desktop/src/session-agents.js";
 import { layoutDecision } from "../desktop/src/workbench-mode.js";
 
 // Browser assets are generated bundles; exercise the shared canonical source directly.
@@ -39,7 +40,7 @@ class FixtureNode {
 
 function render(language, effect, agent, declared = true) {
   const context = vm.createContext({
-    navigator: { language }, Node: FixtureNode, AbortController, nativeDesktop: false, errorRing, layoutDecision, ...translations,
+    navigator: { language }, Node: FixtureNode, AbortController, nativeDesktop: false, sessionAgents, errorRing, layoutDecision, ...translations,
     document: { documentElement: {}, createElement: () => new FixtureNode(), createTextNode: () => new FixtureNode(), addEventListener() {} },
   });
   vm.runInContext(dom + "\n" + i18n + "\n" + app + "\nglobalThis.fixture = { state, confinementNote, t };", context);
@@ -104,4 +105,20 @@ for (const language of ["en", "zh-TW"]) {
     note.setHost("h2");
     assert.equal(note.textContent, t("confinement_account_blocked", { reason }) + " " + t("confinement_codex_note"));
   });
+}
+
+for (const language of ["en", "zh-TW"]) {
+  for (const [agent, label] of [["agy", "Antigravity"], ["grok", "Grok"]]) {
+    test(`confinementNote explains ${label} permission prompts in ${language}`, () => {
+      for (const effect of ["verified", "recheck", "fallback_default", "refused"]) {
+        const { note, reason } = render(language, effect, agent);
+        assert.ok(note.textContent.includes(label));
+        for (const phrase of language === "en"
+          ? ["own settings", "how to answer", "verified host account"]
+          : ["本身的設定", "如何回覆", "已驗證的主機帳號"]) assert.ok(note.textContent.includes(phrase));
+        assert.equal(note.textContent.includes(reason), effect === "refused");
+        assert.doesNotMatch(note.textContent, /acceptEdits|自動接受編輯|Codex|Claude/);
+      }
+    });
+  }
 }

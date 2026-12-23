@@ -178,3 +178,24 @@ test('Antigravity and Grok preferences survive editing and reloading', async ({p
     } else await expect(last).toHaveValue('grok');
   }
 });
+
+test('Grok availability appears in catalog, initial and last preferences', async ({page}) => {
+  const f = fixture();
+  const dispatch = async (input:any) => {
+    const res = await f.dispatch(input);
+    if (res.data.model_catalog) res.data.agent_catalog = {status:'available',
+      agents:[{id:'claude'},{id:'codex'},{id:'grok', available:false}]};
+    return res;
+  };
+  await mountConversation(page, false, dispatch);
+  await page.goto('/dashboard/#/settings');
+  await page.getByRole('tab', {name:'Models'}).click();
+  const panel = page.locator('[data-model-preferences]');
+  await panel.locator('summary').click();
+  for (const name of ['Initial agent', 'Last chosen agent', 'Model catalog agent']) {
+    const select = panel.getByLabel(name, {exact:true});
+    await expect(select.locator('option[value=grok]')).toHaveJSProperty('disabled', true);
+    await expect(select.locator('option[value=grok]')).toContainText('program not found');
+    await expect(select.locator('option[value=agy]')).toContainText('not offered');
+  }
+});

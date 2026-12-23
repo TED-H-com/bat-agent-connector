@@ -12,8 +12,9 @@ export async function permissionFixture(page: Page, native: boolean, options: an
     const caps = {actor: state.actor, scopes: state.scopes, api_version: 1, contract_version: '2026-10-08',
       hosts: [{host: 'demo', writes: state.writes}], actions: state.action === null ? []
         : [{action: 'session.permissions', allowed: state.action}], features: {checkpoints: []}};
+    if (state.agent) caps.actions.push({action:'session.failover', allowed:true});
     if (state.delayLateSession) caps.actions.push({action: 'session.labels.set', allowed: false});
-    const row = {host: 'demo', session_id: 'managed-session-1', title: 'Managed session', agent_kind: 'claude',
+    const row = {host: 'demo', session_id: 'managed-session-1', title: 'Managed session', agent_kind: state.agent || 'claude',
       api_access: state.apiAccess, provenance: state.provenance, streaming: state.streaming, control_version: state.controlVersion};
     if (input.method === 'POST') {
       state.posts.push(input);
@@ -22,6 +23,7 @@ export async function permissionFixture(page: Page, native: boolean, options: an
       const previous = state.operation;
       if (!previous || previous.key !== input.idempotency_key) state.operation = {key: input.idempotency_key,
         operation_id: operationId, idempotency_key: input.idempotency_key, action: 'session.permissions', target: input.body.target, params: input.body.params,
+        ...(state.agent ? {result:{agent_kind:state.agent}} : {}),
         status: state.status, error_code: state.status === 'failed' ? 'PERMISSIONS_STREAMING' : null,
         status_reason: state.status === 'failed' ? 'Claude is streaming. Wait for idle and submit a new operation.' : '',
         steps: [{name: 'permission_frame', status: state.status === 'uncertain' ? 'uncertain' : 'succeeded'}],

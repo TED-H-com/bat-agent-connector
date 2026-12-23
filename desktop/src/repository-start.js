@@ -1,3 +1,4 @@
+import {startRefusal} from './error-presentation.js';
 import {SESSION_KINDS, agentOptions} from './session-agents.js';
 // One explicitly published head and one new managed session. Central owns every effect.
 import {composerShortcut} from './composer-shortcut.js';
@@ -83,7 +84,8 @@ export function repositoryStartPanel({h, t, api, caps, guard, ready, errorBox, o
   const prompt = h('textarea', {'aria-label': t('pub_prompt'), maxlength: 12000, rows: 5}), title = h('input', {'aria-label': t('start_title'), maxlength: 256});
   const model = h('input', {'aria-label': t('start_model'), maxlength: 256, placeholder: t('start_model_default')});
   const inputs = {source_ref: sourceRef, agent, prompt, title, model};
-  const models = modelChoice({h, t, api, caps, guard, host: () => saved.target?.host, agent, model, submit: submitPreference, storageKey});
+  const models = modelChoice({h, t, api, caps, guard, host: () => saved.target?.host, agent, model, submit: submitPreference, storageKey,
+    startMode: 'direct', onAvailabilityChange: update});
   let modelHost = null;
   prompt.value = saved.prompt;
   prompt.readOnly = Boolean(repairSeed);
@@ -187,7 +189,7 @@ export function repositoryStartPanel({h, t, api, caps, guard, ready, errorBox, o
   const apply = h('button', {class: 'primary', onclick: async () => {
     if (!current() || busy || reading || readFailed || !ready() || !allowed() || saved.intent?.operation_id || saved.intent?.refused) return;
     if (!saved.intent) {
-      if (!projectReady() || !preview || !validPreview(preview, selected()) || !bound() || !hostAllowed() ||
+      if (!projectReady() || !preview || !validPreview(preview, selected()) || !bound() || !hostAllowed() || models.unavailable() ||
           attachments && !attachments.ready() || !validRequest(request())) return;
       saved.intent = {request: structuredClone(request()), key: crypto.randomUUID(), operation_id: null};
     }
@@ -258,7 +260,7 @@ export function repositoryStartPanel({h, t, api, caps, guard, ready, errorBox, o
     inspect.textContent = t(reading ? 'pub_loading' : 'pub_preview');
     apply.hidden = Boolean(saved.intent?.operation_id || saved.intent?.refused); apply.textContent = t(fixed ? 'permissions_retry' : 'pub_apply');
     block(apply, readFailed || !ready() || !allowed() || (fixed ? !saved.intent.request || !saved.intent.key :
-      !projectReady() || !preview || !validPreview(preview, selected()) || !bound() || !hostAllowed() ||
+      !projectReady() || !preview || !validPreview(preview, selected()) || !bound() || !hostAllowed() || models.unavailable() ||
       Boolean(attachments && !attachments.ready()) || !validRequest(request())), !fixed && reading, busy);
     check.hidden = !saved.intent?.operation_id;
     block(check, false, busy || Boolean(refreshing), false);
@@ -278,9 +280,10 @@ export function repositoryStartPanel({h, t, api, caps, guard, ready, errorBox, o
     if (!allowed()) outcome.append(h('p', {class: 'muted'}, t('pub_unavailable')));
     else if (!bindings().length && !fixed) outcome.append(h('p', {class: 'muted'}, t(project ? 'dispatch_no_bindings' : 'pub_no_bindings')));
     if (!fixed) return;
+    const reason = startRefusal(operation, t) || operation?.status_reason;
     outcome.append(h('p', {}, operation ? opStatus(operation) : t(saved.intent.refused ? 'start_refused' : 'start_unknown'), ' ',
       saved.intent.operation_id ? h('a', {href: `#/op/${saved.intent.operation_id}`}, t('permissions_details')) : null,
-      operation?.status_reason ? ` · ${operation.status_reason}` : ''), h('p', {class: 'muted'}, t('pub_fixed')));
+      reason ? ` · ${reason}` : ''), h('p', {class: 'muted'}, t('pub_fixed')));
     if (!original || !saved.intent.key) outcome.append(h('p', {class: 'error'}, t('permissions_damaged')));
     if (original?.params.artifacts?.length) outcome.append(h('p', {class: 'muted'}, t('dispatch_fixed_inputs')),
       h('ul', {class: 'dispatch-fixed-inputs'}, ...original.params.artifacts.map(r => h('li', {}, `${r.artifact_id} · r${r.revision} · ${r.digest}`))));

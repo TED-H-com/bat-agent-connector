@@ -3167,6 +3167,10 @@ var init_ui_strings = __esmMin((() => {
 	};
 	for (const lang of ["en", "zh-TW"]) for (const [key, row] of Object.entries(statusVocabulary)) uiStrings[lang]["ui_status_" + key] = row[lang];
 	reasonLabels = Object.freeze({
+		AGENT_NOT_OFFERED: ["Agent or start mode not offered", "未提供代理或啟動方式"],
+		AGENT_NOT_INSTALLED: ["Agent program not found", "找不到代理程式"],
+		START_SESSION_MISMATCH: ["Unexpected session", "工作階段不符"],
+		CONFINEMENT_UNSUPPORTED: ["Confinement unavailable", "不支援所需隔離"],
 		creator_is_not_assignee: ["Owner not recorded", "尚未記錄負責人"],
 		not_on_current_revision: ["Not on this revision", "不在這個版本"],
 		repository_name_not_stored: ["Repository name was not stored", "沒有儲存儲存庫名稱"],
@@ -6266,7 +6270,7 @@ var init_pm_package_handoff_strings = __esmMin((() => {
 			ph_rationale: "Why use this implementation base?",
 			ph_prompt: "Instructions for this implementation",
 			ph_agent: "Agent",
-			ph_agent_help: "Choose Claude or Codex. The start is checked when you submit; a listed choice is not proof the destination is ready.",
+			ph_agent_help: "Choose a session agent. Connector checks the destination when you submit. Batches and maintenance repairs require Claude or Codex.",
 			ph_options: "Session options",
 			ph_start: "Start implementation",
 			ph_sources: "Fixed versions and original sources",
@@ -6310,7 +6314,7 @@ var init_pm_package_handoff_strings = __esmMin((() => {
 			ph_rationale: "為何使用這個實作基底？",
 			ph_prompt: "這次實作的指示",
 			ph_agent: "代理",
-			ph_agent_help: "選擇 Claude 或 Codex。送出時會核對能否啟動；選單上的選項不代表目的地已就緒。",
+			ph_agent_help: "選擇工作階段代理。送出時會核對目的地能否啟動。批次執行與維護修復限用 Claude 或 Codex。",
 			ph_options: "工作階段選項",
 			ph_start: "開始實作",
 			ph_sources: "固定版本與原始來源",
@@ -11556,6 +11560,10 @@ var init_i18n = __esmMin((() => {
 			setup_view_sessions: "查看工作階段",
 			error_generic: "無法完成此要求，請查看詳細資料。",
 			error_generic_short: "無法完成此要求。",
+			error_code_AGENT_NOT_OFFERED: "這台主機未提供所選的代理或啟動方式。未送出啟動要求。",
+			error_code_AGENT_NOT_INSTALLED: "這台主機尚未安裝所選的代理，或找不到執行檔。未送出啟動要求。",
+			error_code_START_SESSION_MISMATCH: "主機回報的工作階段與要求不符。已保留工作階段，未送出指示。請查看原始操作。",
+			error_code_CONFINEMENT_UNSUPPORTED: "這台主機無法依要求隔離工作階段。以隔離模式啟動 Antigravity 或 Grok 需要 Connector 已驗證的主機帳號。",
 			error_code_CHECKPOINT_STAGING_RETAINED: "先前的嘗試可能留下未完成的副本，目前已保留。",
 			error_code_CHECKPOINT_DESTINATION_APPEARED: "準備副本時，目的地已出現；兩個路徑都已保留。",
 			checkpoint_retained_path: "保留的副本",
@@ -12201,6 +12209,8 @@ var init_i18n = __esmMin((() => {
 			permissions_new: "建立另一筆變更",
 			permissions_retry: "重試原請求",
 			permissions_details: "檢視操作與逐步回執",
+			permissions_program_help: "{agent} 本身的設定決定何時詢問。工作階段閒置時，BAT 會立即套用回覆模式。",
+			permissions_program_allow: "自動同意代理提出的要求，包括寫入與執行命令。主機仍可拒絕變更模式。",
 			permissions_help: "選擇要套用的權限。這裡不表示目前實際模式；主機政策與隔離限制仍然適用。",
 			permissions_default_help: "使用一般核准流程，保留需要確認的操作提示。",
 			permissions_allow_help: "略過代理的操作核准提示，包括寫入與命令執行。主機仍可拒絕此變更。",
@@ -12961,6 +12971,11 @@ var init_i18n = __esmMin((() => {
 			models_move_up: "上移模型 {model}",
 			models_move_down: "下移模型 {model}",
 			models_unknown_current: "{model} 不在目前可驗證目錄內；已保留此值，沒有代換其他模型。",
+			agent_not_offered: "這台主機未提供",
+			agent_mode_unavailable: "未提供這種啟動方式",
+			agent_not_installed: "找不到程式",
+			agent_catalog_stale: "清單已過期",
+			models_unobserved: "尚未觀測到此代理的工作階段",
 			models_catalog_unavailable: "模型目錄尚不可用：{reason}",
 			models_catalog_ready: "{host} 提供 {count} 個可見模型候選。",
 			models_catalog_stale: "{host} 的模型目錄已過期，請重新取得。",
@@ -13114,6 +13129,7 @@ var init_i18n = __esmMin((() => {
 			confinement_gap_execution_restriction_unverified: "尚無執行限制證據",
 			confinement_gap_legacy_evidence_missing: "舊工作階段缺少建立時證據；不自動升級",
 			confinement_claude_note: "Claude 使用一般權限模式：未預先授權的編輯及 Bash 會詢問。既有批准規則仍適用，沒有作業系統的寫入隔離。建議使用 Codex；個別批准可能允許外部寫入。",
+			confinement_program_note: "是否在執行前詢問，由 {agent} 本身的設定決定。Connector 只能選擇如何回覆。以隔離模式啟動需要 Connector 已驗證的主機帳號。",
 			confinement_codex_note: "Codex 採用工作區寫入與要求批准的模式。未完成實機阻擋驗證；網路及可寫目錄無法由 BAT 設定，安裝與本機測試可能受限。個別批准可能越過限制。",
 			confinement_account_note: "已查核 BAT 帳號不能寫宣告的私人目錄。Claude 可自動接受編輯；限制只涵蓋已查核的目錄，啟動前會重新核對。",
 			confinement_account_blocked: "已宣告帳號限制，但查核尚未通過；新工作階段會被拒絕。請修正主機配置。原因：{reason}。",
@@ -13378,6 +13394,10 @@ var init_i18n = __esmMin((() => {
 			setup_view_sessions: "View sessions",
 			error_generic: "This request could not be completed. Check Details.",
 			error_generic_short: "This request could not be completed.",
+			error_code_AGENT_NOT_OFFERED: "This host does not offer the selected agent or start mode. No start request was sent.",
+			error_code_AGENT_NOT_INSTALLED: "The selected agent is not installed or could not be found on this host. No start request was sent.",
+			error_code_START_SESSION_MISMATCH: "The host reported an unexpected session. The session was kept and no instructions were sent. Check the original operation.",
+			error_code_CONFINEMENT_UNSUPPORTED: "The host cannot provide the requested confinement. Antigravity and Grok require a verified host account for a confined start.",
 			error_code_CHECKPOINT_STAGING_RETAINED: "An earlier attempt may have left an incomplete copy. It has been kept.",
 			error_code_CHECKPOINT_DESTINATION_APPEARED: "The destination appeared while the copy was being prepared. Both paths have been kept.",
 			checkpoint_retained_path: "Kept copy",
@@ -14066,6 +14086,8 @@ var init_i18n = __esmMin((() => {
 			permissions_new: "Start another change",
 			permissions_retry: "Retry original request",
 			permissions_details: "View operation and step receipts",
+			permissions_program_help: "{agent} decides when to ask. BAT applies the response mode immediately when the session is idle.",
+			permissions_program_allow: "Automatically approve requests from this agent, including writes and commands. The host can still refuse the mode change.",
 			permissions_help: "Choose the permissions to apply. This does not show the current mode; host policy and confinement limits still apply.",
 			permissions_default_help: "Use the normal approval flow, keeping prompts for actions that need confirmation.",
 			permissions_allow_help: "Bypass the agent's approval prompts, including file writes and command execution. The host may still refuse this change.",
@@ -14784,6 +14806,11 @@ var init_i18n = __esmMin((() => {
 			models_move_up: "Move model {model} up",
 			models_move_down: "Move model {model} down",
 			models_unknown_current: "{model} is outside the currently verified catalog. Its value is preserved without substitution.",
+			agent_not_offered: "not offered on this host",
+			agent_mode_unavailable: "start mode not offered",
+			agent_not_installed: "program not found",
+			agent_catalog_stale: "catalog out of date",
+			models_unobserved: "no session observed for this agent",
 			models_catalog_unavailable: "Model catalog unavailable: {reason}",
 			models_catalog_ready: "{host} provides {count} visible model candidates.",
 			models_catalog_stale: "The model catalog for {host} is stale; refresh it.",
@@ -14937,6 +14964,7 @@ var init_i18n = __esmMin((() => {
 			confinement_gap_execution_restriction_unverified: "No execution restriction evidence",
 			confinement_gap_legacy_evidence_missing: "Legacy creation evidence is missing; no automatic upgrade",
 			confinement_claude_note: "Claude uses default: unapproved edits and Bash ask for approval. Existing approval rules still apply; there is no OS write isolation. Consider Codex. Individual approvals may permit outside writes.",
+			confinement_program_note: "The agent’s own settings determine when {agent} asks before acting. Connector can only choose how to answer. A confined start requires a verified host account.",
 			confinement_codex_note: "Codex uses workspace-write / on-request. Live enforcement is unverified; BAT cannot configure network or writable roots, so installs and localhost tests may be restricted. Individual approvals may escape these limits.",
 			confinement_account_note: "The BAT account was checked against declared personal roots. Claude may use acceptEdits; only those roots are covered and the account is checked again before starting.",
 			confinement_account_blocked: "A host account boundary is declared but its check has not passed. New sessions will be refused; fix the host configuration. Reason: {reason}.",
@@ -17031,6 +17059,16 @@ function errorPresentation(error, t, { summary, fallback } = {}) {
 		code: code === text ? "" : code,
 		message: message === text ? "" : message
 	};
+}
+var startErrors = new Set([
+	"AGENT_NOT_OFFERED",
+	"AGENT_NOT_INSTALLED",
+	"START_SESSION_MISMATCH",
+	"CONFINEMENT_UNSUPPORTED"
+]);
+function startRefusal(operation, t) {
+	const code = operation?.error_code ?? operation?.error?.code;
+	return startErrors.has(code) ? t("error_code_" + code) : "";
 }
 // src/ui/sheet-history.js
 function sheetHistory({ show, hide, canRestore = () => true }) {
@@ -57897,7 +57935,7 @@ function durableForm({ h, t, api, caps, guard, namespace, action, target, fields
 					class: "muted",
 					"data-pm-saved": ""
 				}, t(savedText)));
-			} else if (!onError(op.error || {})) status.replaceChildren(h("p", { class: "muted" }, t(terminal() ? "pm_terminal" : pendingText)));
+			} else if (!onError(op.error || {})) status.replaceChildren(h("p", { class: "muted" }, startRefusal(op, t) || t(terminal() ? "pm_terminal" : pendingText)));
 		} catch (error) {
 			receiptPolling = false;
 			if (disposed) return;
@@ -66372,11 +66410,34 @@ function orderedModels(doc, current = "") {
 	const order = new Map((prefs.order || []).map((id, i) => [id, i]));
 	return (catalog.models || []).filter((model) => model.available !== false && (!prefs.hidden?.includes(modelKey(model)) || model.id === current)).sort((a, b) => (order.get(modelKey(a)) ?? 9999) - (order.get(modelKey(b)) ?? 9999));
 }
-function modelChoice({ h, t, api, caps, guard, host, agent, model, submit = null, storageKey = "" }) {
+function agentAvailability(select, catalog, t, mode) {
+	for (const option of select.options) {
+		const kind = sessionAgents.get(option.value);
+		if (!kind) continue;
+		const row = catalog?.agents?.find((agent) => agent.id === option.value);
+		let reason = "";
+		if (row?.stale) reason = "agent_catalog_stale";
+		else if (row?.available === false) reason = "agent_not_installed";
+		else if (row?.start_modes && (mode ? !row.start_modes.includes(mode) : !row.start_modes.length)) reason = "agent_mode_unavailable";
+		else if (!row && catalog && (kind.program || catalog.status === "available" && !catalog.stale)) reason = "agent_not_offered";
+		option.disabled = Boolean(reason);
+		option.textContent = reason ? kind.label + " · " + t(reason) : kind.label;
+	}
+}
+function unavailableCatalog(catalog, t) {
+	return t("models_catalog_unavailable", { reason: catalog.reason === "no_observed_session" ? t("models_unobserved") : catalog.reason || catalog.status });
+}
+function modelChoice({ h, t, api, caps, guard, host, agent, model, startMode, onAvailabilityChange, submit = null, storageKey = "" }) {
 	let doc = null, serial = 0, currentHost = "", busy = false;
 	const list = h("datalist", { id: `models-${crypto.randomUUID()}` }), note = h("p", {
 		class: "muted",
 		role: "status"
+	});
+	const unavailable = () => Boolean(agent.selectedOptions[0]?.disabled);
+	const canChoose = (id) => id && [...agent.options].some((option) => option.value === id && !option.disabled);
+	const availability = h("p", {
+		class: "note warn",
+		hidden: true
 	});
 	const current = h("p", {
 		class: "model-current muted",
@@ -66387,10 +66448,9 @@ function modelChoice({ h, t, api, caps, guard, host, agent, model, submit = null
 	const choose = (role) => {
 		if (!doc || model.disabled || agent.disabled) return;
 		const prefs = doc.model_preferences, selectedAgent = prefs[`${role}_agent`], selectedModel = prefs[`${role}_model`];
-		if (selectedAgent) {
-			agent.value = selectedAgent;
-			agent.dispatchEvent(new Event("change", { bubbles: true }));
-		}
+		if (!canChoose(selectedAgent)) return;
+		agent.value = selectedAgent;
+		agent.dispatchEvent(new Event("change", { bubbles: true }));
 		model.value = selectedModel || "";
 		model.dispatchEvent(new Event("input", { bubbles: true }));
 		update();
@@ -66433,12 +66493,22 @@ function modelChoice({ h, t, api, caps, guard, host, agent, model, submit = null
 	const box = h("div", {
 		class: "model-choice",
 		hidden: true
-	}, list, current, note, h("div", { class: "actions" }, initial, last, remember));
+	}, list, availability, current, note, h("div", { class: "actions" }, initial, last, remember));
 	function update() {
 		box.hidden = caps()?.features?.host_preferences?.version !== 1 || !host();
-		initial.disabled = busy || model.disabled || !doc?.model_preferences.initial_agent;
-		last.disabled = busy || model.disabled || !doc?.model_preferences.last_agent;
-		remember.disabled = busy || model.disabled || !doc || !caps()?.actions?.some((action) => action.action === "preferences.models.update" && action.allowed);
+		if (currentHost !== host()) {
+			currentHost = host();
+			serial++;
+			doc = null;
+			list.replaceChildren();
+			note.textContent = "";
+			agentAvailability(agent, null, t, startMode);
+		}
+		availability.hidden = !unavailable();
+		availability.textContent = unavailable() ? agent.selectedOptions[0].textContent : "";
+		initial.disabled = busy || model.disabled || !canChoose(doc?.model_preferences.initial_agent);
+		last.disabled = busy || model.disabled || !canChoose(doc?.model_preferences.last_agent);
+		remember.disabled = busy || model.disabled || unavailable() || !doc || !caps()?.actions?.some((action) => action.action === "preferences.models.update" && action.allowed);
 		model.title = model.value;
 		current.hidden = !model.value;
 		current.textContent = model.value;
@@ -66449,10 +66519,9 @@ function modelChoice({ h, t, api, caps, guard, host, agent, model, submit = null
 		update();
 		if (box.hidden) return;
 		const selectedHost = host(), selectedAgent = agent.value, request = ++serial;
-		if (selectedHost !== currentHost) {
-			doc = null;
+		if (doc?.model_catalog.agent !== selectedAgent) {
 			list.replaceChildren();
-			update();
+			note.textContent = "";
 		}
 		try {
 			const next = await api("GET", `/hosts/${encodeURIComponent(selectedHost)}/preferences?agent=${encodeURIComponent(selectedAgent)}${force ? "&refresh=1" : ""}`);
@@ -66460,17 +66529,17 @@ function modelChoice({ h, t, api, caps, guard, host, agent, model, submit = null
 			if (request !== serial || selectedHost !== host() || selectedAgent !== agent.value) return;
 			if (next.version !== 1 || next.host !== selectedHost || next.model_catalog?.agent !== selectedAgent || !next.model_preferences) throw Error(t("models_invalid"));
 			doc = next;
-			currentHost = selectedHost;
+			agentAvailability(agent, doc.agent_catalog, t, startMode);
 			list.replaceChildren(...orderedModels(doc, model.value).map((value) => h("option", {
 				value: value.id,
 				label: value.label || value.id
 			})));
 			const known = doc.model_catalog.models?.some((value) => value.id === model.value);
-			note.textContent = model.value && !known ? t("models_unknown_current", { model: model.value }) : doc.model_catalog.status !== "available" ? t("models_catalog_unavailable", { reason: doc.model_catalog.reason || doc.model_catalog.status }) : t(doc.model_catalog.stale ? "models_catalog_stale" : "models_catalog_ready", {
+			note.textContent = model.value && !known ? t("models_unknown_current", { model: model.value }) : doc.model_catalog.status !== "available" ? unavailableCatalog(doc.model_catalog, t) : t(doc.model_catalog.stale ? "models_catalog_stale" : "models_catalog_ready", {
 				host: selectedHost,
 				count: list.childElementCount
 			});
-			update();
+			onAvailabilityChange();
 		} catch (error) {
 			try {
 				guard();
@@ -66491,7 +66560,8 @@ function modelChoice({ h, t, api, caps, guard, host, agent, model, submit = null
 	return {
 		box,
 		refresh,
-		update
+		update,
+		unavailable
 	};
 }
 function modelPreferencesPanel({ h, t, api, caps, guard, submit, storageKey, onEvents, errorBox }) {
@@ -66773,7 +66843,7 @@ function modelPreferencesPanel({ h, t, api, caps, guard, submit, storageKey, onE
 				onclick: () => move(1)
 			}, "↓"));
 		}));
-		if (!models.length) rows.append(h("p", { class: "muted" }, t("models_catalog_unavailable", { reason: catalog.reason || catalog.status })));
+		if (!models.length) rows.append(h("p", { class: "muted" }, unavailableCatalog(catalog, t)));
 		[...rows.querySelectorAll("[data-model-control]")].find((node) => node.dataset.modelControl === focused)?.focus({ preventScroll: true });
 	}
 	function showUsage(value) {
@@ -66793,15 +66863,22 @@ function modelPreferencesPanel({ h, t, api, caps, guard, submit, storageKey, onE
 		}
 	}
 	async function load(force = false) {
-		if (!host.value) return;
 		const selected = host.value, agent = catalogAgent.value, request = ++serial;
+		const pickers = [
+			catalogAgent,
+			inputs.initial_agent,
+			inputs.last_agent
+		];
+		if (doc?.host !== selected) for (const picker of pickers) agentAvailability(picker, null, t);
 		update();
+		if (!selected) return;
 		try {
 			const next = await api("GET", `/hosts/${encodeURIComponent(selected)}/preferences?agent=${agent}${force ? "&refresh=1" : ""}`);
 			guard();
 			if (request !== serial || selected !== host.value || agent !== catalogAgent.value) return;
 			if (next.version !== 1 || next.host !== selected || !Number.isInteger(next.model_preferences?.revision) || next.model_catalog?.agent !== agent || !validPreferences(copyPreferences(next.model_preferences)) || !Array.isArray(next.model_catalog?.models)) throw Error(t("models_invalid"));
 			doc = next;
+			for (const picker of pickers) agentAvailability(picker, doc.agent_catalog, t);
 			if (loadedHost !== selected || !draft) {
 				const saved = drafts[selected], valid = validDraft(saved?.draft);
 				draft = valid ? saved.draft : {
@@ -71386,7 +71463,9 @@ function permissionsPanel({ h, t, api, caps, guard, errorBox, opStatus, storageK
 		check.disabled = busy || Boolean(refreshing);
 		another.hidden = !(terminal$5(operation) || saved.intent?.refused);
 		another.disabled = busy || Boolean(refreshing) || readFailed || !writable();
-		explanation.textContent = t(saved.mode === "allow_all" ? "permissions_allow_help" : "permissions_default_help");
+		const agent = sessionAgents.get(session()?.agent_kind);
+		const allowHelp = agent?.program ? "permissions_program_allow" : "permissions_allow_help";
+		explanation.textContent = (agent?.program ? t("permissions_program_help", { agent: agent.label }) + " " : "") + t(saved.mode === "allow_all" ? allowHelp : "permissions_default_help");
 		restriction.textContent = writable() ? "" : t("permissions_unavailable");
 		result.replaceChildren();
 		if (saved.intent) {
@@ -71940,7 +72019,9 @@ function sessionStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatus, 
 		agent,
 		model,
 		submit: submitPreference,
-		storageKey
+		storageKey,
+		startMode: "worktree",
+		onAvailabilityChange: update
 	});
 	const fill = () => {
 		for (const [k, el] of Object.entries(inputs)) el.value = saved[k];
@@ -72038,7 +72119,7 @@ function sessionStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatus, 
 		onclick: async () => {
 			if (!current() || busy || readFailed || !ready() || !allowed() || saved.intent?.operation_id || saved.intent?.refused) return;
 			if (!saved.intent) {
-				if (!hostAllowed() || discoveredHost !== saved.host || !workspaces.some((w) => w.workspace_id === saved.workspace) || !validRequest$2(request())) return;
+				if (!hostAllowed() || models.unavailable() || discoveredHost !== saved.host || !workspaces.some((w) => w.workspace_id === saved.workspace) || !validRequest$2(request())) return;
 				saved.intent = {
 					request: request(),
 					key: crypto.randomUUID(),
@@ -72163,7 +72244,7 @@ function sessionStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatus, 
 		markControl(reload, !observe() || !saved.host, discovering, discovering && ownedDiscovery === discovery);
 		apply.hidden = Boolean(saved.intent?.operation_id || saved.intent?.refused);
 		apply.textContent = t(fixed ? "permissions_retry" : "start_apply");
-		markControl(apply, readFailed || !ready() || !allowed() || (fixed ? !saved.intent.request || !saved.intent.key : !hostAllowed() || discoveredHost !== saved.host || !workspaces.some((w) => w.workspace_id === saved.workspace) || !validRequest$2(request())), busy, busy);
+		markControl(apply, readFailed || !ready() || !allowed() || (fixed ? !saved.intent.request || !saved.intent.key : !hostAllowed() || models.unavailable() || discoveredHost !== saved.host || !workspaces.some((w) => w.workspace_id === saved.workspace) || !validRequest$2(request())), busy, busy);
 		check.hidden = !saved.intent?.operation_id;
 		markControl(check, false, busy || Boolean(refreshing), busy);
 		another.hidden = !(terminal$3(operation) || saved.intent?.refused);
@@ -72184,7 +72265,8 @@ function sessionStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatus, 
 		result.replaceChildren();
 		if (!allowed()) result.append(h("p", { class: "muted" }, t("start_unavailable")));
 		if (!fixed) return;
-		result.append(h("p", {}, operation ? opStatus(operation) : t(saved.intent.refused ? "start_refused" : "start_unknown"), " ", saved.intent.operation_id ? h("a", { href: `#/op/${saved.intent.operation_id}` }, t("permissions_details")) : null, operation?.status_reason ? ` · ${operation.status_reason}` : ""));
+		const reason = startRefusal(operation, t) || operation?.status_reason;
+		result.append(h("p", {}, operation ? opStatus(operation) : t(saved.intent.refused ? "start_refused" : "start_unknown"), " ", saved.intent.operation_id ? h("a", { href: `#/op/${saved.intent.operation_id}` }, t("permissions_details")) : null, reason ? ` · ${reason}` : ""));
 		result.append(h("p", { class: "muted" }, t("start_fixed")));
 		if (!saved.intent.request || !saved.intent.key) result.append(h("p", { class: "error" }, t("permissions_damaged")));
 		const proof = operation?.result?.started === true ? operation.result : operation?.external_refs?.start_result;
@@ -72998,7 +73080,8 @@ function orchestrationPanel({ h, t, api, caps, guard, ready, errorBox, opStatus,
 		if (!allowed()) result.append(h("p", { class: "muted" }, t("orch_unavailable", { scopes: scopes(mode).join(" + ") })));
 		if (!saved.intent) return;
 		const intent = saved.intent;
-		result.append(h("p", {}, operation ? operation.status === "waiting_external" ? t("orch_waiting_children") : opStatus(operation) : t(intent.refused ? "start_refused" : "start_unknown"), " ", ...intent.operation_id ? [h("a", { href: `#/op/${intent.operation_id}` }, t("permissions_details"))] : [], operation?.status_reason ? ` · ${operation.status_reason}` : ""));
+		const reason = startRefusal(operation, t) || operation?.status_reason;
+		result.append(h("p", {}, operation ? operation.status === "waiting_external" ? t("orch_waiting_children") : opStatus(operation) : t(intent.refused ? "start_refused" : "start_unknown"), " ", ...intent.operation_id ? [h("a", { href: `#/op/${intent.operation_id}` }, t("permissions_details"))] : [], reason ? ` · ${reason}` : ""));
 		result.append(h("p", { class: "muted" }, t("orch_fixed")));
 		if (!intent.request || !intent.key) result.append(h("p", { class: "error" }, t("permissions_damaged")));
 		if (!operation) return;
@@ -73240,7 +73323,9 @@ function repositoryStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatu
 		agent,
 		model,
 		submit: submitPreference,
-		storageKey
+		storageKey,
+		startMode: "direct",
+		onAvailabilityChange: update
 	});
 	let modelHost = null;
 	prompt.value = saved.prompt;
@@ -73413,7 +73498,7 @@ function repositoryStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatu
 		onclick: async () => {
 			if (!current() || busy || reading || readFailed || !ready() || !allowed() || saved.intent?.operation_id || saved.intent?.refused) return;
 			if (!saved.intent) {
-				if (!projectReady() || !preview || !validPreview$1(preview, selected()) || !bound() || !hostAllowed() || attachments && !attachments.ready() || !validRequest(request())) return;
+				if (!projectReady() || !preview || !validPreview$1(preview, selected()) || !bound() || !hostAllowed() || models.unavailable() || attachments && !attachments.ready() || !validRequest(request())) return;
 				saved.intent = {
 					request: structuredClone(request()),
 					key: crypto.randomUUID(),
@@ -73559,7 +73644,7 @@ function repositoryStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatu
 		inspect.textContent = t(reading ? "pub_loading" : "pub_preview");
 		apply.hidden = Boolean(saved.intent?.operation_id || saved.intent?.refused);
 		apply.textContent = t(fixed ? "permissions_retry" : "pub_apply");
-		block(apply, readFailed || !ready() || !allowed() || (fixed ? !saved.intent.request || !saved.intent.key : !projectReady() || !preview || !validPreview$1(preview, selected()) || !bound() || !hostAllowed() || Boolean(attachments && !attachments.ready()) || !validRequest(request())), !fixed && reading, busy);
+		block(apply, readFailed || !ready() || !allowed() || (fixed ? !saved.intent.request || !saved.intent.key : !projectReady() || !preview || !validPreview$1(preview, selected()) || !bound() || !hostAllowed() || models.unavailable() || Boolean(attachments && !attachments.ready()) || !validRequest(request())), !fixed && reading, busy);
 		check.hidden = !saved.intent?.operation_id;
 		block(check, false, busy || Boolean(refreshing), false);
 		another.hidden = Boolean(repairSeed) || !(terminal$1(operation) || saved.intent?.refused);
@@ -73582,7 +73667,8 @@ function repositoryStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatu
 		if (!allowed()) outcome.append(h("p", { class: "muted" }, t("pub_unavailable")));
 		else if (!bindings().length && !fixed) outcome.append(h("p", { class: "muted" }, t(project ? "dispatch_no_bindings" : "pub_no_bindings")));
 		if (!fixed) return;
-		outcome.append(h("p", {}, operation ? opStatus(operation) : t(saved.intent.refused ? "start_refused" : "start_unknown"), " ", saved.intent.operation_id ? h("a", { href: `#/op/${saved.intent.operation_id}` }, t("permissions_details")) : null, operation?.status_reason ? ` · ${operation.status_reason}` : ""), h("p", { class: "muted" }, t("pub_fixed")));
+		const reason = startRefusal(operation, t) || operation?.status_reason;
+		outcome.append(h("p", {}, operation ? opStatus(operation) : t(saved.intent.refused ? "start_refused" : "start_unknown"), " ", saved.intent.operation_id ? h("a", { href: `#/op/${saved.intent.operation_id}` }, t("permissions_details")) : null, reason ? ` · ${reason}` : ""), h("p", { class: "muted" }, t("pub_fixed")));
 		if (!original || !saved.intent.key) outcome.append(h("p", { class: "error" }, t("permissions_damaged")));
 		if (original?.params.artifacts?.length) outcome.append(h("p", { class: "muted" }, t("dispatch_fixed_inputs")), h("ul", { class: "dispatch-fixed-inputs" }, ...original.params.artifacts.map((r) => h("li", {}, `${r.artifact_id} · r${r.revision} · ${r.digest}`))));
 		const complete = operation?.status === "succeeded" && operation.result?.message_id === `batc-${operation.operation_id}`;
@@ -77628,7 +77714,10 @@ function confinementNote(host, agent) {
 	const update = () => {
 		const account = state.caps?.hosts?.find((x) => x.host === host)?.confinement?.host_account;
 		const effect = account?.start_effect;
-		if (effect === "refused") {
+		const kind = sessionAgents.get(agent.value);
+		if (kind?.program) note.textContent = (effect === "refused" ? t("confinement_account_blocked", { reason: account.reason }) + " " : "") + t("confinement_program_note", { agent: kind.label });
+		else if (!kind) note.textContent = effect === "refused" ? t("confinement_account_blocked", { reason: account.reason }) : "";
+		else if (effect === "refused") {
 			note.textContent = t("confinement_account_blocked", { reason: account.reason });
 			if (agent.value === "codex") note.textContent += " " + t("confinement_codex_note");
 		} else if (agent.value === "codex") note.textContent = t("confinement_codex_note");
@@ -79914,7 +80003,7 @@ function checkpointPanel(host, sid, { namespace = state.namespace, manual = () =
 					}, state.caps?.artifacts ? { expected_source_head_sha: expectedHead } : {}, `continue.${cp.checkpoint_id}`);
 					const resultHost = op.result?.host || cp.host;
 					const opened = op.result?.session_id && resultHost ? h("a", { href: `#/session/${encodeURIComponent(resultHost)}/${encodeURIComponent(op.result.session_id)}` }, t("open_new_session")) : null;
-					out.replaceChildren(h("p", { class: "session-checkpoint-op" }, statusPill(operationStatusKey(op.status)), opened ? " " : "", opened || ""), disclosure({
+					out.replaceChildren(h("p", { class: "session-checkpoint-op" }, statusPill(operationStatusKey(op.status)), opened ? " " : "", opened || "", " ", startRefusal(op, t)), disclosure({
 						label: t("checkpoint_op_details"),
 						body: h("p", {}, h("a", { href: `#/op/${encodeURIComponent(op.operation_id)}` }, op.operation_id))
 					}));
@@ -80993,7 +81082,7 @@ function repairControl(op) {
 				out.setAttribute("aria-busy", "true");
 				try {
 					const o = await submit("integration.handoff", { operation_id: op.operation_id }, { agent: agent.value }, {}, `handoff.${op.operation_id}`);
-					out.append(h("p", {}, opStatus(o), " ", t("handoff_started"), " ", h("a", { href: `#/op/${o.operation_id}` }, o.operation_id)));
+					out.append(h("p", {}, opStatus(o), " ", o.status === "succeeded" ? t("handoff_started") : startRefusal(o, t), " ", h("a", { href: `#/op/${o.operation_id}` }, o.operation_id)));
 				} catch (e) {
 					out.append(errorBox(e, {
 						sourceRefresh: false,
@@ -81200,7 +81289,7 @@ async function viewOperation(main, id) {
 			}
 			const refs = op.external_refs || {};
 			const retainedCheckpoint = op.action === "checkpoint.continue" && op.status === "failed" && ["CHECKPOINT_STAGING_RETAINED", "CHECKPOINT_DESTINATION_APPEARED"].includes(op.error_code);
-			const reason = retainedCheckpoint ? t("error_code_" + op.error_code) : op.status_reason;
+			const reason = retainedCheckpoint ? t("error_code_" + op.error_code) : startRefusal(op, t) || op.status_reason;
 			const retry = refs.merged_sha && op.action === "delivery.merge_and_deploy" && op.status === "failed" ? h("button", {
 				class: "primary",
 				onclick: async () => {
@@ -83252,7 +83341,7 @@ function continueFrom(w, checkpointId, notice, children = []) {
 			}
 			assertView(connection);
 			const link = h("a", { href: `#/op/${op.operation_id}` }, op.operation_id);
-			fill(out, opStatus(op), " ", link);
+			fill(out, opStatus(op), " ", link, " ", startRefusal(op, t));
 			const active = document.activeElement;
 			const owned = active === go || active === document.body;
 			if (go.isConnected) {

@@ -1,3 +1,4 @@
+import {startRefusal} from './error-presentation.js';
 import {reviewDecisionProof} from './pm-sprint-review.js';
 import {hasSprintReview, reviewInputSource} from './pm-sprint-review-state.js';
 import {pmAvailability, renderPmAvailability} from './pm-availability.js';
@@ -340,7 +341,7 @@ function durableForm({h, t, api, caps, guard, namespace, action, target, fields,
         saved = {version: 1, values: {}}; persist();
         for (const input of Object.values(fields)) input.value = input.dataset.pmDefault || '';
         await onSaved(op.result); guard(); status.replaceChildren(h('span', {class: 'muted', 'data-pm-saved': ''}, t(savedText)));
-      } else if (!onError(op.error || {})) status.replaceChildren(h('p', {class: 'muted'}, t(terminal() ? 'pm_terminal' : pendingText)));
+      } else if (!onError(op.error || {})) status.replaceChildren(h('p', {class: 'muted'}, startRefusal(op, t) || t(terminal() ? 'pm_terminal' : pendingText)));
     } catch (error) {
       receiptPolling = false;
       // Reporting a read/write error also affects the current event checkpoint.

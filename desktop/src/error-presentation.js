@@ -33,3 +33,10 @@ export function errorPresentation(error, t, {summary, fallback} = {}) {
   const text = summary ?? (known ? t(key) : client ? message : t(fallback || 'error_generic'));
   return {summary: text, code: code === text ? '' : code, message: message === text ? '' : message};
 }
+
+// A start can also be refused after admission, on the original operation.
+const startErrors = new Set(['AGENT_NOT_OFFERED', 'AGENT_NOT_INSTALLED', 'START_SESSION_MISMATCH', 'CONFINEMENT_UNSUPPORTED']);
+export function startRefusal(operation, t) {
+  const code = operation?.error_code ?? operation?.error?.code;
+  return startErrors.has(code) ? t('error_code_' + code) : '';
+}

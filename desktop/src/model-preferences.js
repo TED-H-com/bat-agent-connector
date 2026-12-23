@@ -1,4 +1,4 @@
-import {SESSION_KINDS, agentOptions} from './session-agents.js';
+import {SESSION_KINDS, agentOptions, sessionAgents} from './session-agents.js';
 import {iconButton, errorDetails} from './ui/components.js';
 import {timeStamp, timeLabel} from './ui/stamps.js';
 import {errorPresentation} from './error-presentation.js';
@@ -21,16 +21,40 @@ export function orderedModels(doc, current = '') {
     .sort((a, b) => (order.get(modelKey(a)) ?? 9999) - (order.get(modelKey(b)) ?? 9999));
 }
 
-export function modelChoice({h, t, api, caps, guard, host, agent, model, submit = null, storageKey = ''}) {
+function agentAvailability(select, catalog, t, mode) {
+  for (const option of select.options) {
+    const kind = sessionAgents.get(option.value);
+    if (!kind) continue;
+    const row = catalog?.agents?.find(agent => agent.id === option.value);
+    let reason = '';
+    if (row?.stale) reason = 'agent_catalog_stale';
+    else if (row?.available === false) reason = 'agent_not_installed';
+    else if (row?.start_modes && (mode ? !row.start_modes.includes(mode) : !row.start_modes.length)) reason = 'agent_mode_unavailable';
+    else if (!row && catalog && (kind.program || catalog.status === 'available' && !catalog.stale)) reason = 'agent_not_offered';
+    option.disabled = Boolean(reason);
+    option.textContent = reason ? kind.label + ' · ' + t(reason) : kind.label;
+  }
+}
+
+function unavailableCatalog(catalog, t) {
+  const reason = catalog.reason === 'no_observed_session' ? t('models_unobserved') : catalog.reason || catalog.status;
+  return t('models_catalog_unavailable', {reason});
+}
+
+export function modelChoice({h, t, api, caps, guard, host, agent, model, startMode, onAvailabilityChange, submit = null, storageKey = ''}) {
   let doc = null, serial = 0, currentHost = '', busy = false;
   const list = h('datalist', {id: `models-${crypto.randomUUID()}`}), note = h('p', {class: 'muted', role: 'status'});
+  const unavailable = () => Boolean(agent.selectedOptions[0]?.disabled);
+  const canChoose = id => id && [...agent.options].some(option => option.value === id && !option.disabled);
+  const availability = h('p', {class: 'note warn', hidden: true});
   const current = h('p', {class: 'model-current muted', hidden: true});
   if (caps()?.features?.host_preferences?.version === 1) model.setAttribute('list', list.id);
   model.setAttribute('title', model.value);
   const choose = role => {
     if (!doc || model.disabled || agent.disabled) return;
     const prefs = doc.model_preferences, selectedAgent = prefs[`${role}_agent`], selectedModel = prefs[`${role}_model`];
-    if (selectedAgent) {agent.value = selectedAgent; agent.dispatchEvent(new Event('change', {bubbles: true}));}
+    if (!canChoose(selectedAgent)) return;
+    agent.value = selectedAgent; agent.dispatchEvent(new Event('change', {bubbles: true}));
     model.value = selectedModel || ''; model.dispatchEvent(new Event('input', {bubbles: true}));
     update();
   };
@@ -46,12 +70,18 @@ export function modelChoice({h, t, api, caps, guard, host, agent, model, submit 
       await refresh(true);
     } catch (error) {note.textContent = errorPresentation(error, t, {fallback: 'error_generic_short'}).summary;} finally {busy = false; update();}
   }}, t('models_remember_last'));
-  const box = h('div', {class: 'model-choice', hidden: true}, list, current, note, h('div', {class: 'actions'}, initial, last, remember));
+  const box = h('div', {class: 'model-choice', hidden: true}, list, availability, current, note, h('div', {class: 'actions'}, initial, last, remember));
   function update() {
     box.hidden = caps()?.features?.host_preferences?.version !== 1 || !host();
-    initial.disabled = busy || model.disabled || !doc?.model_preferences.initial_agent;
-    last.disabled = busy || model.disabled || !doc?.model_preferences.last_agent;
-    remember.disabled = busy || model.disabled || !doc || !caps()?.actions?.some(action => action.action === 'preferences.models.update' && action.allowed);
+    if (currentHost !== host()) {
+      currentHost = host(); serial++; doc = null; list.replaceChildren(); note.textContent = '';
+      agentAvailability(agent, null, t, startMode);
+    }
+    availability.hidden = !unavailable();
+    availability.textContent = unavailable() ? agent.selectedOptions[0].textContent : '';
+    initial.disabled = busy || model.disabled || !canChoose(doc?.model_preferences.initial_agent);
+    last.disabled = busy || model.disabled || !canChoose(doc?.model_preferences.last_agent);
+    remember.disabled = busy || model.disabled || unavailable() || !doc || !caps()?.actions?.some(action => action.action === 'preferences.models.update' && action.allowed);
     model.title = model.value;
     current.hidden = !model.value; current.textContent = model.value;
     current.title = model.value; current.setAttribute('aria-label', t('models_current', {model: model.value}));
@@ -59,23 +89,24 @@ export function modelChoice({h, t, api, caps, guard, host, agent, model, submit 
   async function refresh(force = false) {
     update(); if (box.hidden) return;
     const selectedHost = host(), selectedAgent = agent.value, request = ++serial;
-    if (selectedHost !== currentHost) {doc = null; list.replaceChildren(); update();}
+    if (doc?.model_catalog.agent !== selectedAgent) {list.replaceChildren(); note.textContent = '';}
     try {
       const next = await api('GET', `/hosts/${encodeURIComponent(selectedHost)}/preferences?agent=${encodeURIComponent(selectedAgent)}${force ? '&refresh=1' : ''}`);
       guard(); if (request !== serial || selectedHost !== host() || selectedAgent !== agent.value) return;
       if (next.version !== 1 || next.host !== selectedHost || next.model_catalog?.agent !== selectedAgent || !next.model_preferences) throw Error(t('models_invalid'));
-      doc = next; currentHost = selectedHost;
+      doc = next;
+      agentAvailability(agent, doc.agent_catalog, t, startMode);
       list.replaceChildren(...orderedModels(doc, model.value).map(value => h('option', {value: value.id, label: value.label || value.id})));
       const known = doc.model_catalog.models?.some(value => value.id === model.value);
       note.textContent = model.value && !known ? t('models_unknown_current', {model: model.value})
-        : doc.model_catalog.status !== 'available' ? t('models_catalog_unavailable', {reason: doc.model_catalog.reason || doc.model_catalog.status})
+        : doc.model_catalog.status !== 'available' ? unavailableCatalog(doc.model_catalog, t)
         : t(doc.model_catalog.stale ? 'models_catalog_stale' : 'models_catalog_ready', {host: selectedHost, count: list.childElementCount});
-      update();
+      onAvailabilityChange();
     } catch (error) {try {guard(); if (request === serial) {doc = null; list.replaceChildren(); note.textContent = errorPresentation(error, t, {fallback: 'error_generic_short'}).summary; update();}} catch { /* retired */ }}
   }
   agent.addEventListener('change', () => refresh());
   model.addEventListener('input', () => {update(); if (doc && model.value && !doc.model_catalog.models?.some(value => value.id === model.value)) note.textContent = t('models_unknown_current', {model: model.value});});
-  return {box, refresh, update};
+  return {box, refresh, update, unavailable};
 }
 
 export function modelPreferencesPanel({h, t, api, caps, guard, submit, storageKey, onEvents, errorBox}) {
@@ -219,7 +250,7 @@ export function modelPreferencesPanel({h, t, api, caps, guard, submit, storageKe
           h('button', {class: 'mini', type: 'button', disabled: i === 0, 'data-boundary': String(i === 0), 'aria-label': t('models_move_up', {model: model.id}), 'data-model-control': `${id}.up`, onclick: () => move(-1)}, '↑'),
           h('button', {class: 'mini', type: 'button', disabled: i === models.length - 1, 'data-boundary': String(i === models.length - 1), 'aria-label': t('models_move_down', {model: model.id}), 'data-model-control': `${id}.down`, onclick: () => move(1)}, '↓'));
       }));
-    if (!models.length) rows.append(h('p', {class: 'muted'}, t('models_catalog_unavailable', {reason: catalog.reason || catalog.status})));
+    if (!models.length) rows.append(h('p', {class: 'muted'}, unavailableCatalog(catalog, t)));
     [...rows.querySelectorAll('[data-model-control]')].find(node => node.dataset.modelControl === focused)?.focus({preventScroll: true});
   }
   function showUsage(value) {
@@ -239,14 +270,17 @@ export function modelPreferencesPanel({h, t, api, caps, guard, submit, storageKe
     }
   }
   async function load(force = false) {
-    if (!host.value) return;
     const selected = host.value, agent = catalogAgent.value, request = ++serial;
+    const pickers = [catalogAgent, inputs.initial_agent, inputs.last_agent];
+    if (doc?.host !== selected) for (const picker of pickers) agentAvailability(picker, null, t);
     update();
+    if (!selected) return;
     try {
       const next = await api('GET', `/hosts/${encodeURIComponent(selected)}/preferences?agent=${agent}${force ? '&refresh=1' : ''}`);
       guard(); if (request !== serial || selected !== host.value || agent !== catalogAgent.value) return;
       if (next.version !== 1 || next.host !== selected || !Number.isInteger(next.model_preferences?.revision) || next.model_catalog?.agent !== agent || !validPreferences(copyPreferences(next.model_preferences)) || !Array.isArray(next.model_catalog?.models)) throw Error(t('models_invalid'));
       doc = next;
+      for (const picker of pickers) agentAvailability(picker, doc.agent_catalog, t);
       if (loadedHost !== selected || !draft) {
         const saved = drafts[selected], valid = validDraft(saved?.draft);
         draft = valid ? saved.draft : {params: copyPreferences(next.model_preferences), revision: next.model_preferences.revision};

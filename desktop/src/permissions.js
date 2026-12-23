@@ -102,7 +102,10 @@ export function permissionsPanel({h, t, api, caps, guard, errorBox, opStatus, st
     apply.textContent = t(saved.intent ? "permissions_retry" : "permissions_apply");
     check.hidden = !saved.intent?.operation_id; check.disabled = busy || Boolean(refreshing);
     another.hidden = !(terminal(operation) || saved.intent?.refused); another.disabled = busy || Boolean(refreshing) || readFailed || !writable();
-    explanation.textContent = t(saved.mode === "allow_all" ? "permissions_allow_help" : "permissions_default_help");
+    const agent = sessionAgents.get(session()?.agent_kind);
+    const allowHelp = agent?.program ? "permissions_program_allow" : "permissions_allow_help";
+    explanation.textContent = (agent?.program ? t("permissions_program_help", {agent: agent.label}) + " " : "")
+      + t(saved.mode === "allow_all" ? allowHelp : "permissions_default_help");
     restriction.textContent = writable() ? "" : t("permissions_unavailable");
     result.replaceChildren();
     if (saved.intent) {

@@ -35,7 +35,7 @@ import {mountPmWorkspace, pmAvailable, pmDurableForm} from "./pm-workspace.js";
 import {mountWorkFollowUp, workFollowUpAvailable} from "./pm-work-follow-up.js";
 import {workspaceNavigation} from "./workspace-nav.js";
 import {managedSetupPanel, setupFormValidity} from "./managed-setup.js";
-import {ApiError, errorPresentation, clientActionError, sessionErrorLine} from "./error-presentation.js";
+import {ApiError, errorPresentation, clientActionError, sessionErrorLine, startRefusal} from "./error-presentation.js";
 import {managedControl, fleetAvailability} from "./transport/index.ts";
 import {restoreBrowserSession, browserSessionToken, forgetBrowserSession, browserCredentialError} from "./transport/index.ts";
 import {setupSidebarResizer, setupMobileSessionLayout} from "./workspace-layout.js";
@@ -1376,7 +1376,13 @@ function confinementNote(host, agent) {
   const update = () => {
     const account = state.caps?.hosts?.find(x => x.host === host)?.confinement?.host_account;
     const effect = account?.start_effect;
-    if (effect === "refused") {
+    const kind = sessionAgents.get(agent.value);
+    if (kind?.program) {
+      note.textContent = (effect === "refused" ? t("confinement_account_blocked", { reason: account.reason }) + " " : "")
+        + t("confinement_program_note", { agent: kind.label });
+    } else if (!kind) {
+      note.textContent = effect === "refused" ? t("confinement_account_blocked", { reason: account.reason }) : "";
+    } else if (effect === "refused") {
       note.textContent = t("confinement_account_blocked", { reason: account.reason });
       if (agent.value === "codex") note.textContent += " " + t("confinement_codex_note");
     } else if (agent.value === "codex") {
@@ -2760,7 +2766,7 @@ function checkpointPanel(host, sid, {namespace = state.namespace, manual = () =>
         const resultHost = op.result?.host || cp.host;
         const opened = op.result?.session_id && resultHost
           ? h("a", {href: `#/session/${encodeURIComponent(resultHost)}/${encodeURIComponent(op.result.session_id)}`}, t("open_new_session")) : null;
-        out.replaceChildren(h("p", {class: "session-checkpoint-op"}, statusPill(operationStatusKey(op.status)), opened ? " " : "", opened || ""),
+        out.replaceChildren(h("p", {class: "session-checkpoint-op"}, statusPill(operationStatusKey(op.status)), opened ? " " : "", opened || "", " ", startRefusal(op, t)),
           disclosure({label: t("checkpoint_op_details"), body: h("p", {}, h("a", { href: `#/op/${encodeURIComponent(op.operation_id)}` }, op.operation_id))}));
       } catch (e) { out.replaceChildren(sessionErrorBox(e, {label: t("ui_retry"), run: () => go.click()}, {sourceRefresh:false, within:out})); }
       finally {
@@ -3470,7 +3476,7 @@ function repairControl(op) {
       try {
         const o = await submit("integration.handoff", { operation_id: op.operation_id }, { agent: agent.value }, {},
           `handoff.${op.operation_id}`);
-        out.append(h("p", {}, opStatus(o), " ", t("handoff_started"), " ",
+        out.append(h("p", {}, opStatus(o), " ", o.status === "succeeded" ? t("handoff_started") : startRefusal(o, t), " ",
           h("a", { href: `#/op/${o.operation_id}` }, o.operation_id)));
       } catch (e) { out.append(errorBox(e, {sourceRefresh:false, within:out})); }
       finally {
@@ -3597,7 +3603,7 @@ async function viewOperation(main, id) {
       const refs = op.external_refs || {};
       const retainedCheckpoint = op.action === "checkpoint.continue" && op.status === "failed" &&
         ["CHECKPOINT_STAGING_RETAINED", "CHECKPOINT_DESTINATION_APPEARED"].includes(op.error_code);
-      const reason = retainedCheckpoint ? t("error_code_" + op.error_code) : op.status_reason;
+      const reason = retainedCheckpoint ? t("error_code_" + op.error_code) : startRefusal(op, t) || op.status_reason;
       const retry = refs.merged_sha && op.action === "delivery.merge_and_deploy" && op.status === "failed"
         ? h("button", { class: "primary", onclick: async () => {
           let sourceRefresh = true;
@@ -4860,7 +4866,7 @@ function continueFrom(w, checkpointId, notice, children = []) {
     // Started (or refused for good): this form never starts another agent. Its result stays here; the item lists
     // the run once the form closes and the page reloads.
     const link = h("a", { href: `#/op/${op.operation_id}` }, op.operation_id);
-    fill(out, opStatus(op), " ", link);
+    fill(out, opStatus(op), " ", link, " ", startRefusal(op, t));
     const active = document.activeElement;
     const owned = active === go || active === document.body;
     if (go.isConnected) {

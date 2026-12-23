@@ -126,6 +126,10 @@ for (const lang of ['en', 'zh-TW']) for (const [key, row] of Object.entries(stat
 
 // Shared projection reasons. New server codes stay readable without leaking into body copy.
 export const reasonLabels = Object.freeze({
+  AGENT_NOT_OFFERED: ['Agent or start mode not offered', '未提供代理或啟動方式'],
+  AGENT_NOT_INSTALLED: ['Agent program not found', '找不到代理程式'],
+  START_SESSION_MISMATCH: ['Unexpected session', '工作階段不符'],
+  CONFINEMENT_UNSUPPORTED: ['Confinement unavailable', '不支援所需隔離'],
   creator_is_not_assignee: ['Owner not recorded', '尚未記錄負責人'],
   not_on_current_revision: ['Not on this revision', '不在這個版本'],
   repository_name_not_stored: ['Repository name was not stored', '沒有儲存儲存庫名稱'],

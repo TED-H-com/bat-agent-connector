@@ -14,7 +14,7 @@ from bat_agent_connector import api_auth, platform_files, registry
 from bat_agent_connector.errors import InvokeTimeout
 from bat_agent_connector.task_daemon import TaskDaemon
 from tests.conftest import make_config
-from tests.mockbat import TOKEN, MockBat
+from tests.mockbat import TOKEN, MockBac, MockBat
 
 CHANNELS = {'worktree:create', 'claude:start-session', 'claude:send-message', 'worktree:remove', 'workspace:save'}
 
@@ -44,6 +44,24 @@ async def main():
                 if command['action'] == 'writes':
                     config.host('h1').writes = command['enabled']
                     print(json.dumps({'writes': command['enabled']}), flush=True)
+                elif command['action'] == 'programs':
+                    if not mock.bac:
+                        # Two prior sessions plus a start in each locale and room for the refusal check.
+                        config.host('h1').orchestrate_max_sessions = 5
+                        mock.bac = MockBac()
+                        await daemon.fleet.client('h1').close()
+                    mock.bac.enable_agents(None if command['offered'] else [])
+                    mock.handlers['agent:list-presets'] = lambda _: [{'id': 'claude-code'}, {'id': 'codex-agent'}]
+                    print(json.dumps({'ready': True}), flush=True)
+                elif command['action'] == 'effects':
+                    op = daemon.ops.get(command['operation_id'])
+                    assert op['params']['agent'] == 'agy'
+                    if op['status'] == 'succeeded':
+                        sid = op['external_refs']['session_id']
+                        assert mock.metas[sid]['agent']['id'] == 'agy'
+                    print(json.dumps({'status': op['status'], 'code': op['error_code'],
+                                      'sessions': len(mock.metas),
+                                      'writes': sum(channel in CHANNELS for channel in mock.channels())}), flush=True)
                 elif command['action'] == 'lose-send':
                     client = daemon.fleet.client('h1')
                     original = client.invoke

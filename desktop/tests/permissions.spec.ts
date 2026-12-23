@@ -279,3 +279,18 @@ for (const locale of ['en-US', 'zh-TW']) for (const width of [390, 768, 1440]) t
   await page.screenshot({path: testInfo.outputPath(`session-${locale}-${width}.png`), fullPage: true});
   expect(state.errors).toEqual([]); await context.close();
 });
+
+for (const [id, name] of [['agy','Antigravity'], ['grok','Grok']]) {
+  test(`${name} uses a single immediate permission mode`, async ({page}) => {
+    const state = await permissionFixture(page, false, {agent:id});
+    const form = await openPermissions(page);
+    await expect(page.locator('.ui-agent-mark').first()).toHaveAttribute('aria-label', name);
+    await expect(page.locator('a[href*="/orchestrate/failover/"]')).toHaveCount(0);
+    await expect(form.locator('select')).toHaveCount(1);
+    await expect(form).toContainText(name + ' decides when to ask');
+    await form.getByRole('button', {name:'Apply permissions', exact:true}).click();
+    await expect(form).toContainText('BAT accepted');
+    await expect(form).not.toContainText(/next turn|sandbox|Codex/);
+    expect(state.posts[0].body.params).toEqual({mode:'default'});
+  });
+}

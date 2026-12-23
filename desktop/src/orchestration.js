@@ -1,3 +1,4 @@
+import {startRefusal} from './error-presentation.js';
 import {CODEX_FIRST, SESSION_KINDS, agentOptions, sessionAgents} from './session-agents.js';
 import {skeleton} from './ui/components.js';
 import {operationStatusLabel} from './global-labels.js';
@@ -215,8 +216,9 @@ export function orchestrationPanel({h, t, api, caps, guard, ready, errorBox, opS
     if (!allowed()) result.append(h('p', {class: 'muted'}, t('orch_unavailable', {scopes: scopes(mode).join(' + ')})));
     if (!saved.intent) return;
     const intent = saved.intent;
+    const reason = startRefusal(operation, t) || operation?.status_reason;
     result.append(h('p', {}, operation ? operation.status === 'waiting_external' ? t('orch_waiting_children') : opStatus(operation) : t(intent.refused ? 'start_refused' : 'start_unknown'), ' ',
-      ...(intent.operation_id ? [h('a', {href: `#/op/${intent.operation_id}`}, t('permissions_details'))] : []), operation?.status_reason ? ` · ${operation.status_reason}` : ''));
+      ...(intent.operation_id ? [h('a', {href: `#/op/${intent.operation_id}`}, t('permissions_details'))] : []), reason ? ` · ${reason}` : ''));
     result.append(h('p', {class: 'muted'}, t('orch_fixed')));
     if (!intent.request || !intent.key) result.append(h('p', {class: 'error'}, t('permissions_damaged')));
     if (!operation) return;
