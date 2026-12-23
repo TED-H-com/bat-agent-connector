@@ -11,8 +11,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from bat_agent_connector import hidden_process
-
+from ._bounded import DEVNULL, PIPE, exchange, process_scope
 from .pm_providers import (
     ProviderCatalog,
     ProviderSetupError,
@@ -23,6 +22,9 @@ from .pm_providers import (
 from .task_recipes import load
 
 PINNED_GOOSE_VERSION = "1.52.0"
+# The longest ACP message line read from Goose, newline included.
+MESSAGE_LIMIT = 2_000_000
+VERSION_OUTPUT_LIMIT = 64 * 1024
 
 
 class ProviderRequestError(ProviderSetupError):
@@ -71,17 +73,16 @@ class GooseACP:
 
     async def check_pinned_version(self) -> str:
         """Contract preflight for the configured stock Goose executable."""
-        proc = await hidden_process.create_subprocess_exec(self.config.command[0], "--version",
-                                                    stdout=asyncio.subprocess.PIPE,
-                                                    stderr=asyncio.subprocess.DEVNULL)
+        # The process group is killed on timeout, cancellation and an overlong output.
         try:
-            out, _ = await asyncio.wait_for(proc.communicate(), 10)
+            returncode, out, _ = await exchange((self.config.command[0], "--version"), timeout_s=10,
+                                                stdout_limit=VERSION_OUTPUT_LIMIT, stderr_limit=None)
         except asyncio.TimeoutError:
-            proc.kill()
-            await proc.wait()
             raise RuntimeError("Goose executable version check timed out") from None
+        except ValueError:
+            returncode, out = None, b""  # far more output than a version is not the pinned version
         version = re.search(r"(?<![\d.])(\d+\.\d+\.\d+)(?![\d.])", out.decode(errors="replace"))
-        if proc.returncode != 0 or not version or version.group(1) != self.config.expected_version:
+        if returncode != 0 or not version or version.group(1) != self.config.expected_version:
             raise RuntimeError("Goose executable does not match the pinned ACP contract version")
         return version.group(1)
 
@@ -162,75 +163,80 @@ class GooseACP:
 
     async def _run_process(self, task_id: str, cwd: str, prompt: str, capability: str,
                            command: tuple[str, ...], env: dict[str, str], timeout_s: float) -> dict:
-        proc = await hidden_process.create_subprocess_exec(*command, stdin=asyncio.subprocess.PIPE,
-                                                     stdout=asyncio.subprocess.PIPE,
-                                                     stderr=asyncio.subprocess.DEVNULL, env=env)
-        assert proc.stdin and proc.stdout
-        next_id = 0
+        # On POSIX Goose starts its own process group. When the run ends, also by
+        # cancellation during the shutdown grace, the group is killed with the
+        # processes Goose started in it, such as the scoped MCP server.
+        async with process_scope(command, stdin=PIPE, stdout=PIPE, stderr=DEVNULL, env=env,
+                                 limit=MESSAGE_LIMIT) as proc:
+            assert proc.stdin and proc.stdout
+            next_id = 0
 
-        async def rpc(method: str, params: dict) -> dict:
-            nonlocal next_id
-            next_id += 1
-            ident = next_id
-            proc.stdin.write((json.dumps({"jsonrpc": "2.0", "id": ident, "method": method,
-                                          "params": params}) + "\n").encode())
-            await proc.stdin.drain()
-            while True:
-                line = await asyncio.wait_for(proc.stdout.readline(), timeout_s)
-                if not line or len(line) > 2_000_000:
-                    detail = b""
-                    if proc.stderr is not None:
-                        detail = await proc.stderr.read()
-                    suffix = detail.decode(errors="replace")[-1000:].strip()
-                    raise RuntimeError("Goose ACP stopped or sent an oversized message"
-                                       + ((": " + suffix) if suffix else ""))
-                reply = json.loads(line)
-                if reply.get("id") == ident:
-                    if "error" in reply:
-                        error = reply["error"] if isinstance(reply["error"], dict) else {}
-                        outcome = classify_provider_error(status=error.get("status"), code=error.get("code"))
-                        if method != "session/prompt" and outcome:
-                            raise ProviderRequestError(outcome)
-                        if method == "session/prompt":
-                            raise UncertainPrompt("Goose prompt outcome requires reconciliation")
-                        if method in {"initialize", "session/new"}:
-                            # Setup failed before any prompt; the next configured
-                            # provider may safely take this task on a new branch.
-                            raise ProviderSetupError("Goose provider setup failed before prompt")
-                        detail = error.get("message") or error.get("data") or error.get("code") or "unknown error"
-                        raise RuntimeError(f"Goose ACP {method} failed: {detail}")
-                    return reply["result"]
-                if "method" in reply and "id" in reply:
-                    # No implicit approval of Goose's own permission requests.
-                    proc.stdin.write((json.dumps({"jsonrpc": "2.0", "id": reply["id"],
-                                                  "result": {"outcome": {"outcome": "cancelled"}}}) + "\n").encode())
-                    await proc.stdin.drain()
+            async def rpc(method: str, params: dict) -> dict:
+                nonlocal next_id
+                next_id += 1
+                ident = next_id
+                proc.stdin.write((json.dumps({"jsonrpc": "2.0", "id": ident, "method": method,
+                                              "params": params}) + "\n").encode())
+                await proc.stdin.drain()
+                while True:
+                    try:
+                        line = await asyncio.wait_for(proc.stdout.readline(), timeout_s)
+                    except ValueError:  # the stream refuses a line longer than its limit
+                        line = b""
+                    if not line or len(line) > MESSAGE_LIMIT:
+                        detail = b""
+                        if proc.stderr is not None:
+                            detail = await proc.stderr.read()
+                        suffix = detail.decode(errors="replace")[-1000:].strip()
+                        raise RuntimeError("Goose ACP stopped or sent an oversized message"
+                                           + ((": " + suffix) if suffix else ""))
+                    reply = json.loads(line)
+                    if reply.get("id") == ident:
+                        if "error" in reply:
+                            error = reply["error"] if isinstance(reply["error"], dict) else {}
+                            outcome = classify_provider_error(status=error.get("status"), code=error.get("code"))
+                            if method != "session/prompt" and outcome:
+                                raise ProviderRequestError(outcome)
+                            if method == "session/prompt":
+                                raise UncertainPrompt("Goose prompt outcome requires reconciliation")
+                            if method in {"initialize", "session/new"}:
+                                # Setup failed before any prompt; the next configured
+                                # provider may safely take this task on a new branch.
+                                raise ProviderSetupError("Goose provider setup failed before prompt")
+                            detail = error.get("message") or error.get("data") or error.get("code") or "unknown error"
+                            raise RuntimeError(f"Goose ACP {method} failed: {detail}")
+                        return reply["result"]
+                    if "method" in reply and "id" in reply:
+                        # No implicit approval of Goose's own permission requests.
+                        proc.stdin.write((json.dumps({"jsonrpc": "2.0", "id": reply["id"],
+                                                      "result": {"outcome": {"outcome": "cancelled"}}}) + "\n").encode())
+                        await proc.stdin.drain()
 
-        try:
-            initialized = await rpc("initialize", {"protocolVersion": 1, "clientCapabilities": {},
-                                                    "clientInfo": {"name": "bat-task-service", "version": "0.1"}})
-            if not isinstance(initialized, dict) or initialized.get("protocolVersion") != 1:
-                raise RuntimeError("Goose ACP protocol version is not the pinned version 1")
-            # ACP requires the initialized notification before the agent will
-            # accept session/new. Without it stock Goose exits cleanly after
-            # initialize, which used to make the first task turn uncertain.
-            proc.stdin.write((json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized",
-                                          "params": {}}) + "\n").encode())
-            await proc.stdin.drain()
-            scoped = {"name": "bat-task", "command": sys.executable,
-                      "args": ["-m", "bat_agent_connector.task_scoped_mcp", task_id],
-                      "env": [{"name": "BATC_TASK_CAPABILITY", "value": capability}]}
-            session = await rpc("session/new", {"cwd": cwd, "mcpServers": [scoped]})
-            if not isinstance(session, dict) or not isinstance(session.get("sessionId"), str):
-                raise RuntimeError("Goose ACP did not return a session identity")
-            result = await rpc("session/prompt", {"sessionId": session["sessionId"],
-                                                  "prompt": [{"type": "text", "text": prompt}]})
-            return {"session_id": session["sessionId"], "stop_reason": result.get("stopReason")}
-        finally:
-            if proc.returncode is None:
-                proc.terminate()
             try:
-                await asyncio.wait_for(proc.wait(), 5)
-            except asyncio.TimeoutError:
-                proc.kill()
-                await proc.wait()
+                initialized = await rpc("initialize", {"protocolVersion": 1, "clientCapabilities": {},
+                                                        "clientInfo": {"name": "bat-task-service", "version": "0.1"}})
+                if not isinstance(initialized, dict) or initialized.get("protocolVersion") != 1:
+                    raise RuntimeError("Goose ACP protocol version is not the pinned version 1")
+                # ACP requires the initialized notification before the agent will
+                # accept session/new. Without it stock Goose exits cleanly after
+                # initialize, which used to make the first task turn uncertain.
+                proc.stdin.write((json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized",
+                                              "params": {}}) + "\n").encode())
+                await proc.stdin.drain()
+                scoped = {"name": "bat-task", "command": sys.executable,
+                          "args": ["-m", "bat_agent_connector.task_scoped_mcp", task_id],
+                          "env": [{"name": "BATC_TASK_CAPABILITY", "value": capability}]}
+                session = await rpc("session/new", {"cwd": cwd, "mcpServers": [scoped]})
+                if not isinstance(session, dict) or not isinstance(session.get("sessionId"), str):
+                    raise RuntimeError("Goose ACP did not return a session identity")
+                result = await rpc("session/prompt", {"sessionId": session["sessionId"],
+                                                      "prompt": [{"type": "text", "text": prompt}]})
+                return {"session_id": session["sessionId"], "stop_reason": result.get("stopReason")}
+            finally:
+                if proc.returncode is None:
+                    proc.terminate()
+                try:
+                    await asyncio.wait_for(proc.wait(), 5)
+                except asyncio.TimeoutError:
+                    proc.kill()
+                    await proc.wait()

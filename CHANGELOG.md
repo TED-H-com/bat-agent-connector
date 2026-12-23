@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- A Goose task run now reads a Goose message line of up to 2,000,000 bytes, such as an update
+  that carries a large tool result. Before, any line over 64 KiB stopped the run with
+  `ValueError`, and unless BAT already showed a clean, finished result, the run was left
+  uncertain and Goose was not started again for the task. A longer line still fails as an
+  oversized message. When a run ends, also by a task stop or service shutdown while Goose is
+  still stopping, Goose and every process it started, such as the task's scoped MCP server, are
+  now stopped on POSIX. Before, that server could keep running after Goose ended, and a Goose
+  that was slow to stop kept running when the run was cancelled during its five-second shutdown
+  wait. The Goose version check now stops its process when it is cancelled and reads at most
+  64 KiB.
 - A task that finished because the trusted tests passed on its clean candidate now counts as
   verified work in the PM workload observation. Before, every such task was reported as
   `task_not_verified` and its ended session could not be kept as history, because the check still
