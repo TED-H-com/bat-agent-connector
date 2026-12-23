@@ -2201,48 +2201,5 @@
     "reason": null
    }
   ]
- },
- "workflow_directory_manifest": {
-  "result": {
-   "components": [],
-   "dependencies": [],
-   "edges": [],
-   "verification_hints": [],
-   "parser_reasons": [
-    "evidence_command_truncated",
-    "workflow_directory_unknown"
-   ],
-   "parser_notes": [],
-   "unsupported_fields": [],
-   "omitted_edges": 0,
-   "omitted_hints": 0,
-   "omitted_components": 0
-  },
-  "files": [
-   {
-    "path": ".github/workflows/ci.yml",
-    "blob_sha": "1111111111111111111111111111111111111111",
-    "size": 723,
-    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-    "status": "read",
-    "reason": null
-   },
-   {
-    "path": ".github/workflows/package.json",
-    "blob_sha": "2222222222222222222222222222222222222222",
-    "size": 51,
-    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-    "status": "unparsable",
-    "reason": "unsupported_manifest_structure"
-   },
-   {
-    "path": "package.json",
-    "blob_sha": "3333333333333333333333333333333333333333",
-    "size": 53,
-    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-    "status": "unparsable",
-    "reason": "unsupported_manifest_structure"
-   }
-  ]
  }
 }

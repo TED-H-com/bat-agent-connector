@@ -759,7 +759,8 @@ class Inventory:
         # only after a complete walk; a walk that stops early is repeated by the next call, as before.
         prepared = {}
         for path, steps in self.parsed.items():
-            if not path.startswith(".github/workflows/"):
+            # Only step lists from workflow(); a JSON or TOML file in this folder is parsed as such.
+            if not path.startswith(".github/workflows/") or not isinstance(steps, list):
                 continue
             for step in steps:
                 cwd = step["working_directory"]

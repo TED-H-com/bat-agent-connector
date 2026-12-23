@@ -14,6 +14,10 @@
   offered for a batch or maintenance repair, and a single-session start stays available. Before,
   the dialog offered it and the Connector refused the child when the batch or repair started it.
   The host preferences document's Claude entry now has `turn_ids` for the host's `claudeTurnIds`.
+- The dependency inventory of a repository with a JSON or TOML file such as `package.json` in
+  `.github/workflows/` can now be captured; that file is read as the ordinary manifest or lockfile
+  it is. Before, the capture failed, or it listed no components and marked their manifests
+  unparsable.
 - Capturing a repository's dependency inventory is faster when it has many manifests or workflow
   steps: each workflow step is now read once per capture instead of once for every component and
   development dependency. In our measurement a capture of 128 files with ten workflows took 45 ms

@@ -763,13 +763,7 @@ def characterization_cases():
         ("package.json", "2", '{"name": 42}'),
         (".nvmrc", "3", "20\n"),
     ]
-    stopped = [
-        (".github/workflows/ci.yml", "1", "jobs:\n  t:\n    steps:\n      - run: cd $DIR && vitest run\n"
-            "      - run: " + LONG_VITEST + "\n"),
-        (".github/workflows/package.json", "2", json.dumps({"name": "wf", "devDependencies": {"vitest": "^3"}})),
-        ("package.json", "3", json.dumps({"name": "root", "devDependencies": {"vitest": "^3"}})),
-    ]
-    return {"workflows": workflows, "no_components": no_components, "workflow_directory_manifest": stopped}
+    return {"workflows": workflows, "no_components": no_components}
 
 
 def characterize(rows):
@@ -802,18 +796,38 @@ def test_dependency_inventory_matches_the_pinned_parse_results():
     assert refs and {r["blob_sha"] for r in refs} == {"3" * 40}
     # Without components no step is read, so an unknown `cd` target records no reason.
     assert cases["no_components"]["result"]["parser_reasons"] == []
-    # A manifest under the workflow folder stops the step walk; what preceded it still counts.
-    stopped = cases["workflow_directory_manifest"]
-    assert stopped["result"]["components"] == [] and stopped["result"]["parser_reasons"] == [
-        "evidence_command_truncated", "workflow_directory_unknown"]
-    assert {f["status"] for f in stopped["files"] if f["path"].endswith("package.json")} == {"unparsable"}
 
 
-def test_a_manifest_in_the_workflow_folder_still_fails_a_capture_with_a_surviving_component():
-    # Today's behavior, pinned: a walk that fails is not kept, so the later call for `other` fails the same way.
-    rows = [*characterization_cases()["workflow_directory_manifest"], ("other/package.json", "4", '{"name": "other"}')]
-    with pytest.raises(TypeError):
-        characterize(rows)
+WORKFLOW_FOLDER_FILES = {"package.json": json.dumps({"name": "wf", "devDependencies": {"vitest": "^3"}}),
+                         "pyproject.toml": '[project]\nname="wf"\ndependencies=["requests>=2"]\n',
+                         "Cargo.lock": '[[package]]\nname="serde"\nversion="1.0.0"\n'}
+
+
+@pytest.mark.parametrize("name", list(WORKFLOW_FOLDER_FILES))
+def test_a_json_or_toml_file_in_the_workflow_folder_stays_an_ordinary_file(name):
+    # The path allowlist admits manifest and lock names in every folder, the workflow folder too.
+    # Such a file is read as JSON or TOML, never as a workflow, and must not fail the capture.
+    path = ".github/workflows/" + name
+    rows = [(".github/workflows/ci.yml", "1", "jobs:\n  t:\n    steps:\n      - run: cd $DIR && vitest run\n"
+                 "      - run: " + LONG_VITEST + "\n"),
+            (path, "2", WORKFLOW_FOLDER_FILES[name]),
+            ("package.json", "3", json.dumps({"name": "root", "devDependencies": {"vitest": "^3"}})),
+            ("other/package.json", "4", '{"name": "other"}')]
+    captured = characterize(rows)
+    result = captured["result"]
+    assert {f["status"] for f in captured["files"]} == {"read"}
+    manifests = [c["manifest_path"] for c in result["components"]]
+    assert manifests == ([path] if name != "Cargo.lock" else []) + ["package.json", "other/package.json"]
+    assert [(h["relation"], h["line"], h["command_truncated"]) for h in hints(result, "package.json")] == [
+        ("test", 5, True)]
+    assert result["parser_reasons"] == ["evidence_command_truncated", "workflow_directory_unknown"]
+    # The other components keep exactly the evidence they have without that file.
+    without = characterize([row for row in rows if row[0] != path])["result"]
+    for manifest in ("package.json", "other/package.json"):
+        cid = comp(result, manifest)["component_id"]
+        assert comp(result, manifest) == comp(without, manifest)
+        assert [e for e in result["edges"] if e["component_id"] == cid] == [
+            e for e in without["edges"] if e["component_id"] == cid]
 
 
 def test_workflow_steps_are_split_once_per_inventory_not_per_component(monkeypatch):
