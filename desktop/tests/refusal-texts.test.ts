@@ -16,9 +16,6 @@ const neverShown = new Set([
   'AHP_ABSENCE_UNPROVEN', 'AHP_BINDING_CHANGED', 'AHP_BUDGET_EXPIRED', 'AHP_BUSY', 'AHP_CANCELLED',
   'AHP_CREATE_INTENT_UNPROVEN', 'AHP_GRANT_MISMATCH', 'AHP_GRANT_REQUIRED', 'AHP_HANDOFF_REQUIRED',
   'AHP_MANAGED_DIRECTORY_CHANGED', 'AHP_PERMISSION_REQUIRED', 'AHP_SCOPE_CHANGED', 'AHP_SENT_UNKNOWN',
-  // Only lifecycle.approve_pending raises or reports it, and nothing calls that function:
-  // session.approve_pending runs through bulk_approval.py.
-  'LEGACY_PERMISSION_RAISE_DISABLED',
 ]);
 
 function refusalCodes() {
@@ -35,9 +32,11 @@ function refusalCodes() {
 test('session start, permission, resource policy and unsent refusals have English and Traditional Chinese texts', () => {
   const families = refusalCodes();
   // One code per way the scanner finds codes, so a scanner regression cannot pass silently.
+  // No module outside session_permissions.py raises PermissionsRefused today; START_IN_PROGRESS
+  // (ConfinementRefused outside confinement.py) covers that by-class path.
   const sentinels: Record<string, string[]> = {
     confinement: ['HOST_ACCOUNT_UNVERIFIED', 'CONFINEMENT_START_UNSETTLED', 'FAILOVER_SUCCESSOR_MISMATCH', 'START_IN_PROGRESS'],
-    permissions: ['PERMISSIONS_HOST_POLICY', 'PERMISSIONS_STREAMING', 'LEGACY_PERMISSION_RAISE_DISABLED'],
+    permissions: ['PERMISSIONS_HOST_POLICY', 'PERMISSIONS_STREAMING'],
     resource_policy: ['GRANT_REQUIRED', 'MANUAL_READ_ONLY', 'NOT_A_BAT_WORKTREE', 'AHP_BUSY'],
     not_sent: ['START_NOT_SENT', 'MERGE_NOT_SENT', 'TASK_CLEANUP_STOP_NOT_SENT'],
   };

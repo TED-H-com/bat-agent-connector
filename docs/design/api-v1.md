@@ -25,8 +25,8 @@ answer 省略 tool_use_id 時在 admission 固定唯一的 pending prompt。這�
 使用 operate scope 與既有 host／confinement／task gates；可含 `control_version` precondition。
 Claude mode 與 Codex sandbox／approval 分別保存 frame intent／receipt。Claude turn 進行中拒絕，
 不新增 deferred flag；idle 後需新 key 表達新的決定。歷史 deferred flags 也不以新 actor／incarnation
-自動執行；legacy bulk approval apply 在任何回答／raise 前以 `LEGACY_PERMISSION_RAISE_DISABLED` 拒絕，
-dry-run 預覽保留。完整錯誤與 recovery 合約見 [session-permissions.md](session-permissions.md)。
+自動執行；bulk approval 只走[固定預覽與明確 selection](bulk-approval.md)。完整錯誤與 recovery 合約見
+[session-permissions.md](session-permissions.md)。
 
 ## 身分與權限
 

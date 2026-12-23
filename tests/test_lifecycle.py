@@ -313,31 +313,15 @@ async def test_session_start_allow_all_defaults(fleet_factory, mock):
     await f2.close()
 
 
-async def test_set_permissions_and_approve_pending(fleet_factory, mock):
+async def test_set_permissions_needs_allow_all_host_and_managed_session(fleet_factory, mock):
     f = fleet_factory(writes=True)
     with pytest.raises(WriteRefused, match="allow-all"):
         await lifecycle.session_set_permissions(f, "h1", "sess-codex-0002", confirm=True)
     await f.close()
-    mock.states["sess-codex-0002"]["pendingPermission"] = {"toolUseId": "tu1", "toolName": "Bash", "input": {"command": "pytest"}}
-    mock.metas["sess-codex-0002"]["isStreaming"] = False
     f = fleet_factory(writes=True, default_permission_mode="allow_all")
-    with pytest.raises(WriteRefused, match="LEGACY_PERMISSION_RAISE_DISABLED"):
-        await lifecycle.approve_pending(f, "h1", confirm=True)
-    assert "claude:resolve-permission" not in mock.channels()
     with pytest.raises(ResourceReadOnly, match="MANUAL_READ_ONLY"):
         await lifecycle.session_set_permissions(f, "h1", "sess-codex-0002", confirm=True, force=True)
     assert mock.perm_calls == []
-    await f.close()
-    adopt("sess-codex-0002")
-    f = fleet_factory(writes=True, default_permission_mode="allow_all", **MANAGED_CLONE)
-    dry = await lifecycle.approve_pending(f, "h1", dry_run=True)
-    assert dry["count"] == 1 and "claude:resolve-permission" not in mock.channels()
-    with pytest.raises(WriteRefused, match="LEGACY_PERMISSION_RAISE_DISABLED"):
-        await lifecycle.approve_pending(f, "h1", confirm=True)
-    assert "claude:resolve-permission" not in mock.channels() and not mock.perm_calls
-    # The private explicit answer-only path retains the individual answer gate.
-    r = await lifecycle.approve_pending(f, "h1", confirm=True, raise_to_allow_all=False)
-    assert r["sessions"][0]["approved"] and not mock.perm_calls
     await f.close()
 
 
@@ -357,13 +341,6 @@ async def test_confined_sessions_stay_confined_on_an_allow_all_host(fleet_factor
     with pytest.raises(WriteRefused, match="confined"):
         await lifecycle.session_set_permissions(f, "h1", b["session_id"], "allow_all", confirm=True)
     assert mock.perm_calls == []
-
-    mock.states[b["session_id"]] = {"isStreaming": False, "messages": [msg(0, "user", "task")],
-                                    "pendingPermission": {"toolUseId": "tu9", "toolName": "Bash",
-                                                          "input": {"command": "rm -rf /home/operator/app"}}}
-    with pytest.raises(WriteRefused, match="LEGACY_PERMISSION_RAISE_DISABLED"):
-        await lifecycle.approve_pending(f, "h1", confirm=True)
-    assert "claude:resolve-permission" not in mock.channels()
 
     mock.states[a["session_id"]] = {"isStreaming": False,
                                     "messages": [msg(0, "user", "task"), msg(1, "assistant", QUOTA_MSG)]}
@@ -398,7 +375,7 @@ async def legacy_evaluate(fleet, host, **kwargs):
 
 
 # --------------------------------------------------------------------------- cleanup
-@pytest.mark.parametrize("entry", ["planner", "relay", "merge", "remove", "failover", "permissions", "approve", "verification"])
+@pytest.mark.parametrize("entry", ["planner", "relay", "merge", "remove", "failover", "permissions", "verification"])
 async def test_e01_legacy_mutations_require_confirmation_before_writes(fleet_factory, mock, entry):
     f = fleet_factory(writes=True, orchestrate=True, auto_cleanup=True,
                       default_permission_mode="allow_all", safety={"write_min_interval_s": 0})
@@ -410,7 +387,6 @@ async def test_e01_legacy_mutations_require_confirmation_before_writes(fleet_fac
         "remove": lambda: orchestrate.worktree_remove(f, "h1", sid, confirm=False),
         "failover": lambda: lifecycle.session_failover(f, "h1", sid, confirm=False),
         "permissions": lambda: lifecycle.session_set_permissions(f, "h1", sid, confirm=False),
-        "approve": lambda: lifecycle.approve_pending(f, "h1", confirm=False),
         "verification": lambda: lifecycle.session_record_verification(f, "h1", sid, "0" * 40, "pytest", 0,
                                                                       "mock host", "tests.log", confirm=False),
     }

@@ -170,7 +170,7 @@ Coordinator gate：`G`＝下面的 task-owned runtime gate；`TC`＝原 task 控
 | `session_answer` | `answer` | OP（已有） | `session.answer` | operate | S | G；鎖定 prompt ID |
 | `session_interrupt` | `interrupt` | OP＋相容 RPC（已轉接） | `session.interrupt` | operate | S | G；verifying／paused 時改用明確 task 控制 |
 | `session_set_permissions` | `permissions` | — → OP | **新增** `session.permissions` | operate | S；confined 不升 allow-all | G；每個 permission channel 都查版本 |
-| `approve_pending`（非 dry run） | `approve-pending`（非 `--dry-run`） | — → OP | **新增** `session.approve_pending` | operate | 每項 S；跳過 read-only／confined | 每項 G，含 `_raise_deferred` |
+| `approve_pending`（非 dry run） | `approve-pending`（非 `--dry-run`） | — → OP | **新增** `session.approve_pending` | operate | 每項 S；跳過 read-only／confined | 每項 G（answer／permission children） |
 | `session_relay`（非 dry run） | `relay`（非 `--dry-run`） | — → OP | **新增** `session.relay` | operate；實際建新 session 另需 start | S／N；來源只讀 | G；自動挑選仍排除 task-owned |
 | `session_start` | `start` | — → OP | **新增** `session.start` | start | N | 不接受 client 自報 task owner；由 task.submit 建 task session |
 | `worktree_merge` | `merge` | — → OP | **新增** `worktree.merge` | integrate | W，含目的端 | F |
@@ -294,7 +294,7 @@ Operation cancel/resume 保留原 endpoints、authorization 與 events；不新�
 
 尚未得到外部 ACK 時，舊布林效果欄位使用 `null` 表示未知（例如 accepted、sent、prompt_sent、merged_now、removed），附 operation_status；不用 false 表示確定沒發生。已證明的前段結果照常回傳。這是 bounded wait／uncertain 新增的結果情況，README 與兩份 skill 必須說明；成功結果保持原型別。CLI 非同步受理退出碼為 0，確定拒絕／failed 為 1；uncertain 顯示 ID 與回查方式。
 
-dry_run=true、cleanup 預設預覽、fanout 不帶 --start 都不執行 mutation，不需要 operation/key。純 preview 不執行 `_raise_deferred`、rehydrate、stop 或 registry effect；既有 `integration.preview` 會寫 connector area，仍是 operation，不能以名字 preview 判斷唯讀。
+dry_run=true、cleanup 預設預覽、fanout 不帶 --start 都不執行 mutation，不需要 operation/key。純 preview 不執行 permission raise、rehydrate、stop 或 registry effect；既有 `integration.preview` 會寫 connector area，仍是 operation，不能以名字 preview 判斷唯讀。
 
 ## A07：從實際 coordinator 導出的規則
 
@@ -581,7 +581,7 @@ Phase 2 擴充原 owner 機制，沒有第二份 owner database／另一套 leas
 - task-operation linkage 使用現有 `external_refs`／command payload／operation_steps response；沒有第二個 task 狀態表，也沒有資料搬移。檢查 row count、operation_steps FK 與原 key 去重結果；初始化失敗 rollback，不先啟動 worker。
 - 原 `tasks.idem_key` 全域唯一保留。新版提交使用 operation 固定的內部 journal identity；這是已存在的 task receipt linkage，不是替未提供的 client key 提供去重。對原 work_submit key 的第一次升級重送，僅 local-admin 舊相容入口可按原 `Journal.submit` 的 payload_hash 核對並連到原 task，再寫新的 operation link；內容不同拒絕。無法證明原 actor 的歷史 key 不讓新的 API actor 認領。
 - 現有 continuation events／stage events／verification records 不追認為新的 action 回執。新的相同 key 只依新 operation hash 去重；不得因舊 stage 已存在就忽略 ref 不同的衝突。原一次性 reconcile capability 的期限與消耗規則保留。
-- 升級前由部署者備份中央 journal（含 WAL 一致性）、registry、設定、schema 版本與 owner pointer。spec 階段不接觸部署資料。舊 permission_raise_pending 尚無 operation，保留為診斷 evidence 並回 LEGACY_PERMISSION_RAISE_DISABLED；不得由 approve-pending 重新採用 actor／version。新的變更須明確提交 session.permissions，不自動回填 writer。
+- 升級前由部署者備份中央 journal（含 WAL 一致性）、registry、設定、schema 版本與 owner pointer。spec 階段不接觸部署資料。舊 permission_raise_pending 尚無 operation，只留在舊 registry entry，沒有程式讀取或套用；不得由 approve-pending 重新採用 actor／version。新的變更須明確提交 session.permissions，不自動回填 writer。
 
 ## 預計修改檔案
 
@@ -609,7 +609,7 @@ Phase 2 擴充原 owner 機制，沒有第二份 owner database／另一套 leas
 
 | 驗收／計畫 | 既有可執行證據 | Phase 2 新增／延伸測試與必須斷言 |
 |---|---|---|
-| A01；§09／§10／§24 | `test_session_writes_refused_before_any_frame`、`test_bulk_and_relay_paths_skip_bat_sessions`、`test_mcp_tools_refuse_bat_sessions`、`test_cli_refuses_bat_sessions`（resource_policy）；`test_operation_idempotency_scope_and_bat_sessions`（api_v1） | `test_a01_all_write_adapters_share_policy`：manual／unknown／legacy cwd，各 transport、force/bulk/隱式 resume/deferred raise；所有 BAT write channels／SSH Git spy 為零、來源 files/HEAD/index/refs 未改；admission 拒絕沒有 op，執行拒絕保留 failed op。`test_all_write_entry_points_have_one_action`／`test_read_only_adapters_never_submit_mutations`。 |
+| A01；§09／§10／§24 | `test_session_writes_refused_before_any_frame`、`test_relay_and_cleanup_paths_skip_bat_sessions`、`test_mcp_tools_refuse_bat_sessions`、`test_cli_refuses_bat_sessions`（resource_policy）；`test_operation_idempotency_scope_and_bat_sessions`（api_v1） | `test_a01_all_write_adapters_share_policy`：manual／unknown／legacy cwd，各 transport、force/bulk/隱式 resume/deferred raise；所有 BAT write channels／SSH Git spy 為零、來源 files/HEAD/index/refs 未改；admission 拒絕沒有 op，執行拒絕保留 failed op。`test_all_write_entry_points_have_one_action`／`test_read_only_adapters_never_submit_mutations`。 |
 | A05；§09 | `test_operation_idempotency_scope_and_bat_sessions`、`test_send_operation_runs_once_and_records_steps_and_events`、`test_restart_replays_finished_steps_and_reconciles_unfinished_ones`、`test_rpc_doors_share_the_operation_service`（api_v1）；`test_journal_idempotency_restart_and_metrics`（task_service） | `test_a05_all_actions_actor_scoped_idempotency`：每個 mutation、跨 adapter replay、same key changed params/preconditions 409、不同 actor 不撞 task key。`test_a05_legacy_no_key_creates_distinct_operations`、`test_a05_task_effect_and_receipt_commit_together`（pause/resume/continuation/stage/reconcile 交易邊界 crash）、`test_a05_task_submit_upgrade_replay`、`test_no_key_sentinel_never_deduplicates_and_is_projected_as_null`（Part B）。 |
 | A07；§10 | `test_pause_during_final_presence_check_cancels_unsent_command`、`test_pause_during_late_session_send_lookup_blocks_bat_frame`、`test_daemon_records_actual_journal_for_send_fence`、`test_task_reservation_excludes_paused_lead_from_legacy_cleanup`（task_service） | `test_a07_task_owned_actions_respect_coordinator_gate`：各允許/拒絕 state、paused bool、各 unresolved kind/status、lead/reviewer/預留與舊 session；send/answer/interrupt/permissions、relay、approve/deferred、client-resume 全入口。`test_a07_late_state_version_and_owner_change_blocks_frame`：lookup、session/host lock、BAT semaphore 等待期間 pause/resume/version/verification/binding 改變，零新 frame。`test_a07_task_pause_abort_is_journaled_control`、`test_a07_goose_run_does_not_block_its_own_task_send`、`test_a07_task_resume_reconciles_before_dispatch`。 |
 | A08；§09／§10／§24 | `test_continue_starts_managed_work_at_the_checkpoint_and_leaves_the_source_alone`、`test_a_lost_start_reply_is_read_back_not_started_again`（checkpoints）；`test_vanished_after_uncertain_initial_send_never_replaced`、`test_goose_uncertain_prompt_does_not_switch`（task_service） | `test_a08_failover_requires_positive_previous_writer_proof`：meta/offline/null、未確認 streaming、pending send/start/operation、force/bulk；零 successor write。`test_a08_failover_concurrent_keys_reserve_one_writer`、`test_a08_failover_restart_reconciles_successor_and_handoff_separately`、`test_a08_superseded_source_cannot_resume_a_second_writer`、`test_a08_manual_continuation_preserves_source`；證明 distinct 新 session/clone、不改來源、未知 Codex handoff 不重送。 |

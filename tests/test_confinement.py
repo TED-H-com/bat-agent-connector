@@ -200,15 +200,11 @@ async def test_a10_closed_host_evidence_journal_returns_unknown(fleet_factory, t
 
 
 @pytest.mark.parametrize("force", [False, True])
-async def test_a10_raise_and_deferred_raise_are_refused(fleet_factory, mock, force):
+async def test_a10_raise_is_refused_and_keeps_historical_flag(fleet_factory, mock, force):
     f = fleet_factory(writes=True, default_permission_mode="allow_all", **MANAGED)
     adopt("sess-claude-0001", write_scope="confined", permission_raise_pending="allow_all")
     with pytest.raises(confinement.ConfinementRefused, match="CONFINEMENT_RAISE_REFUSED"):
         await lifecycle.session_set_permissions(f, "h1", "sess-claude-0001", confirm=True, force=force)
-    dry = await lifecycle._raise_deferred(f, "h1", dry_run=True)
-    assert dry[0]["error_code"] == "LEGACY_PERMISSION_RAISE_DISABLED"
-    actual = await lifecycle._raise_deferred(f, "h1", dry_run=False)
-    assert actual[0]["error_code"] == "LEGACY_PERMISSION_RAISE_DISABLED"
     assert registry.get("h1", "sess-claude-0001")["permission_raise_pending"] == "allow_all"
     assert not mock.perm_calls
     await f.close()

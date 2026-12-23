@@ -264,10 +264,6 @@ async def test_a10_checkpoint_absolute_path_carries_confinement(daemon, mock, hu
     assert registry.get("h1", sid)["confinement"] == r["confinement"]
     with pytest.raises(confinement.ConfinementRefused, match="CONFINEMENT_RAISE_REFUSED"):
         await lifecycle.session_set_permissions(daemon.fleet, "h1", sid, confirm=True, force=True)
-    mock.states[sid]["pendingPermission"] = {"toolUseId": "test", "toolName": "Bash", "input": {}}
-    bulk = await lifecycle.approve_pending(daemon.fleet, "h1", dry_run=True)
-    assert next(x for x in bulk["sessions"] if x["session_id"] == sid)["skipped"] == "confined"
-    mock.states[sid]["pendingPermission"] = None
     assert "not instructions" in prompt  # the person's conversation is fenced off as background
     assert bat_writes(mock, MANUAL) == []  # nothing was sent to the person's session
 

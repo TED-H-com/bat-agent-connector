@@ -127,13 +127,9 @@ def _audit() -> list[dict]:
         return []
 
 
-async def test_bulk_and_relay_paths_skip_bat_sessions(fleet_factory, mock):
-    mock.states["sess-codex-0002"]["pendingPermission"] = {"toolUseId": "p1", "toolName": "Bash", "input": {}}
-    mock.metas["sess-codex-0002"]["isStreaming"] = False
+async def test_relay_and_cleanup_paths_skip_bat_sessions(fleet_factory, mock):
     add_unknown_session()
     f = all_tiers(fleet_factory)
-    approved = await lifecycle.approve_pending(f, "h1", confirm=True, raise_to_allow_all=False)
-    assert approved["count"] == 1 and approved["sessions"][0]["skipped"] == "read_only"
     relayed = await lifecycle.session_relay(f, "h1", "do it", session_id=MANUAL, confirm=True)
     assert relayed["sent"] is False and relayed["read_only_code"] == "MANUAL_READ_ONLY"
     main = await lifecycle.session_relay(f, "h1", "do it", workspace="demo-project", confirm=True)

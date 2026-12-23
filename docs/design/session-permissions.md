@@ -67,13 +67,11 @@ Operation detail 的逐 step status/error 與 external_refs.permission_frames、
 
 ## Legacy bulk/deferred 相容界線
 
-舊內部 `lifecycle.approve_pending` apply 若 `raise_to_allow_all=true`，在回答任何 prompt 前回
-`LEGACY_PERMISSION_RAISE_DISABLED`，指向逐項 `session.answer`／`session.permissions`。
-此內部路徑的 dry-run 保留，明確 answer-only false 不變。公開 MCP/CLI 的 `approve_pending`
-現接[固定 bulk preview／child operations](bulk-approval.md)；apply 必須有原 preview 與明確 selection，
-不再呼叫這條舊 raise 路徑。Parent 使用 operate + observe，各 permission child 仍受本合約約束。
-歷史 `permission_raise_pending` 只提供待處理診斷；`_raise_deferred` 永不重新採用舊 actor/version
-或偷偷產生新 operation，不 auto-apply；回同一 refusal code。新 permissions 不再寫入這種旗標。
+公開 MCP/CLI 的 `approve_pending` 接[固定 bulk preview／child operations](bulk-approval.md)；
+apply 必須有原 preview 與明確 selection。Parent 使用 operate + observe，各 permission child 仍受本合約約束。
+沒有另一條 combined bulk raise 或 deferred raise 路徑。歷史 `permission_raise_pending` 仍可留在舊
+registry entry 中，但沒有程式讀取、重新採用舊 actor/version 或 auto-apply 它；成功套用的
+permission 變更把它清為 null。新 permissions 不再寫入這種旗標。
 
 ## 尚未涵蓋
 

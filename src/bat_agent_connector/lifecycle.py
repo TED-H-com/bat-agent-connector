@@ -1,8 +1,8 @@
 """Session lifecycle helpers: permissions, quota failover, and read-only legacy evaluation.
 
-* ``session_set_permissions`` / ``approve_pending`` (write tier): make a session behave like
-  a BAT GUI session with "allow bypass permissions" on. Raising to allow-all is only
-  possible on hosts whose ``default_permission_mode = "allow_all"``.
+* ``session_set_permissions`` (write tier): make a session behave like a BAT GUI session
+  with "allow bypass permissions" on. Raising to allow-all is only possible on hosts whose
+  ``default_permission_mode = "allow_all"``. Reviewed bulk approval lives in bulk_approval.py.
 * ``session_failover`` (orchestrate tier): a Claude session stuck on its account quota is
   continued by a new Codex session in the SAME folder (same worktree + branch when the
   Claude session was a worktree session), with a handoff prompt (original task, latest
@@ -56,7 +56,6 @@ from .service import (
     _write_lock,
     agent_kind,
     registry_terminal,
-    session_answer,
 )
 from .service import (
     _guard as _write_guard,
@@ -220,81 +219,6 @@ def permission_configuration(host, sid, kind, mode):
 
 def _claude_mode(mode: str) -> str:
     return "bypassPermissions" if mode == "allow_all" else "default"
-
-
-async def approve_pending(
-    fleet: Fleet,
-    host: str,
-    confirm: bool = False,
-    dry_run: bool = False,
-    workspace: str | None = None,
-    raise_to_allow_all: bool = True,
-) -> dict:
-    """Preview pending prompts; public bulk apply is disabled before answering or raising modes.
-
-    Only the explicit internal answer-only path remains; it keeps each session's answer guards.
-    """
-    from .triage import sessions_triage
-
-    hc = fleet.config.host(host)
-    if not dry_run:
-        _write_guard(fleet, host, confirm)
-    if hc.default_permission_mode != "allow_all":
-        raise WriteRefused(f'host {host!r}: auto-approve needs default_permission_mode = "allow_all"')
-    if not dry_run and raise_to_allow_all:
-        from .session_permissions import PermissionsRefused
-        raise PermissionsRefused("LEGACY_PERMISSION_RAISE_DISABLED",
-                                 "bulk raises are disabled; use individual session.answer and session.permissions operations")
-    tri = await sessions_triage(
-        fleet, host, workspace, states=["waiting_permission"], use_jev="never", include_unloaded=False
-    )
-    out = []
-    for row in tri["sessions"]:
-        item = {
-            "session_id": row["session_id"],
-            "workspace": row["workspace"],
-            "agent_kind": row["agent_kind"],
-            "prompt": row.get("evidence"),
-        }
-        if row.get("api_access") != "managed":
-            item.update(approved=False, skipped="read_only", read_only_code=row.get("read_only_code"),
-                        provenance=row.get("provenance"))
-            out.append(item)
-            continue
-        if (registry.get(host, row["session_id"]) or {}).get("write_scope") == "confined":
-            # Keep prompt/sandbox escape decisions individual; never persist wider permissions.
-            item.update(approved=False, skipped="confined", error_code="CONFINEMENT_RAISE_REFUSED")
-            out.append(item)
-            continue
-        if dry_run:
-            item["action"] = "would approve"
-            out.append(item)
-            continue
-        try:
-            r = await session_answer(
-                fleet, host, row["session_id"], confirm=True, permission="allow", dont_ask_again=True
-            )
-            item["approved"] = True
-            item["tool"] = r.get("permission_tool")
-        except BatError as e:
-            item.update(approved=False, error=_err(e))
-            out.append(item)
-            continue
-        out.append(item)
-    raised = []
-    if raise_to_allow_all:
-        raised = await _raise_deferred(fleet, host, dry_run)
-    return {"host": host, "dry_run": dry_run, "sessions": out, "count": len(out), "deferred_raises": raised}
-
-
-async def _raise_deferred(fleet: Fleet, host: str, dry_run: bool) -> list[dict]:
-    """Historical flags lack actor/incarnation; report them without adopting or applying them."""
-    return [{"session_id": e["session_id"], "raised": False, "mode": e["permission_raise_pending"],
-             "error_code": "LEGACY_PERMISSION_RAISE_DISABLED",
-             "reason": "historical flag has no durable caller/incarnation; use session.permissions",
-             "dry_run": dry_run}
-            for e in registry.list_entries(host)
-            if e.get("permission_raise_pending") and e.get("status") in ("active", None)]
 
 
 # --------------------------------------------------------------------------- failover

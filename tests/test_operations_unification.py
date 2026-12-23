@@ -1169,17 +1169,9 @@ async def test_a07_other_controls_refuse_pause_while_waiting_for_session_lock(ow
     assert d.journal.get(tid) == paused
 
 
-async def test_a07_approve_pending_deferred_raise_and_relay_do_not_jump_pause(owned, mock):
+async def test_a07_relay_does_not_jump_pause(owned, mock):
     d, tid = owned
     d.journal.pause(tid)
-    mock.states[SID]["pendingPermission"] = {"toolUseId": "permission-1", "toolName": "Bash", "input": {}}
-    registry.update("h1", SID, permission_raise_pending="allow_all")
-    with pytest.raises(WriteRefused, match="LEGACY_PERMISSION_RAISE_DISABLED"):
-        await lifecycle.approve_pending(d.fleet, "h1", confirm=True)
-    result = await lifecycle._raise_deferred(d.fleet, "h1", False)
-    assert result[0]["error_code"] == "LEGACY_PERMISSION_RAISE_DISABLED"
-    assert registry.get("h1", SID)["permission_raise_pending"] == "allow_all"
-    assert not writes(mock)
     with pytest.raises(TaskControlRefused, match="TASK_PAUSED"):
         await lifecycle.session_relay(d.fleet, "h1", "a request", session_id=SID, confirm=True, dry_run=False)
     assert not writes(mock)
