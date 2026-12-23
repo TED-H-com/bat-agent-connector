@@ -543,6 +543,24 @@ def test_symlink_ancestor_cannot_redirect_private_creation(tmp_path):
     assert not (target / "state").exists()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows junction and ACL cases have native fixtures")
+def test_linked_folder_refusal_names_the_folder_and_keeps_errno(tmp_path):
+    target = tmp_path / "real"
+    target.mkdir(mode=0o700)
+    link = tmp_path / "linked"
+    link.symlink_to(target, target_is_directory=True)
+    with pytest.raises(OSError) as bare:
+        os.open(link, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    for attempt in (lambda: files.atomic_write(link / "state" / "value.json", b"{}"),
+                    lambda: files.read_private(link / "state" / "value.json")):
+        with pytest.raises(OSError) as refused:
+            attempt()
+        assert str(link) in str(refused.value) and "BATC_STATE_DIR" in str(refused.value)
+        assert refused.value.errno == bare.value.errno
+        assert isinstance(refused.value, files.PrivatePathLinkError)
+    assert not list(target.iterdir())
+
+
 @pytest.mark.skipif(os.name == "nt", reason="Windows privacy uses DACLs, not permission bits")
 def test_existing_public_directory_is_not_adopted(tmp_path):
     path = tmp_path / "foreign"

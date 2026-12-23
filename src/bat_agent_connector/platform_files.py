@@ -31,6 +31,18 @@ class PrivateFileCreateRaceError(OSError):
     """The private leaf kept changing between lookup and exclusive creation."""
 
 
+class PrivatePathLinkError(OSError):
+    """A folder on the path to private state is a symbolic link; the original errno is kept."""
+
+    def __str__(self):
+        return self.strerror or super().__str__()
+
+
+LINKED_FOLDER_REFUSAL = (
+    "{path} is a symbolic link; private Connector state is never opened through one. Use the folder's "
+    "real location instead, for example by setting BATC_STATE_DIR or BATC_CONFIG_DIR to the resolved path.")
+
+
 def lock(fd: int, *, blocking: bool = True) -> None:
     if WINDOWS:
         native.lock(fd, blocking=blocking)
@@ -95,18 +107,32 @@ def _posix_dir(path, *, create=False):
         raise ValueError("private storage cannot contain parent traversal")
     fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
     try:
-        for name in path.parts[1:]:
+        for index, name in enumerate(path.parts[1:], 1):
             if create:
                 with suppress(FileExistsError):
                     os.mkdir(name, 0o700, dir_fd=fd)
                     os.fsync(fd)
-            child = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            try:
+                child = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            except OSError as error:
+                _refuse_linked_folder(error, fd, name, Path(*path.parts[:index + 1]))
+                raise
             os.close(fd)
             fd = child
         return fd
     except BaseException:
         os.close(fd)
         raise
+
+
+def _refuse_linked_folder(error, parent, name, path):
+    # Look at the entry itself after the refused open; never follow it to decide.
+    try:
+        linked = stat.S_ISLNK(os.lstat(name, dir_fd=parent).st_mode)
+    except OSError:
+        return
+    if linked:
+        raise PrivatePathLinkError(error.errno, LINKED_FOLDER_REFUSAL.format(path=path)) from error
 
 
 def _check_private_stat(info, *, directory=False):

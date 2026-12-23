@@ -24,6 +24,7 @@ from .importer import (
     unresolved_tokens,
 )
 from .operations import OperationError, operation_notices
+from .platform_files import PrivatePathLinkError
 from .redact import redact
 
 
@@ -1546,7 +1547,7 @@ def main(argv: list[str] | None = None) -> int:
         obj, render = asyncio.run(_run(args))
         _print(obj, args.json, render)
         return 1 if args.cmd in {"merge", "record-verification", "failover", "relay", "fanout-plan", "fanout-start", "fanout", "start", "send", "continue", "interrupt", "answer", "permissions"} and obj.get("operation_status") in {"failed", "cancelled"} else 0
-    except (BatError, ValueError, OperationError, CentralUnavailable) as e:
+    except (BatError, ValueError, OperationError, CentralUnavailable, PrivatePathLinkError) as e:
         print(f"error: {redact(e)}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
