@@ -142,8 +142,9 @@ export function modelPreferencesPanel({h, t, api, caps, guard, submit, storageKe
     update();
   };
   for (const role of ['initial', 'last']) {
+    // The saved choice decides later starts, so preview agents are named as in the start pickers.
     const agent = h('select', {'aria-label': t(`models_${role}_agent`)}, h('option', {value: ''}, t('models_no_preference')),
-      ...agentOptions(h));
+      ...agentOptions(h, {t}));
     const model = h('input', {'aria-label': t(`models_${role}_model`), maxlength: 256});
     inputs[`${role}_agent`] = agent; inputs[`${role}_model`] = model;
     agent.addEventListener('change', modified); model.addEventListener('input', modified);

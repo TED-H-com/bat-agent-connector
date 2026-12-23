@@ -192,10 +192,11 @@ test('Grok availability appears in catalog, initial and last preferences', async
   await page.getByRole('tab', {name:'Models'}).click();
   const panel = page.locator('[data-model-preferences]');
   await panel.locator('summary').click();
-  for (const name of ['Initial agent', 'Last chosen agent', 'Model catalog agent']) {
+  // The pickers whose saved value decides later starts name the preview agents; the catalog viewer stays plain.
+  for (const [name, preview] of [['Initial agent', ' (preview)'], ['Last chosen agent', ' (preview)'], ['Model catalog agent', '']]) {
     const select = panel.getByLabel(name, {exact:true});
     await expect(select.locator('option[value=grok]')).toHaveJSProperty('disabled', true);
-    await expect(select.locator('option[value=grok]')).toContainText('program not found');
-    await expect(select.locator('option[value=agy]')).toContainText('not offered');
+    await expect(select.locator('option[value=grok]')).toHaveText(`Grok${preview} · program not found`);
+    await expect(select.locator('option[value=agy]')).toHaveText(`Antigravity${preview} · not offered on this host`);
   }
 });

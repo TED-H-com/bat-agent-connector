@@ -43582,7 +43582,7 @@ function modelPreferencesPanel({ h, t, api, caps, guard, submit, storageKey, onE
 		update();
 	};
 	for (const role of ["initial", "last"]) {
-		const agent = h("select", { "aria-label": t(`models_${role}_agent`) }, h("option", { value: "" }, t("models_no_preference")), ...agentOptions(h));
+		const agent = h("select", { "aria-label": t(`models_${role}_agent`) }, h("option", { value: "" }, t("models_no_preference")), ...agentOptions(h, { t }));
 		const model = h("input", {
 			"aria-label": t(`models_${role}_model`),
 			maxlength: 256
