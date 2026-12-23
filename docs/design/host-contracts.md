@@ -215,7 +215,7 @@ which calls `bac_session_locate` and filters by the bound profile.
 | --- | --- | --- | --- |
 | `bac_workspace_read(profile_id)` | `bac:workspace-read`, `{ "profileId" }` | `workspaceRead` | `hostId`, `profileId`, `source` (`live` or `persisted`), `windowId` (string or null), `revision`, `document`, `appendTargetEligible` |
 | `bac_session_locate(session_id)` | `bac:session-locate`, `{ "sessionId" }` | `sessionLocate` | `hostId`, `locationRevision`, `disposition` (`unregistered`, `located` or `ambiguous`), `consistency` (`sequential`), `atomic` (`false`), `locations` |
-| `bac_agents()` | `bac:agents`, `{}` | `agents` | `hostId`, `agents`, `turn_ids` (from the answering connection’s hello) |
+| `bac_agents()` | `bac:agents`, `{}` | `agents` | `hostId`, `agents`, `turn_ids` and `claude_turn_ids` (the answering connection’s `agentTurnIds` and `claudeTurnIds`) |
 | `bac_claude_turn(session_id, client_message_id)` | `bac:claude-turn`, `{ "sessionId", "clientMessageId" }` | `claudeTurnIds` | `state` (`unknown`, `open` or `ended`); `turnId` unless unknown; `reason` and `sdkSessionId` when ended |
 
 The agents read follows the host contract's `agents.rs`. The reply must name

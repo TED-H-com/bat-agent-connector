@@ -1,4 +1,4 @@
-import {agentOptions, NATIVE_TURN_KINDS, PROGRAM_KINDS} from './session-agents.js';
+import {agentOptions, SESSION_KINDS} from './session-agents.js';
 import {readHostPreferences} from './model-preferences.js';
 import {dispatchExplanation} from './work-paths.js';
 import {place} from './ui/dom.js';
@@ -10,9 +10,10 @@ import {checkSpecMaterialization,readSpecMaterializations,fixedSpecSelection} fr
 // One fixed PM contract enters the existing repository.continue action.
 const contract='pm-engineering-handoff/v1';
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+// Batch and repair children need the host to name each turn (claudeTurnIds, agentTurnIds); Codex names its own.
 export function batchAgentReason(agent, catalog) {
-  if (NATIVE_TURN_KINDS.includes(agent)) return '';
-  const row = PROGRAM_KINDS.includes(agent) && Array.isArray(catalog?.agents) && catalog.agents.find(item => item?.id === agent);
+  if (agent === 'codex') return '';
+  const row = SESSION_KINDS.includes(agent) && Array.isArray(catalog?.agents) && catalog.agents.find(item => item?.id === agent);
   if (row && !row.stale && typeof row.turn_ids === 'boolean') return row.turn_ids ? '' : 'ph_batch_no_turn_ids';
   return 'ph_batch_unknown_turn_ids';
 }

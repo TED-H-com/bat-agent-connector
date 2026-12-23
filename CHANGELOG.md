@@ -9,6 +9,11 @@
   reviewer record still needs that review to match the tested commit and tree. The task's
   delivery report now gives `trusted_verification` as the basis for such a task instead of
   `reconciled`, which remains for a task whose latest trusted run no longer matches.
+- The package start dialog now says before the start when a host does not provide Claude turn
+  IDs, as it already did for Antigravity and Grok: until the host confirms them, Claude is not
+  offered for a batch or maintenance repair, and a single-session start stays available. Before,
+  the dialog offered it and the Connector refused the child when the batch or repair started it.
+  The host preferences document's Claude entry now has `turn_ids` for the host's `claudeTurnIds`.
 - Saved conversations now reach the beginning of sessions longer than 1,000 messages on hosts
   that page their history: each background pass saves new messages and the next 1,000 older ones,
   and an unchanged session is checked without rereading its history.

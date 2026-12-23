@@ -54,13 +54,16 @@ async def connection():
         await mock.stop()
 
 
-@pytest.mark.parametrize("turn_ids", [False, True])
-async def test_agents_read(connection, turn_ids):
+@pytest.mark.parametrize(("turn_ids", "claude_turn_ids"), [(False, False), (True, False), (False, True)])
+async def test_agents_read(connection, turn_ids, claude_turn_ids):
     mock, client = connection
     mock.bac.enable_agents(turn_ids=turn_ids)
+    if claude_turn_ids:
+        mock.bac.enable_claude_turns()
     assert await client.bac_agents() == {"hostId": mock.bac.host_id, "agents": list(MockBac.AGENTS),
-                                         "turn_ids": turn_ids}
+                                         "turn_ids": turn_ids, "claude_turn_ids": claude_turn_ids}
     assert client.bac.features["agentTurnIds"] is turn_ids
+    assert client.bac.features["claudeTurnIds"] is claude_turn_ids
     assert client.bac_supports("agents")
     hello, read = mock.bac.frames
     assert hello["channel"] == "bac:hello"
@@ -99,6 +102,7 @@ async def test_agents_read_errors(connection):
 async def test_turn_ids_come_from_the_connection_that_answered(connection, monkeypatch):
     mock, client = connection
     mock.bac.enable_agents(turn_ids=True)
+    mock.bac.enable_claude_turns()
     roundtrip = client._roundtrip
 
     async def close_after_reply(frame, *args, **kwargs):
@@ -108,7 +112,8 @@ async def test_turn_ids_come_from_the_connection_that_answered(connection, monke
         return reply
 
     monkeypatch.setattr(client, "_roundtrip", close_after_reply)
-    assert (await client.bac_agents())["turn_ids"] is True
+    listing = await client.bac_agents()
+    assert listing["turn_ids"] is True and listing["claude_turn_ids"] is True
     assert client.bac is None
 
 

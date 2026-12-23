@@ -47,9 +47,9 @@ var sessionAgents = new Map([
 	}]
 ]);
 var SESSION_KINDS = [...sessionAgents.keys()];
-var PROGRAM_KINDS = SESSION_KINDS.filter((id) => sessionAgents.get(id).program);
+SESSION_KINDS.filter((id) => sessionAgents.get(id).program);
 SESSION_KINDS.filter((id) => sessionAgents.get(id).sidecar);
-var NATIVE_TURN_KINDS = SESSION_KINDS.filter((id) => sessionAgents.get(id).nativeTurn);
+SESSION_KINDS.filter((id) => sessionAgents.get(id).nativeTurn);
 var CODEX_FIRST = ["codex", ...SESSION_KINDS.filter((id) => id !== "codex")];
 function agentOptions(h, { offered = SESSION_KINDS, order = SESSION_KINDS, selected } = {}) {
 	const ids = new Set(offered);
@@ -6310,7 +6310,7 @@ var init_pm_package_handoff_strings = __esmMin((() => {
 			ph_rationale: "Why use this implementation base?",
 			ph_prompt: "Instructions for this implementation",
 			ph_agent: "Agent",
-			ph_agent_help: "Choose a session agent. Connector checks the destination when you submit. Batches and maintenance repairs with Antigravity or Grok require a host that provides turn IDs.",
+			ph_agent_help: "Choose a session agent. Connector checks the destination when you submit. Batches and maintenance repairs with Claude, Antigravity or Grok require a host that provides turn IDs for that agent.",
 			ph_batch_unknown_turn_ids: "The host has not yet confirmed turn IDs for this agent. Review the base again or choose Codex for a batch or repair.",
 			ph_batch_no_turn_ids: "This host does not provide turn IDs for this agent. Start a single session or choose Codex for a batch or repair.",
 			ph_options: "Session options",
@@ -6356,7 +6356,7 @@ var init_pm_package_handoff_strings = __esmMin((() => {
 			ph_rationale: "為何使用這個實作基底？",
 			ph_prompt: "這次實作的指示",
 			ph_agent: "代理",
-			ph_agent_help: "選擇工作階段代理。送出時會核對目的地能否啟動。批次執行與維護修復選用 Antigravity 或 Grok 時，主機需提供回合識別碼。",
+			ph_agent_help: "選擇工作階段代理。送出時會核對目的地能否啟動。批次執行與維護修復選用 Claude、Antigravity 或 Grok 時，主機需提供該代理的回合識別碼。",
 			ph_batch_unknown_turn_ids: "尚未確認主機是否提供此代理的回合識別碼。請重新核對基底，或為批次執行與維護修復改選 Codex。",
 			ph_batch_no_turn_ids: "這台主機未提供回合識別碼。可啟動單一工作階段，或為批次執行與維護修復改選 Codex。",
 			ph_options: "工作階段選項",
@@ -43801,8 +43801,8 @@ function modelPreferencesPanel({ h, t, api, caps, guard, submit, storageKey, onE
 var contract = "pm-engineering-handoff/v1";
 var equal$9 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function batchAgentReason(agent, catalog) {
-	if (NATIVE_TURN_KINDS.includes(agent)) return "";
-	const row = PROGRAM_KINDS.includes(agent) && Array.isArray(catalog?.agents) && catalog.agents.find((item) => item?.id === agent);
+	if (agent === "codex") return "";
+	const row = SESSION_KINDS.includes(agent) && Array.isArray(catalog?.agents) && catalog.agents.find((item) => item?.id === agent);
 	if (row && !row.stale && typeof row.turn_ids === "boolean") return row.turn_ids ? "" : "ph_batch_no_turn_ids";
 	return "ph_batch_unknown_turn_ids";
 }

@@ -168,7 +168,7 @@ async def test_program_availability_and_supported_starts_come_from_host(program_
     host.agents.append(dict(host.agents[0], id="future"))
     result = await preferences.read(daemon.ops, PERSON, "h1", agent="agy")
     assert result["agent_catalog"]["agents"] == [
-        {"id": "claude", "label": "Host Claude"},
+        {"id": "claude", "label": "Host Claude", "turn_ids": False},
         {"id": "agy", "label": "Antigravity", "available": True, "start_modes": ["worktree"],
          "turn_ids": turn_ids, "stale": False},
         {"id": "grok", "label": "Grok", "available": False, "start_modes": ["direct", "worktree"],
@@ -181,6 +181,46 @@ async def test_program_availability_and_supported_starts_come_from_host(program_
     catalog = (await preferences.read(daemon.ops, PERSON, "h1", refresh=True))["agent_catalog"]
     assert catalog["status"] == "available" and catalog["reason"] is None
     assert [row["id"] for row in catalog["agents"]] == ["agy", "grok"]
+
+
+@pytest.mark.parametrize(("agent_turns", "claude_turns"), [(False, False), (True, False), (False, True), (True, True)])
+async def test_claude_row_says_whether_the_host_names_claude_turns(program_host, daemon, agent_turns, claude_turns):
+    program_host.bac.enable_agents(turn_ids=agent_turns)
+    if claude_turns:
+        program_host.bac.enable_claude_turns()
+    result = await preferences.read(daemon.ops, PERSON, "h1", agent="claude")
+    assert result["agent_catalog"]["agents"] == [
+        {"id": "claude", "label": "Host Claude", "turn_ids": claude_turns},
+        {"id": "agy", "label": "Antigravity", "available": True, "start_modes": ["direct", "worktree"],
+         "turn_ids": agent_turns, "stale": False},
+        {"id": "grok", "label": "Grok", "available": True, "start_modes": ["direct", "worktree"],
+         "turn_ids": agent_turns, "stale": False},
+    ]
+    assert program_host.channels().count("bac:agents") == 1
+    assert "bac:claude-turn" not in program_host.channels()
+
+
+async def test_claude_turn_ids_share_the_program_cache_and_are_withheld_when_stale(program_host, daemon):
+    async def catalog(**options):
+        return (await preferences.read(daemon.ops, PERSON, "h1", **options))["agent_catalog"]
+
+    client = daemon.fleet.client("h1")
+    program_host.bac.enable_agents(turn_ids=True)
+    first = await catalog()
+    assert first["agents"][0] == {"id": "claude", "label": "Host Claude", "turn_ids": False}
+    program_host.bac.enable_claude_turns()
+    await client.close()
+    assert await catalog() == first
+    assert program_host.channels().count("bac:agents") == 1
+    daemon.ops.db.execute("UPDATE product_host_observations SET observed_at=observed_at-31 WHERE kind='programs'")
+    refreshed = await catalog()
+    assert program_host.channels().count("bac:agents") == 2
+    assert refreshed["agents"][0] == {"id": "claude", "label": "Host Claude", "turn_ids": True}
+    program_host.bac.agents = [None]
+    stale = await catalog(refresh=True)
+    assert stale["stale"] and stale["reason"] == "host_unavailable"
+    assert stale["agents"][0] == {"id": "claude", "label": "Host Claude"}
+    assert stale["agents"][1:] == [dict(row, stale=True) for row in refreshed["agents"][1:]]
 
 
 @pytest.mark.parametrize("failure", ["unsupported", "malformed"])
@@ -223,7 +263,7 @@ async def test_program_cache_expires_and_failed_refresh_preserves_stale_rows(pro
     assert stale["agents"][1:] == [dict(row, stale=True) for row in refreshed["agents"][1:]]
     daemon.fleet.config.host("h1").profile_id = "replacement"
     changed = await catalog()
-    assert changed["agents"] == first["agents"][:1]
+    assert changed["agents"] == [{"id": "claude", "label": "Host Claude"}]
 
 
 async def test_program_source_change_during_read_discards_rows(program_host, daemon, monkeypatch):

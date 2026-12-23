@@ -8,7 +8,10 @@ export const START='pm.work_batch.start',RECORD='pm.work_batch.evidence.record';
 export const panel=(page:Page)=>page.locator('[data-pm-work-batches]'),start=(page:Page)=>panel(page).locator(`[data-pm-action="${START}"]`),proof=(page:Page)=>panel(page).locator(`[data-pm-action="${RECORD}"]`),handoff=(page:Page)=>page.locator('[data-pm-package-handoff]');
 const condition={kind:'fixed_revision_verification',profile:'github_reported_checks_v1'};
 export function batchFixture(){
-  const base=handoffFixture(),state:any={version:2,revision:0,enabled:true,deny:false,historyDeny:false,partial:false,badCursor:false,gate:null,rows:[],observations:[],deliveries:[],reads:[],writes:[],ops:new Map(),lost:false,deliveryPartial:false,observationPartial:false};
+  const base=handoffFixture(),state:any={version:2,revision:0,enabled:true,deny:false,historyDeny:false,partial:false,badCursor:false,gate:null,rows:[],observations:[],deliveries:[],reads:[],writes:[],ops:new Map(),lost:false,deliveryPartial:false,observationPartial:false,
+    // The package host names Claude turns, as Claude batch and repair children require.
+    agents:[{id:'claude',label:'Claude',turn_ids:true}]};
+  const host=base.row.document.code_source.host;
   const save=(params:any={entries:[],limits:{max_starts:2,max_parallel:1,max_retries:0,deadline_at:Date.now()/1000+3600}})=>{
     const suffix=String(state.rows.length+1).padStart(32,'0'),batch_id='pmbt_'+suffix;
     const row={sequence:state.rows.length+1,batch_id,operation_id:'op_'+suffix,workspace_id:workspaceId,created_at:Date.now()/1000,version:0,operation_status:'succeeded',limits:params.limits,
@@ -25,7 +28,8 @@ export function batchFixture(){
     const url=new URL(input.path,'http://fixture'),pathname=url.pathname;
     if(input.method==='GET')state.reads.push(input.path);
     if(pathname==='/capabilities'||pathname==='/bootstrap'){const response=await base.dispatch(input),caps=pathname==='/bootstrap'?response.data.capabilities:response.data;caps.features.pm_workspaces.work_batches=state.enabled?{version:1,actions:[START,RECORD],profiles:[condition.profile,'observed_runner_v1'],max_entries:16}:null;
-      caps.actions.push({action:START,allowed:true},{action:RECORD,allowed:true});return response;}
+      caps.actions.push({action:START,allowed:true},{action:RECORD,allowed:true});caps.features.host_preferences={version:1};return response;}
+    if(pathname===`/hosts/${host}/preferences`)return {status:200,data:{version:1,host,agent_catalog:{agents:structuredClone(state.agents)},model_preferences:{},model_catalog:{agent:url.searchParams.get('agent'),models:[]}}};
     if(pathname===`/pm/workspaces/${workspaceId}`){const response=await base.dispatch(input);response.data.workspace.version=state.version;return response;}
     if(pathname===`/pm/workspaces/${workspaceId}/lifecycle`){const response=await base.dispatch(input);response.data.lifecycle.revision=state.revision;if(base.fixture.state.stage!=='development')response.data.blocked_actions.push(START);return response;}
     if(pathname.startsWith(`/pm/workspaces/${workspaceId}/work-batches`)){

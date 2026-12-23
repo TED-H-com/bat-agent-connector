@@ -282,7 +282,9 @@ Host-account verdict 另含 `checked_uid` 與 `channel`：status、method=sudo_e
 依主機提供的 preset 列出 `direct`（在指定目錄啟動）與 `worktree`
 （由 BAT 建立工作樹）。`turn_ids` 是布林值，表示回覆清單的連線是否宣告
 `agentTurnIds`，未宣告時為 `false`。`stale` 表示本次讀取失敗而沿用上次的資料，
-包括當時的 `turn_ids`。
+包括當時的 `turn_ids`。Claude 項目也回傳 `turn_ids`，表示回覆同一份清單的連線是否宣告
+`claudeTurnIds`，與程式項目同樣快取並綁定主機來源。Claude 項目沒有 `stale`，
+因此清單沿用上次的資料或無法讀取時，Claude 項目不回傳 `turn_ids`。
 清單與 preset 分開快取 30 秒，綁定主機來源，`refresh=1` 會重新讀取。
 合併後的 `observed_at` 取較早的觀測時間，任一來源過期時目錄也標示 `stale`。
 沒有清單或回覆格式錯誤且沒有可沿用資料時，仍回傳原本的 preset 目錄。

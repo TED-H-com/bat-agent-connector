@@ -193,13 +193,17 @@ def _programs(raw):
                      if PRESETS[agent, worktree] in row["presets"]]
             agents.append({"id": agent, "label": row["name"], "available": row["available"],
                            "start_modes": modes, "turn_ids": raw["turn_ids"]})
-    return {"agents": agents}
+    return {"agents": agents, "claude_turn_ids": raw["claude_turn_ids"]}
 
 
 def _merge_agents(presets, programs):
     if "agents" not in programs:
         return presets
-    rows = [row for row in presets.get("agents", []) if row["id"] not in PROGRAM_KINDS]
+    # The Claude row carries no stale flag (pickers would disable Claude), so a kept listing adds no turn IDs.
+    claude = programs.get("claude_turn_ids")
+    named = {"turn_ids": claude} if type(claude) is bool and not programs["stale"] else {}
+    rows = [{**row, **named} if row["id"] == "claude" else row
+            for row in presets.get("agents", []) if row["id"] not in PROGRAM_KINDS]
     rows.extend({**row, "stale": programs["stale"]} for row in programs["agents"])
     stale = presets["stale"] or programs["stale"]
     observed = [source["observed_at"] for source in (presets, programs) if source["observed_at"] is not None]
