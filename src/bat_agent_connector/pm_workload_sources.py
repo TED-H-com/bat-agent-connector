@@ -210,10 +210,15 @@ class Collector:
             self.record('task', tid, dict(row))
             verification = self.db.execute('SELECT * FROM observed_verifications WHERE task_id=? ORDER BY verification_id DESC LIMIT 1', (tid,)).fetchone()
             commands = self.rows('SELECT * FROM commands WHERE task_id=? ORDER BY created_at,command_id', (tid,), 'commands')
-            checked = (row['state'] == 'done' and row['review_passed'] == 1
+            # The trusted runner is the verdict. Tasks finished today have no reviewer
+            # record; one kept from an earlier release must still match the tested candidate.
+            reviewer = row['review_commit'] is not None or row['review_tree'] is not None
+            checked = (row['state'] == 'done'
                 and isinstance(row['verification_commit'], str) and len(row['verification_commit']) == 40
-                and row['review_commit'] == row['verification_commit']
-                and row['verification_tree'] and row['review_tree'] == row['verification_tree']
+                and row['verification_tree']
+                and (not reviewer or (row['review_passed'] == 1
+                    and row['review_commit'] == row['verification_commit']
+                    and row['review_tree'] == row['verification_tree']))
                 and verification and verification['exit_code'] == 0
                 and verification['candidate_commit'] == row['verification_commit']
                 and verification['tree_hash'] == row['verification_tree']

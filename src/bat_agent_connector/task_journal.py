@@ -997,8 +997,13 @@ class Journal:
         if task["state"] == "done" and task["verification_commit"]:
             gate = (self.minimal_review_gate(task_id, task["verification_commit"], task["verification_tree"])
                     if task["verification_tree"] else None)
+            observed = self.observed_verification(task_id)
+            trusted = (observed is not None and observed["exit_code"] == 0
+                       and (observed["candidate_commit"], observed["tree_hash"])
+                       == (task["verification_commit"], task["verification_tree"]))
             basis = ("independent_review" if task["review_passed"] else
-                     "jev_review_gate" if gate and gate["verdict"] == "pass" else "reconciled")
+                     "jev_review_gate" if gate and gate["verdict"] == "pass" else
+                     "trusted_verification" if trusted else "reconciled")
             verified = {"commit": task["verification_commit"], "tree": task["verification_tree"],
                         "basis": basis, "at": task["delivered_at"]}
         stages: dict = {"verified": verified}

@@ -2231,6 +2231,44 @@ def test_delivery_distinguishes_verified_adopted_merged_deployed(task_controller
     journal.close()
 
 
+@pytest.mark.parametrize("change,basis", [
+    ("failed_rerun", "reconciled"), ("rerun_on_other_candidate", "reconciled"),
+    ("earlier_gate_pass", "jev_review_gate"), ("earlier_review_pass", "independent_review"),
+])
+@authenticated_task_test
+async def test_delivery_names_the_trusted_runner_as_basis_of_a_task_it_verified(task_controller, tmp_path, change, basis):
+    journal = task_controller(Journal(tmp_path / "basis.db"))
+    tid = submit(journal)["task_id"]
+    fake = FakeBAT()
+    core = TaskCoordinator(journal, fake)
+    await core.tick(tid)
+    fake.reads[journal.get(tid)["session_id"]] = {
+        "turn_started": True, "turn_done": True, "turn_attribution": "correlated",
+        "messages": [{"role": "assistant", "text": "BAT-STATUS: MILESTONE"}]}
+    assert (await core.tick(tid))["state"] == "verifying"
+    done = await core.tick(tid)
+    assert done["state"] == "done" and not done["review_passed"]
+    sha, tree = fake.identity["candidate_commit"], fake.identity["tree_hash"]
+    delivery = journal.delivery(tid)
+    assert delivery["stage"] == "verified"
+    assert delivery["verified"] == {"commit": sha, "tree": tree, "basis": "trusted_verification",
+                                    "at": done["delivered_at"]}
+    if change in {"failed_rerun", "rerun_on_other_candidate"}:
+        # A later trusted run that failed, or ran on another candidate, is no longer evidence for this one.
+        journal.record_observed_verification(tid, {
+            "source": "observed_runner", "candidate_commit": sha if change == "failed_rerun" else "d" * 40,
+            "tree_hash": tree, "command": "pytest -q", "exit_code": int(change == "failed_rerun"),
+            "log_ref": "journal:fake", "output_sha256": "c" * 64})
+    elif change == "earlier_gate_pass":
+        journal.db.execute("""INSERT INTO minimal_review_gates(task_id,candidate_commit,tree_hash,diff_sha256,
+            verdict,confidence,jev_backend,reason,threshold,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            (tid, sha, tree, "e" * 64, "pass", 0.9, "typesafe", "small change", 0.5, time.time()))
+    else:
+        journal.db.execute("UPDATE tasks SET review_passed=1 WHERE task_id=?", (tid,))
+    assert journal.delivery(tid)["verified"]["basis"] == basis
+    journal.close()
+
+
 @authenticated_task_test
 def test_gate_eval_counts_false_pass_and_false_escalate(task_controller, tmp_path):
     from bat_agent_connector.gate_eval import evaluate

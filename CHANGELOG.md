@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A task that finished because the trusted tests passed on its clean candidate now counts as
+  verified work in the PM workload observation. Before, every such task was reported as
+  `task_not_verified` and its ended session could not be kept as history, because the check still
+  waited for a reviewer the service no longer starts. A task from an earlier release that has a
+  reviewer record still needs that review to match the tested commit and tree. The task's
+  delivery report now gives `trusted_verification` as the basis for such a task instead of
+  `reconciled`, which remains for a task whose latest trusted run no longer matches.
 - Saved conversations now reach the beginning of sessions longer than 1,000 messages on hosts
   that page their history: each background pass saves new messages and the next 1,000 older ones,
   and an unchanged session is checked without rereading its history.
