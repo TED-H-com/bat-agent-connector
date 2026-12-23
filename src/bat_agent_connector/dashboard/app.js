@@ -64091,25 +64091,6 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 		if (!secret) node.value = typeof saved[name] === "string" ? saved[name] : "";
 		node.addEventListener("input", () => {
 			if (!alive() || saved.intent || busy) return;
-			if (!name.startsWith("verification_") && ![
-				"repository",
-				"repository_host",
-				"workspace_id",
-				"remote_url",
-				"github_secret"
-			].includes(name)) invalidateReview();
-			if ([
-				"url",
-				"fingerprint",
-				"connection_url",
-				"bat_secret"
-			].includes(name)) invalidateDiscovery();
-			if (name === "bat_secret") stagedSecrets.delete("host");
-			if ([
-				"url",
-				"fingerprint",
-				"connection_url"
-			].includes(name)) clearPasteRead();
 			if (name.startsWith("verification_")) seedVerificationBase();
 			if (!secret) {
 				saved[name] = name === "url" && /[?@#]/.test(node.value) ? "" : node.value;
@@ -64136,6 +64117,25 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 					}));
 				}
 			}
+			if (!name.startsWith("verification_") && ![
+				"repository",
+				"repository_host",
+				"workspace_id",
+				"remote_url",
+				"github_secret"
+			].includes(name)) invalidateReview();
+			if ([
+				"url",
+				"fingerprint",
+				"connection_url",
+				"bat_secret"
+			].includes(name)) invalidateDiscovery();
+			if (name === "bat_secret") stagedSecrets.delete("host");
+			if ([
+				"url",
+				"fingerprint",
+				"connection_url"
+			].includes(name)) clearPasteRead();
 			unsaved.hidden = false;
 			if (!composing.has(name)) fieldError(name, null);
 			if (name === "url") suggestLocal();

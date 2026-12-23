@@ -144,6 +144,23 @@ for (const locale of ['en', 'zh-TW'] as const) test.describe(`${locale} host con
     await page.screenshot({path: info.outputPath(`review-follow-${locale}.png`)});
   });
 
+  test('one URL edit restores the saved follow choice before review', async ({page}) => {
+    const state = await existingHost(page, locale, profileSource(true));
+    await openHostForm(page, state);
+    const follow = page.locator('[data-setup-follow] input');
+    await expect(follow).toBeChecked();
+    await follow.uncheck();
+    const url = page.locator('[data-setup-field=url]');
+    await url.press('End');
+    await url.press('Backspace');
+    await expect(url).toHaveValue(state.configuredUrl.slice(0, -1));
+    const checkedBeforeReview = await follow.isChecked();
+    await page.locator('[data-setup-host]').getByRole('button', {name: text.review, exact: true}).click();
+    await expect(page.locator('[data-setup-review]')).toBeVisible();
+    expect(state.previews[0].body.params).not.toHaveProperty('follow_profile');
+    expect(checkedBeforeReview).toBe(true);
+  });
+
   test('importing a profile offers the choice off by default', async ({page}) => {
     const state = await existingHost(page, locale, {kind: 'manual'});
     await page.goto('/dashboard/#/settings'); await openSetupAdvanced(page);
