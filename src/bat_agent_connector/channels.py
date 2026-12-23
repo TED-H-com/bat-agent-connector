@@ -40,6 +40,7 @@ READ_CHANNELS = frozenset(
         "workspace:load",
         "claude:get-session-meta",
         "claude:get-session-state",
+        "claude:remote-history",
         # Bounded read-only replay, BAT b7419892; see docs/design/pm-runtime.md.
         "claude:sync-session",
         "claude:get-pm-runtime",

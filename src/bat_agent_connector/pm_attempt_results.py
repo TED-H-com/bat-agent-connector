@@ -1649,6 +1649,12 @@ class AttemptResultCollector:
         observed_at = time.time()
         turn_slice = read_res.pop("_turn_slice", None) or {"items": [], "complete": True, "reason": None}
 
+        # A later read can recover a missing host page or detail. Never fix
+        # the preview digest at the same source position as the full turn.
+        if turn_slice.get("reason") in ("archive_budget", "archive_unconfirmed"):
+            check(attempt_id, "bat_error")
+            return None
+
         # 0.1 If user echo is not visible, write no receipt
         raw_attr = read_res.get("turn_attribution")
         queued_direct_done = (

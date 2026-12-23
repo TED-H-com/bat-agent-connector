@@ -12,10 +12,11 @@ import statistics
 import time
 import uuid
 from collections.abc import Awaitable, Callable
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
-from . import confinement, registry, resource_policy, task_control
+from . import confinement, live_history, registry, resource_policy, task_control
 from .agent_kinds import SESSION_KINDS
 from .client import BatClient, event_session_id
 from .errlog import log_error
@@ -24,7 +25,7 @@ from .fleet import Fleet
 from .iso_time import parse_datetime
 from .redact import redact
 from .safety import Audit, audit_error_outcome, audit_reply_outcome
-from .summarize import clip, iso_local, summarize_message, summarize_pending, ts_to_ms
+from .summarize import clip, is_tool, iso_local, summarize_message, summarize_pending, ts_to_ms
 
 MAX_LAST_N = 100
 MAX_READ_CHARS = 60_000
@@ -663,28 +664,62 @@ async def session_read(
     after_ms = None if isinstance(after, str) and (after.startswith("batc-") or turn) else marker_ms(after)
     kind = agent_kind(t.get("agentPreset"))
     meta = await _meta(c, sid)
-    state = None
+
+    def visible_row(row):
+        return summarize_message(row, include_tools=include_tools, max_chars=50) is not None
+
+    def requested(history):
+        end = len(history.rows) - max(0, offset - history.skipped)
+        return reversed(history.rows[:max(0, end)])
+
+    def need_live(history):
+        if index_reading or turn_slice or after not in (None, ""):
+            return True
+        return sum(visible_row(m) for m in requested(history)) < last_n
+
+    def details(history):
+        if turn_slice:
+            return reversed(history.rows)
+        if index_reading:
+            return (m for m in reversed(history.rows) if include_tools or not is_tool(m))
+        return islice((m for m in requested(history) if visible_row(m)), last_n)
+
+    history = live_history.History()
     if _state_safe(kind, meta):
-        st = await c.invoke("claude:get-session-state", {"sessionId": sid})
-        state = st if isinstance(st, dict) else None
-    live = [m for m in (state or {}).get("messages") or [] if isinstance(m, dict)]
-    live_ids = {m.get("id") for m in live}
+        history = await live_history.read(c, sid, need=need_live, details=details, offset=0 if after else offset)
+    state, live = history.state, history.rows
+    live_ids = {m.get("id") for m in live if isinstance(m.get("id"), (str, int, float, type(None)))}
+    page_offset = offset - history.skipped
 
     newest_first = list(reversed(live))
-    want = offset + last_n
+    want = page_offset + last_n
     archive_total = None
-    arch_off = 0
+    arch_start = max(0, page_offset - len(live)) if history.windowed and not after else 0
+    arch_off = arch_start
+    # Read cursors on multi-page hosts address source positions. A hidden
+    # tool or an overlapping archive ID must still occupy its source slot.
+    positions = {id(row): history.skipped + i for i, row in enumerate(newest_first)} if history.windowed else {}
     archive_complete = False
     archive_reason = None
-    raw_budget = 3000
+    raw_budget = live_history.ROW_LIMIT
+    if history.windowed and not after:
+        # Host cursors count source rows, including hidden tools. Look past an
+        # exact page boundary once so the first archive row stays reachable.
+        want = last_n + 1
+    if history.issue or history.before:
+        archive_reason = history.reason
+
     def need_archive() -> bool:
+        if history.issue or history.before:
+            return False
         if index_reading:
             return not archive_complete
         if isinstance(after, str) and (after.startswith("batc-") or turn):
             return not any(m.get("id") == after and _is_user(m) for m in newest_first)
         visible = [m for m in newest_first if after_ms is None or _msg_ms(m) > after_ms]
-        return (sum(summarize_message(m, include_tools=include_tools, max_chars=50) is not None
-                    for m in visible) < want and
+        if history.windowed and not after:
+            visible = [m for m in visible if positions[id(m)] >= offset]
+        return (sum(visible_row(m) for m in visible) < want and
                 not (after_ms is not None and newest_first and _msg_ms(newest_first[-1]) <= after_ms))
 
     while need_archive() and raw_budget > 0:
@@ -699,8 +734,10 @@ async def session_read(
             archive_complete = r.get("hasMore") is False
             archive_reason = None if archive_complete else "archive_unconfirmed"
             break
-        for m in reversed(msgs):
+        for i, m in enumerate(reversed(msgs)):
             if m.get("id") not in live_ids:
+                if history.windowed:
+                    positions[id(m)] = history.skipped + len(live) + arch_off + i
                 newest_first.append(m)
         arch_off += len(msgs)
         raw_budget -= len(msgs)
@@ -728,16 +765,21 @@ async def session_read(
             for m in selected
             if (s := summarize_message(m, include_tools=True, max_chars=DIGEST_TEXT_MAX_CHARS)) is not None
         ]
-        slice_complete = len(slice_items) <= TURN_SLICE_MAX_ITEMS
+        slice_gap = history.incomplete or any(live_history.preview(m) for m in selected)
+        slice_complete = not slice_gap and len(slice_items) <= TURN_SLICE_MAX_ITEMS
         if not slice_complete:
             slice_items = slice_items[-TURN_SLICE_MAX_ITEMS:]
         slice_info["_turn_slice"] = {
             "items": slice_items,
             "complete": slice_complete,
-            "reason": None if slice_complete else "turn_slice_bounded",
+            "reason": history.reason if slice_gap else None if slice_complete else "turn_slice_bounded",
         }
-    visible = [m for m in reversed(selected) if summarize_message(m, include_tools=include_tools, max_chars=50) is not None]
-    page = visible[offset : offset + last_n]
+    visible = [m for m in reversed(selected) if visible_row(m)]
+    if history.windowed:
+        visible = [m for m in visible if positions[id(m)] >= offset]
+    else:
+        visible = visible[offset:]
+    page = visible[:last_n]
     out_msgs: list[dict] = []
     used = 0
     truncated = False
@@ -752,7 +794,16 @@ async def session_read(
         used += size
         out_msgs.append(s)
     out_msgs.reverse()
-    has_more = len(visible) > offset + len(out_msgs) or bool(archive_total and arch_off < archive_total)
+    has_more = len(visible) > len(out_msgs) or bool(archive_total and arch_off < archive_total)
+    next_offset = offset + len(out_msgs)
+    if history.windowed:
+        if len(visible) > len(out_msgs):
+            next_offset = positions[id(visible[len(out_msgs)])]
+        else:
+            next_offset = max(offset, history.skipped + len(live) + arch_off)
+        has_more = has_more or bool(history.before or history.issue or archive_reason)
+    if history.issue:
+        slice_info["history_issue"] = history.issue
     pending = None
     if state:
         pending = summarize_pending(state.get("pendingAskUser"), "ask_user") or summarize_pending(
@@ -782,7 +833,9 @@ async def session_read(
     if index_reading:
         from .session_reading import index_messages
         reading_index["_reading_index"] = index_messages(
-            chronological, complete=archive_complete, include_tools=include_tools, archive_reason=archive_reason
+            chronological, complete=archive_complete and not history.incomplete and not arch_start,
+            include_tools=include_tools, archive_reason=archive_reason or ("archive_budget" if arch_start else history.reason),
+            source_positions=positions,
         )
     return {
         **reading_index,
@@ -810,7 +863,7 @@ async def session_read(
         },
         "messages": out_msgs,
         "offset": offset,
-        "next_offset": offset + len(out_msgs) if has_more else None,
+        "next_offset": next_offset if has_more else None,
         "truncated_by_size": truncated,
         "live_items": len(live),
         "archived_total": archive_total,

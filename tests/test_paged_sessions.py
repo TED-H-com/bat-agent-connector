@@ -310,3 +310,53 @@ async def test_fallback_reaches_beginning_or_refuses_gap(mock, fleet_factory):
     mock.unavailable_rows.add((SID, 130))
     with pytest.raises(RuntimeError, match="incomplete"):
         await adapter._history_for_fallback({"host": "h1"}, SID)
+
+
+async def test_only_requested_replies_consume_detail_budget(mock, fleet_factory):
+    live = paged(mock, 4)
+    for m in live:
+        m.update(attachment="a" * 530000)
+    page = await read(fleet_factory(), last_n=1)
+    assert page["messages"][0]["text"] == "reply 3"
+    assert {f["params"]["before"] for f in mock.invokes if f["channel"] == PAGE} == {4}
+
+
+async def test_archive_continues_beyond_scan_budget(mock, fleet_factory):
+    paged(mock, 150)
+    mock.archives[SID] = [dict(m, id="old" + m["id"]) for m in rows(3100)]
+    fleet = fleet_factory()
+    page = await read(fleet, offset=3149, last_n=4, index_reading=True)
+    assert [m["id"] for m in page["messages"]] == ["oldr97", "oldr98", "oldr99", "oldr100"]
+    assert not page["_reading_index"]["complete"]
+
+
+async def test_cursor_does_not_repeat_after_last_reply(mock, fleet_factory):
+    live = paged(mock)
+    live[-2].update(role="user", id=MARKER)
+    fleet = fleet_factory()
+    page = await read(fleet, after=MARKER)
+    assert [m["id"] for m in page["messages"]] == ["r250"]
+    assert page["next_offset"] is None
+
+
+async def test_failed_refresh_cannot_return_an_empty_confirmed_history(mock, fleet_factory):
+    paged(mock)
+    def stale(params):
+        mock.handlers[STATE] = lambda p: None
+        raise ValueError("History changed. Reload the session.")
+
+    mock.handlers[PAGE] = stale
+    page = await read(fleet_factory(), index_reading=True)
+    assert not page["_reading_index"]["complete"]
+    assert page["next_offset"] is not None
+
+
+async def test_archive_overlap_does_not_repeat_on_next_offset(mock, fleet_factory):
+    live = paged(mock, 121)
+    mock.archives[SID] = [{"id": f"old-{i}", "content": "text"} for i in range(8)] + [live[0]]
+    fleet = fleet_factory()
+    page = await read(fleet, offset=120, last_n=4)
+    older = await read(fleet, offset=page["next_offset"], last_n=4)
+    assert [m["id"] for m in older["messages"] + page["messages"]] == [
+        *(f"old-{i}" for i in range(1, 8)), "r0",
+    ]
