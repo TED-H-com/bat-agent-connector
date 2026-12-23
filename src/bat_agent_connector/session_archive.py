@@ -311,12 +311,16 @@ class SessionArchive:
                 if native and native != identity["native_session_id"]:
                     self.failure(key, "source_changed")
                     return
+
+                def transcript_row(row):
+                    return service._is_user(row) or (row.get("role") or row.get("type")) == "assistant"
+
                 history = live_history.History()
                 if service._state_safe(identity["agent_kind"], meta):
                     try:
                         history = await asyncio.wait_for(
                             live_history.read(client, sid, limit=LIVE_LIMIT, details=lambda h: (
-                                m for m in reversed(h.rows) if m.get("role") in ("user", "assistant")
+                                m for m in reversed(h.rows) if transcript_row(m)
                             )), READ_TIMEOUT / 6)
                     except BatError:
                         # Only the initial state request can fail here. A gone
@@ -339,7 +343,7 @@ class SessionArchive:
                 if (final_meta or {}).get("sdkSessionId") != native:
                     raise ValueError("Native session changed during collection")
                 live = history.rows[-LIVE_LIMIT:]
-                missing = [m for m in live if live_history.preview(m) and m.get("role") in ("user", "assistant")]
+                missing = [m for m in live if live_history.preview(m) and transcript_row(m)]
                 live_rows, live_omitted = normalize([m for m in live if not live_history.preview(m)])
                 live_omitted += history.before + max(0, len(history.rows) - LIVE_LIMIT) + len(missing)
                 if history.incomplete or missing:

@@ -363,3 +363,26 @@ async def test_legacy_absent_state_preserves_confirmed_archive(ready, mock):
     page = read(ready)
     assert page["coverage"]["source_end_observed"]
     assert page["messages"][0]["id"] == "msg-1"
+
+
+@pytest.mark.parametrize("missing", [False, True])
+async def test_capture_user_preview_with_type(ready, mock, missing):
+    mock.paged_sessions.add(SID)
+    mock.archives[SID] = []
+    user = dict(msg(1), type="user", attachment="x" * 530000)
+    del user["role"]
+    mock.states[SID]["messages"] = [user, msg(2)]
+
+    def state(params):
+        result = mock.history(params, state=True)
+        result["messages"][0]["type"] = "user"
+        return result
+
+    mock.handlers["claude:get-session-state"] = state
+    if missing:
+        mock.unavailable_rows.add((SID, 0))
+    await ready.session_archive.capture("h1", SID)
+    page = read(ready)
+    assert page["coverage"]["source_end_observed"] is not missing
+    assert page["coverage"]["omitted_messages"] == int(missing)
+    assert [m["id"] for m in page["messages"]] == (["msg-2"] if missing else ["msg-1", "msg-2"])

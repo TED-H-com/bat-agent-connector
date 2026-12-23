@@ -61,7 +61,7 @@ class History:
     def tail(self, size):
         """Keep the page signal even when a snapshot narrows BAT's window."""
         recent = self.rows[-size:]
-        if recent and (self.issue or self.before or (self.key and len(self.rows) > size)):
+        if recent and (self.incomplete or (self.key and len(self.rows) > size) or any(map(preview, recent))):
             total = self.before + len(self.rows)
             marker = {"key": self.key, "before": total - len(recent), "total": total}
             recent[0] = {**recent[0], "remotePage": marker}
@@ -73,7 +73,7 @@ class History:
 
     @property
     def reason(self):
-        return "archive_budget" if self.issue == "archive_budget" or self.skipped else "archive_unconfirmed"
+        return self.issue or ("archive_budget" if self.skipped else "archive_unconfirmed")
 
 
 @dataclass
@@ -109,6 +109,7 @@ async def _detail(client, sid, key, index, row, budget):
             if part["done"]:
                 full = json.loads(data)
                 if (isinstance(full, dict) and full.get("id") == row.get("id") and not preview(full)
+                        and "remotePage" not in full
                         and is_tool(full) == is_tool(row) and full.get("role") == row.get("role")):
                     return full
                 return None
@@ -194,19 +195,23 @@ async def read(
             raise
         if not isinstance(state, dict):
             return History(windowed=True, issue="history_changed") if attempt else History()
-        source = state.get("messages") or []
+        source = state.get("messages")
+        if source is None:
+            source = []
+        if not isinstance(source, list):
+            return History(state, windowed=True, issue="archive_unconfirmed")
         rows = [m for m in source if isinstance(m, dict)]
         history = History(state, rows)
-        if not any("remotePage" in m or preview(m) for m in rows):
+        if len(rows) != len(source):
+            history.issue = "archive_unconfirmed"
+        elif not any("remotePage" in m or preview(m) for m in rows):
             if attempt:
                 history.issue = "history_changed"
                 history.windowed = True
             return history
         history.windowed = True
         try:
-            if len(rows) != len(source):
-                history.issue = "archive_unconfirmed"
-            else:
+            if not history.issue:
                 await _pages(client, sid, history, need, offset, limit, budget)
             if history.key:
                 positions = {id(row): i for i, row in enumerate(rows) if preview(row)}

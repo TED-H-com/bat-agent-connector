@@ -520,20 +520,23 @@ def marker_ms(after: Any) -> int | None:
     """Parse an ``after`` marker: epoch ms (int/str), a message id ending in "-<ms>", or ISO-8601."""
     if after is None or after == "":
         return None
-    if isinstance(after, bool):
-        raise BatError("after must be a turn_marker, epoch ms or ISO-8601 time")
     if isinstance(after, (int, float)):
-        return ts_to_ms(after)
-    s = str(after).strip()
-    if s.isdigit():
-        return ts_to_ms(int(s))
-    tail = s.rsplit("-", 1)[-1] if "-" in s else ""
-    if tail.isdigit() and len(tail) >= 10:
-        return ts_to_ms(int(tail))
-    try:
-        return int(parse_datetime(s).timestamp() * 1000)
-    except ValueError:
-        raise BatError(f"cannot parse after={s!r}: pass the turn_marker from session_relay/session_send") from None
+        ms = None if isinstance(after, bool) else ts_to_ms(after)
+    else:
+        s = str(after).strip()
+        tail = s.rsplit("-", 1)[-1] if "-" in s else ""
+        if s.isdigit():
+            ms = ts_to_ms(int(s))
+        elif tail.isdigit() and len(tail) >= 10:
+            ms = ts_to_ms(int(tail))
+        else:
+            try:
+                return int(parse_datetime(s).timestamp() * 1000)
+            except ValueError:
+                raise BatError(f"cannot parse after={s!r}: pass the turn_marker from session_relay/session_send") from None
+    if ms is None:
+        raise BatError("after must be a turn_marker, epoch ms or ISO-8601 time")
+    return ms
 
 
 def _msg_ms(m: dict) -> int:
@@ -842,7 +845,7 @@ async def session_read(
         ]
         gap_reason = None
         if issue or (history.incomplete and not covered):
-            gap_reason = "archive_budget" if issue == "archive_budget" else history.reason
+            gap_reason = "archive_budget" if issue == "archive_budget" else "archive_unconfirmed"
         elif any(live_history.preview(m) for m in selected):
             gap_reason = "archive_unconfirmed"
         slice_complete = not gap_reason and len(slice_items) <= TURN_SLICE_MAX_ITEMS

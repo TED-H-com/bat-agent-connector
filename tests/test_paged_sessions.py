@@ -7,6 +7,7 @@ import pytest
 from bat_agent_connector import (
     channels,
     lifecycle,
+    live_history,
     relay,
     service,
     session_reading,
@@ -795,3 +796,53 @@ async def test_only_emitted_previews_report_bounded_detail(mock, fleet_factory):
     page = await read(fleet, max_chars=500)
     assert page["truncated_by_size"] and "history_issue" not in page
     assert (await read(fleet))["history_issue"] == "detail_bounded"
+
+
+@pytest.mark.parametrize("source", [None, 42, {}, [*rows(1), "invalid"]])
+async def test_history_validates_unmarked_source(mock, fleet_factory, source):
+    mock.handlers[STATE] = lambda params: {"messages": source}
+    history = await live_history.read(fleet_factory().client("h1"), SID)
+    assert history.rows == (rows(1) if isinstance(source, list) else [])
+    assert history.windowed is (source is not None)
+    assert history.issue == (None if source is None else "archive_unconfirmed")
+
+
+@pytest.mark.parametrize("issue", [None, "archive_budget", "archive_unconfirmed", "history_changed"])
+def test_skipped_history_keeps_source_error(issue):
+    assert live_history.History(skipped=120, issue=issue).reason == (issue or "archive_budget")
+
+
+async def test_first_prompt_retries_a_preview_in_a_complete_window(mock, fleet_factory):
+    live = paged(mock, 2)
+    live[0] = dict(large("original"), role="user")
+    client = fleet_factory().client("h1")
+    mock.unavailable_rows.add((SID, 0))
+    snap = await triage.session_snapshot(client, {"id": SID}, mock.metas[SID])
+    assert live_history.preview(snap["messages"][0])
+    mock.unavailable_rows.clear()
+    assert await lifecycle._first_user_prompt(client, SID, snap["messages"]) == "original"
+
+
+async def test_skipped_tail_preserves_the_version_for_beginning(mock, fleet_factory):
+    live = paged(mock, 5000)
+    live[0].update(role="user")
+    client = fleet_factory().client("h1")
+    history = await live_history.read(client, SID, offset=4900)
+    assert history.skipped and not history.before
+    tail = history.tail(120)
+    assert tail[0]["remotePage"]["key"] == history.key
+    assert not await live_history.beginning(client, SID, tail)
+
+
+async def test_detail_cannot_supply_a_page_marker(mock, fleet_factory):
+    paged(mock, 1)[0] = dict(large("text"), remotePage={"key": "unexpected"})
+    page = await read(fleet_factory())
+    assert page.get("history_issue") == "detail_bounded"
+
+
+@pytest.mark.parametrize("after", [0, "0", "user-0000000000"])
+async def test_zero_time_is_rejected_before_scanning(mock, fleet_factory, after):
+    paged(mock, 5000)
+    with pytest.raises(BatError, match="after"):
+        await read(fleet_factory(), after=after)
+    assert STATE not in mock.channels()
