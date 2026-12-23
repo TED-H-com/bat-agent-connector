@@ -9,6 +9,12 @@
   then reports `PROFILE_DRIFT`, `PROFILE_MISSING` or `PROFILE_ROUTE_UNSUPPORTED`, and its sessions
   and history stay. Host rows describe their `source`, and setup profile rows say whether a profile
   has an SSH route and which hosts were made from it. Hosts without the key behave as before.
+- The Dashboard shows, for each host made from a BAT connection profile, whether it follows the
+  profile or copied its address, and explains in English and Traditional Chinese when the profile
+  no longer matches. Host setup offers **Follow the BAT connection profile**, sent only when you
+  change it and listed in the review; it is unavailable for a profile with an SSH route. A waiting
+  request on a host whose profile changed now ends at once with that reason instead of retrying
+  until the reconnect grace ends. The connection review no longer shows a stray "null" line.
 - The central service starts faster: the tables of its modules are prepared in one journal
   transaction instead of several hundred. In our measurement the first use of an existing journal
   took 85 ms instead of 442 ms, and of a new one 427 ms instead of 1,166 ms. The stored content
