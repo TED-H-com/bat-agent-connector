@@ -171,7 +171,7 @@ for (const locale of ['en', 'zh-TW']) {
     await expect(form).toContainText(zh?'尚未確認':'not yet confirmed');
     await agent.selectOption(offered === 'agy' ? 'grok' : 'agy');
     release();
-    await expect(form).toContainText(zh?'未提供回合識別碼':'does not provide turn IDs');
+    await expect(form).toContainText(zh?'未提供此代理的回合識別碼':'does not provide turn IDs for this agent');
     await expect(add).toBeDisabled();
     for (const kind of ['claude','codex',offered]) {
       await agent.selectOption(kind);
@@ -222,7 +222,7 @@ for (const locale of ['en', 'zh-TW']) {
       await expect(note).toBeHidden();
       await expect(add).toBeEnabled();
     } else {
-      await expect(note).toContainText(zh?'未提供回合識別碼':'does not provide turn IDs');
+      await expect(note).toContainText(zh?'未提供此代理的回合識別碼':'does not provide turn IDs for this agent');
       await expect(add).toBeDisabled();
       await expect(single).toBeEnabled();
       expect(await page.evaluate(() => (window as any).batchSelection())).toBeNull();
@@ -230,7 +230,7 @@ for (const locale of ['en', 'zh-TW']) {
       await expect(note).toBeHidden();
       await expect(add).toBeEnabled();
       await agent.selectOption('claude');
-      await expect(note).toContainText(zh?'未提供回合識別碼':'does not provide turn IDs');
+      await expect(note).toContainText(zh?'未提供此代理的回合識別碼':'does not provide turn IDs for this agent');
       await expect(add).toBeDisabled();
       await agent.selectOption('codex');
     }

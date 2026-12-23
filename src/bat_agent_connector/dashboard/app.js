@@ -6370,7 +6370,7 @@ var init_pm_package_handoff_strings = __esmMin((() => {
 			ph_agent: "代理",
 			ph_agent_help: "選擇工作階段代理。送出時會核對目的地能否啟動。批次執行與維護修復選用 Claude、Antigravity 或 Grok 時，主機需提供該代理的回合識別碼。",
 			ph_batch_unknown_turn_ids: "尚未確認主機是否提供此代理的回合識別碼。請重新核對基底，或為批次執行與維護修復改選 Codex。",
-			ph_batch_no_turn_ids: "這台主機未提供回合識別碼。可啟動單一工作階段，或為批次執行與維護修復改選 Codex。",
+			ph_batch_no_turn_ids: "這台主機未提供此代理的回合識別碼。可啟動單一工作階段，或為批次執行與維護修復改選 Codex。",
 			ph_options: "工作階段選項",
 			ph_start: "開始實作",
 			ph_sources: "固定版本與原始來源",

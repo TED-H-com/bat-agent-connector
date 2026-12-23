@@ -30,7 +30,7 @@ export const pmPackageHandoffStrings={en:{
   ph_boundary:'工作包準備完成不等於已授權執行。這個操作只開始實作，不代表品質驗證、合併或部署完成。',
   ph_rationale:'為何使用這個實作基底？',ph_prompt:'這次實作的指示',ph_agent:'代理',ph_agent_help:'選擇工作階段代理。送出時會核對目的地能否啟動。批次執行與維護修復選用 Claude、Antigravity 或 Grok 時，主機需提供該代理的回合識別碼。',
   ph_batch_unknown_turn_ids:'尚未確認主機是否提供此代理的回合識別碼。請重新核對基底，或為批次執行與維護修復改選 Codex。',
-  ph_batch_no_turn_ids:'這台主機未提供回合識別碼。可啟動單一工作階段，或為批次執行與維護修復改選 Codex。',
+  ph_batch_no_turn_ids:'這台主機未提供此代理的回合識別碼。可啟動單一工作階段，或為批次執行與維護修復改選 Codex。',
   ph_options:'工作階段選項',ph_start:'開始實作',ph_sources:'固定版本與原始來源',ph_use_review:'使用此版本',
   ph_details:'詳細資訊',
   ph_stale:'草稿仍保留先前的專案版本。請重新核對目前來源，再明確使用這個專案版本開始新請求。',
