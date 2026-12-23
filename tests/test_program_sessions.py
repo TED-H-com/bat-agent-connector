@@ -142,8 +142,12 @@ def test_program_mode_cannot_prove_approval(agent, verified):
     ("old", "AGENT_NOT_OFFERED"), ("off", "AGENT_NOT_OFFERED"), ("no_bac", "AGENT_NOT_OFFERED"),
     ("missing", "AGENT_NOT_OFFERED"), ("preset", "AGENT_NOT_OFFERED"),
     ("unavailable", "AGENT_NOT_INSTALLED"), ("account", "CONFINEMENT_UNSUPPORTED"),
+    ("UNSUPPORTED_FEATURE", "AGENT_NOT_OFFERED"), ("UNKNOWN_CHANNEL", "AGENT_NOT_OFFERED"),
+    ("CONTEXT_NOT_SUPPORTED", "AGENT_NOT_OFFERED"),
 ])
 async def test_refusal_precedes_host_writes(fleet, mock, agent, failure, code):
+    if failure.isupper():
+        mock.bac.agents_error = failure
     if failure == "old":
         mock.bac = MockBac()
     elif failure == "off":

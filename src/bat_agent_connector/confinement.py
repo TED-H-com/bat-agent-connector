@@ -16,7 +16,7 @@ import time
 
 from . import registry
 from .agent_kinds import PROGRAM_KINDS, SESSION_KINDS, SIDECAR_KINDS
-from .errors import BacUnavailable, BatError, WriteRefused
+from .errors import BacReplyError, BacUnavailable, BatError, WriteRefused
 
 BAT_SOURCE = "b7419892fbc9946799b64cca24c2ec8c7fa15c42"
 CONFINED_OPTIONS = {
@@ -387,14 +387,16 @@ async def guard_start_agent(fleet, host: str, agent: str | None, preset: str | N
         return
     try:
         rows = (await fleet.client(host).bac_agents())["agents"]
-    except BacUnavailable:
-        rows = []
     except (BatError, OSError, asyncio.TimeoutError) as exc:
-        if not operation:
+        if isinstance(exc, BacUnavailable) or (isinstance(exc, BacReplyError) and exc.code in {
+                "UNSUPPORTED_FEATURE", "UNKNOWN_CHANNEL", "CONTEXT_NOT_SUPPORTED"}):
+            rows = []
+        elif operation:
+            # A lost discovery reply cannot mean that a start reached transport.
+            from .operations import StepFailed
+            raise StepFailed(getattr(exc, "code", None) or "START_NOT_SENT", str(exc)) from exc
+        else:
             raise
-        # Discovery is a read. A lost reply here cannot mean that a start reached transport.
-        from .operations import StepFailed
-        raise StepFailed(getattr(exc, "code", None) or "START_NOT_SENT", str(exc)) from exc
     offered = next((row for row in rows if row["id"] == agent), None)
     if not offered or preset not in offered["presets"]:
         raise ConfinementRefused("AGENT_NOT_OFFERED", f"The host does not offer {preset}", sent=False)

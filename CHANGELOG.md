@@ -6,6 +6,7 @@
   that offer them. The Connector checks availability before creating a worktree and verifies
   the agent before sending a prompt. Confined starts need a verified host account because
   each program decides when to ask for approval.
+- Permission changes for unlisted session agents are refused instead of sending Codex settings.
 - The Dashboard that the local Connector serves can be shown in another program's window,
   also when that window is a Tauri webview. A bundle served by a Connector now always signs in
   through its browser session and never takes Connector Desktop's native path, whatever the

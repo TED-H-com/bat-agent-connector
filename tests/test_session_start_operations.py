@@ -618,6 +618,8 @@ async def test_no_worktree_refused_even_for_managed_folder_before_admission(daem
     ("unavailable", "AGENT_NOT_INSTALLED"), ("invalid", "START_NOT_SENT"),
     ("error", "AGENT_REQUEST_FAILED"), ("disconnect", "START_NOT_SENT"),
     ("account", "CONFINEMENT_UNSUPPORTED"),
+    ("UNSUPPORTED_FEATURE", "AGENT_NOT_OFFERED"), ("UNKNOWN_CHANNEL", "AGENT_NOT_OFFERED"),
+    ("CONTEXT_NOT_SUPPORTED", "AGENT_NOT_OFFERED"),
 ])
 async def test_agent_discovery_failure_is_final_before_creation(daemon, mock, monkeypatch, agent, failure, code):
     from bat_agent_connector.errors import ConnectionLost
@@ -626,6 +628,8 @@ async def test_agent_discovery_failure_is_final_before_creation(daemon, mock, mo
     mock.bac = MockBac()
     if failure != "old":
         mock.bac.enable_agents()
+    if failure.isupper():
+        mock.bac.agents_error = failure
     if failure == "missing":
         mock.bac.agents = []
     if failure == "unavailable":

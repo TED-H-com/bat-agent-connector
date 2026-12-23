@@ -1661,9 +1661,9 @@ def build_server(config: Config, *, read_only: bool = False, principal_only: boo
             connector's own clone at exactly the checkpoint commit, the session starts there, and only then are
             `instructions` sent (the person's words, verbatim). The source session is never written, stopped or
             superseded. Read confinement/current_verification: Claude uses default unless a verified host account
-            supports acceptEdits (which has no path check). Antigravity (agy) and Grok require a verified host
-            account since each program decides when to ask for approval. Cwd alone offers
-            no protection. Never request raises or persistent approvals on confined sessions. Needs a BATC_API_TOKEN with the `start` scope.
+            supports acceptEdits (no path check). Codex sandbox enforcement is not verified. Antigravity (agy)
+            and Grok decide when to ask, so require a verified host account. Cwd alone offers no protection.
+            Never request raises or persistent approvals on confined sessions. Needs a BATC_API_TOKEN with the `start` scope.
             Long-running: if the result is not final, follow operation_get(operation_id) and reuse the
             same idempotency_key on retry; a new key starts a second session. Requires confirm=true."""
             return await principal_daemon("op_submit", confirm, action="checkpoint.continue",

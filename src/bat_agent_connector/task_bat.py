@@ -57,10 +57,9 @@ class BatTaskAdapter:
         self._agents_cache: dict[str, tuple[float, frozenset[str]]] = {}
 
     async def available_agents(self, task: dict) -> frozenset[str]:
-        """BAT agents this host can run now. Codex is the always-available default.
+        """Only Codex and Claude can lead a task. Other session agents are ineligible.
 
-        AGY claude-opus-4-6-thinking is not a BAT runtime (BAT runs only Claude
-        Code and Codex), so it is never offered for BAT sessions.
+        Codex is the always-available default.
         """
         host = task["host"]
         cached = self._agents_cache.get(host)
