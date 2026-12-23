@@ -885,7 +885,7 @@ See [admission](../../src/bat_agent_connector/managed_setup.py#L556) and
 
 For **This computer**, use `params.import_local_host: true` with no
 `import_profile_id`, `url`, `fingerprint`, `secret_ref` or `follow_profile: true`.
-[Discovery](../../src/bat_agent_connector/setup_source_discovery.py#L147) supplies
+[Discovery](../../src/bat_agent_connector/setup_source_discovery.py#L148) supplies
 the source digest and the server profile choice. The [review](api-v1.md) labels
 this source `bat_local_host` and stages no credential. Replacing a profile
 credential ends following. No new configuration key or data migration is required.
