@@ -580,3 +580,44 @@ async def test_cursor_in_archive_matches_unpaged_host(mock, fleet_factory):
     assert mock.channels().count(PAGE) == 2 and ARCHIVE in mock.channels()
     mock.paged_sessions.clear()
     assert page == await read(fleet, after=MARKER, turn_slice=True)
+
+
+@pytest.mark.parametrize("invalid", [False, True])
+async def test_wait_preserves_visible_progress_on_history_issue(mock, fleet_factory, invalid):
+    live = paged(mock, 5000)
+    live[0].update(id=MARKER, role="user")
+    after = BASE if not invalid else MARKER
+    if invalid:
+        live[-2].update(id=MARKER, role="user")
+        live[0]["id"] = "first"
+        state = mock.history({"sessionId": SID}, state=True)
+        state["messages"][0]["remotePage"]["before"] = -1
+        mock.handlers[STATE] = lambda p: state
+    fleet = fleet_factory()
+    args = dict(after=after, until="turn-end", timeout_s=1)
+    result = await service.session_wait(fleet, "h1", SID, **args)
+    mock.handlers.pop(STATE, None)
+    mock.paged_sessions.clear()
+    expected = await service.session_wait(fleet, "h1", SID, **args)
+    for response in (expected, result):
+        response.pop("elapsed_s")
+    assert expected["status"] == "done"
+    assert expected["turn_attribution"] == ("correlated" if invalid else "timestamp_cursor")
+    assert result == expected
+
+
+async def test_missing_exact_echo_keeps_the_same_wait_as_visible_rows(mock, fleet_factory):
+    live = paged(mock, 5000)
+    live[0].update(id=MARKER, role="user")
+    fleet = fleet_factory()
+    args = dict(after=MARKER, until="turn-end", timeout_s=1)
+    result = await service.session_wait(fleet, "h1", SID, **args)
+    state = await service._live_state(fleet.client("h1"), SID, "claude", mock.metas[SID], MARKER)
+    assert state["messages"] == live[-3000:]
+    mock.paged_sessions.clear()
+    mock.states[SID]["messages"] = live[-3000:]
+    expected = await service.session_wait(fleet, "h1", SID, **args)
+    for response in (expected, result):
+        response.pop("elapsed_s")
+    assert expected["turn_attribution"] == "echo_not_visible"
+    assert result == expected

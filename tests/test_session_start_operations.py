@@ -600,3 +600,40 @@ async def test_no_worktree_refused_even_for_managed_folder_before_admission(daem
             'use_worktree': False, 'idempotency_key': 'unsafe-shared'}, entry='rpc')
     assert refused.value.code == 'START_WORKTREE_REQUIRED'
     assert not daemon.ops.list()['operations'] and not registry.list_entries('h1') and not write_frames(mock)
+
+
+@pytest.mark.parametrize("start", [False, True])
+@pytest.mark.parametrize("echo", [True, False])
+async def test_send_readback_uses_visible_echo_on_invalid_history(daemon, mock, monkeypatch, start, echo):
+    from bat_agent_connector.errors import InvokeTimeout
+
+    mock.echo_sends = echo
+    client = daemon.fleet.client("h1")
+    invoke = client.invoke
+
+    async def lose_reply(channel, *args, **kwargs):
+        reply = await invoke(channel, *args, **kwargs)
+        if channel == "claude:send-message":
+            sid = args[0]["sessionId"]
+            mock.paged_sessions.add(sid)
+            mock.states[sid]["messages"].insert(0, {"id": "older", "role": "assistant", "content": "old"})
+            state = mock.history({"sessionId": sid}, state=True)
+            state["messages"][0]["remotePage"]["before"] = -1
+            mock.handlers["claude:get-session-state"] = lambda p: state
+            raise InvokeTimeout("lost send response")
+        return reply
+
+    monkeypatch.setattr(client, "invoke", lose_reply)
+    if start:
+        op = await create(daemon, params={"agent": "claude", "prompt": "original"})
+    else:
+        api.adopt(api.MANUAL, agent_preset="claude-code")
+        op, _ = api.send_op(daemon)
+        await settle_operations(daemon.ops)
+    oid = op["operation_id"]
+    assert daemon.ops.get(oid)["status"] == "uncertain"
+    api.due_now(daemon, oid)
+    await settle_operations(daemon.ops)
+    assert daemon.ops.get(oid)["status"] == ("succeeded" if echo else "uncertain")
+    assert mock.channels().count("claude:send-message") == 1
+    assert mock.channels().count("claude:start-session") == int(start)

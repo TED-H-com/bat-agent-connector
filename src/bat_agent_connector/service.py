@@ -584,7 +584,7 @@ async def _live_state(
 
     history = await live_history.read(c, sid, need=need, details=lambda h: filter(echo, h.rows))
     if history.key or history.issue:
-        return {**(history.state or {}), "messages": [] if history.issue else history.rows}
+        return {**(history.state or {}), "messages": history.rows}
     return history.state
 
 
