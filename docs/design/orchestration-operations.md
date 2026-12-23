@@ -3,6 +3,12 @@
 依同一產品的 [legacy mutation 盤點](legacy-mutation-audit.md)、[operation／Task Service 合約](operations-unification.md)
 及[產品澄清](../product/realignment-v2.md)。本切片先收斂 relay，再延伸固定 fan-out；不導入新 queue、schema step 或 user_version。
 
+跟隨 BAT 應用程式設定檔時，若步驟的呼叫拋出 `ProfileOutOfStep`，該次連線尚未送出任何訊框。
+若該步驟的 `external_refs["<step>_sent"]` 不是 `true`，且沒有較早送出而結果不明的呼叫，
+步驟和操作都以設定檔的原始代碼（如 `PROFILE_DRIFT` 或 `PROFILE_MISSING`）結束為 `failed`。
+同一步驟先前已完成的外部作用仍記在 `operation_steps.effects`。已標記送出、送出後失聯或查回時
+才遇到設定檔拒絕，仍按原本的 `uncertain` 規則查回，不重送。
+
 ## 第一片：session.relay
 
 Canonical action `session.relay` 使用 `operate`。target 保留 caller 原始 `host`，另有 `session_id` 或

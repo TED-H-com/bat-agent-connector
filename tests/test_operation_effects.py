@@ -406,3 +406,132 @@ async def test_recording_effects_adds_no_transaction(tmp_path, outcome):
         finally:
             journal.close()
     assert counts[True] == counts[False]
+
+
+@pytest.fixture
+async def profile_host(daemon, mock, tmp_path):
+    from tests.test_host_profile_follow import mock_profile, write_profiles, write_tokens
+
+    directory = tmp_path / "profiles"
+    host = daemon.fleet.config.host("h1")
+    host.token_ref = "bat-profile:build-box"
+    host.bat_profiles_dir = str(directory)
+    host.follow_profile = True
+    write_tokens(directory, {"build-box": mock.token})
+
+    def change(code=""):
+        if code == "PROFILE_INDEX_UNAVAILABLE":
+            (directory / "index.json").unlink()
+            return
+        profiles = {
+            "": [mock_profile(mock)],
+            "PROFILE_MISSING": [],
+            "PROFILE_DRIFT": [mock_profile(mock, remoteFingerprint="CD" * 32)],
+            "PROFILE_ROUTE_UNSUPPORTED": [mock_profile(mock, sshTarget="jump")],
+        }
+        write_profiles(directory, profiles[code])
+
+    change()
+    adopt(api.MANUAL)
+    try:
+        yield change
+    finally:
+        await daemon.fleet.close()
+
+
+def assert_send_outcome(out, status, code):
+    assert (out["status"], out["error_code"]) == (status, code)
+    step, = out["steps"]
+    assert (step["name"], step["status"], step["error"]["code"]) == ("send", status, code)
+
+
+@pytest.mark.parametrize("code", ["PROFILE_DRIFT", "PROFILE_MISSING", "PROFILE_ROUTE_UNSUPPORTED",
+                                  "PROFILE_INDEX_UNAVAILABLE"])
+async def test_first_call_refused_by_profile(daemon, mock, profile_host, code):
+    profile_host(code)
+    out = await direct_send(daemon)
+    assert_send_outcome(out, "failed", code)
+    assert not mock.connections and not mock.frames
+    profile_host()
+    retry = await direct_send(daemon, key="after-repair")
+    assert retry["status"] == "succeeded" and retry["operation_id"] != out["operation_id"]
+    assert [frame["channel"] for frame in api.write_frames(mock)] == ["claude:send-message"]
+
+
+async def test_profile_refusal_after_resume_keeps_the_completed_effect(daemon, mock, profile_host, monkeypatch):
+    resume_first(mock)
+    client = daemon.fleet.client("h1")
+    invoke = client.invoke
+
+    async def change_after_resume(channel, *args, **kwargs):
+        result = await invoke(channel, *args, **kwargs)
+        if channel == "claude:client-resume":
+            profile_host("PROFILE_DRIFT")
+            await client.close()
+        return result
+
+    monkeypatch.setattr(client, "invoke", change_after_resume)
+    out = await direct_send(daemon)
+    assert_send_outcome(out, "failed", "PROFILE_DRIFT")
+    assert [frame["channel"] for frame in api.write_frames(mock)] == ["claude:client-resume"]
+    assert step_effects(daemon.ops, out["operation_id"]) == {"send": ["claude:client-resume"]}
+
+
+async def test_lost_send_then_profile_refusal_during_readback_is_uncertain(daemon, mock, profile_host, monkeypatch):
+    dispatch = mock.dispatch
+
+    async def drop_message(channel, params):
+        if channel == "claude:send-message":
+            profile_host("PROFILE_DRIFT")
+            await mock.drop_all()
+            return None
+        return dispatch(channel, params)
+
+    monkeypatch.setattr(mock, "dispatch", drop_message)
+    out = await direct_send(daemon)
+    assert_send_outcome(out, "uncertain", "UNCERTAIN")
+    daemon.ops.db.execute("UPDATE operations SET next_run_at=0 WHERE operation_id=?", (out["operation_id"],))
+    await settle_operations(daemon.ops)
+    read_back = daemon.ops.get(out["operation_id"])
+    assert read_back["attempts"] == 2
+    assert read_back["status"] == read_back["steps"][0]["status"] == "uncertain"
+    assert mock.connections == 1
+    assert [frame["channel"] for frame in api.write_frames(mock)] == ["claude:send-message"]
+
+
+@pytest.mark.parametrize("sent", [False, True])
+async def test_profile_refusal_respects_only_this_steps_sent_fact(tmp_path, mock, profile_host, daemon, sent):
+    async def run(ctx):
+        async def send():
+            ctx.set_refs(send_sent=sent, previous_sent=True)
+            return await daemon.fleet.client("h1").invoke("app:get-version")
+
+        return await ctx.step("send", send)
+
+    profile_host("PROFILE_MISSING")
+    journal, ops = synthetic_service(tmp_path / "profile.db", run)
+    try:
+        op, _ = ops.create(SYNTHETIC, action="fixture", idempotency_key="profile")
+        await settle_operations(ops)
+        out = ops.get(op["operation_id"])
+        if sent:
+            assert_send_outcome(out, "uncertain", "UNCERTAIN")
+        else:
+            assert_send_outcome(out, "failed", "PROFILE_MISSING")
+        assert not mock.connections
+    finally:
+        journal.close()
+
+
+async def test_lost_read_before_send_leaves_no_unknown_write(daemon, mock, profile_host, monkeypatch):
+    from bat_agent_connector import service
+
+    async def lose_baseline(client, *args):
+        profile_host("PROFILE_DRIFT")
+        await client.close()
+        raise InvokeTimeout("baseline read timed out")
+
+    monkeypatch.setattr(service, "_live_state", lose_baseline)
+    out = await direct_send(daemon)
+    assert_send_outcome(out, "failed", "PROFILE_DRIFT")
+    assert mock.connections == 1 and not api.write_frames(mock)

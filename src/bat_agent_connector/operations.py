@@ -30,6 +30,7 @@ from .errors import (
     BatError,
     ConnectionLost,
     InvokeTimeout,
+    ProfileOutOfStep,
     ResourceReadOnly,
     TaskControlRefused,
     WriteRefused,
@@ -184,7 +185,7 @@ def _error_code(exc: BaseException) -> str:
     from .confinement import ConfinementRefused
     from .session_permissions import PermissionsRefused
 
-    if isinstance(exc, ConfinementRefused | ResourceReadOnly | TaskControlRefused | PermissionsRefused):
+    if isinstance(exc, ConfinementRefused | ResourceReadOnly | TaskControlRefused | PermissionsRefused | ProfileOutOfStep):
         return exc.code
     if isinstance(exc, StepFailed | NeedsAttention | OperationError):
         return exc.code
@@ -398,6 +399,10 @@ class OpContext:
                 self.check_cancel()
             self.service._step_start(self.operation_id, name, request or {}, bookkeeping=receipt_only)
 
+        def step_sent():
+            fresh = self.service._row(self.operation_id) or {}
+            return (fresh.get("external_refs") or {}).get(f"{name}_sent")
+
         def unproven(exc: BaseException) -> Uncertain:
             self.service._step_status(self.operation_id, name, "uncertain",
                                       error={"code": "UNCERTAIN", "message": redact(f"{type(exc).__name__}: {exc}")})
@@ -408,8 +413,7 @@ class OpContext:
         try:
             response = await fn()
         except Wait as exc:
-            fresh = self.service._row(self.operation_id) or {}
-            sent = (fresh.get("external_refs") or {}).get(f"{name}_sent")
+            sent = step_sent()
             if sent is False:
                 raise
             if sent is True:
@@ -427,9 +431,13 @@ class OpContext:
         except NeedsAttention:
             self.service._step_status(self.operation_id, name, "uncertain")
             raise
-        except (*AMBIGUOUS, OSError, sqlite3.Error) as exc:  # local bookkeeping may fail after the external call
-            raise unproven(exc) from None
-        except Exception as exc:  # noqa: BLE001 - recorded, then re-raised as a definitive failure
+        except Exception as exc:  # noqa: BLE001 - classify and record the step outcome
+            if isinstance(exc, ProfileOutOfStep):
+                # This call never dialled. An earlier frame of this step may still be outstanding.
+                if step_sent() is True:
+                    raise unproven(exc) from None
+            elif isinstance(exc, (*AMBIGUOUS, OSError, sqlite3.Error)):  # bookkeeping may fail after the call
+                raise unproven(exc) from None
             code = _error_code(exc)
             if code == "INTERNAL" and undone:  # an unexpected error undid a journal write of this callback
                 raise unproven(exc) from None
