@@ -67,6 +67,22 @@ The repository-to-host/workspace association is explicit. A similar project name
 
 ### 4. Start and follow work
 
+In **Start a new session**, choose a host and workspace, then select **Claude**,
+**Codex**, **Antigravity** or **Grok** under **Agent**. The host catalog shows
+which choices are unavailable and why. For example, a host may have Antigravity
+installed but lack the option to start it in a new worktree. Leave **Model**
+blank to use the default if the host has no model list.
+
+Antigravity and Grok decide when to ask for approval. In an idle session,
+**Session permissions** changes how BAT answers those requests. A confined
+start requires a host account verified by Connector. Batches and maintenance
+repairs require Claude or Codex.
+
+If the host withdraws an agent or cannot find its program, Connector refuses
+the start before creating a worktree. If the host reports an unexpected
+session, Connector keeps it and withholds the instructions. Check the original
+operation before taking further action.
+
 Open **Projects**, associate the project with the configured repository, choose the bound host/workspace and review a fixed source commit before dispatching instructions, a model and optional attachment revisions. Same-host continuation can use a fixed local checkpoint; another host uses an explicitly published commit through the bound repository. Manual source work stays read-only.
 
 The adjustable left tree keeps the selected conversation, reply controls and result links together. A send receipt records that request's outcome; a historical queued receipt is not the current BAT queue position. Model preferences affect the offered selection, not provider authorization. Saved skill selections pin reviewed catalog sources and are not automatic activation in a running agent. **Create repair work** records fixed failure evidence; review its destination and source before starting the new work.

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The Dashboard now offers Antigravity and Grok for managed sessions. The host
+  catalog explains unavailable choices, and saved drafts retain the selected
+  agent. Batches and maintenance repairs still require Claude or Codex.
 - The CLI, API and MCP can start Antigravity (`agy`) and Grok (`grok`) sessions on BAT hosts
   that offer them. The Connector checks availability before creating a worktree and verifies
   the agent before sending a prompt. Confined starts need a verified host account because
