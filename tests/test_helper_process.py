@@ -319,6 +319,22 @@ async def test_exchange_surviving_pipe_holder(relay):
     assert len(os.listdir("/proc/self/fd")) <= handles
 
 
+@pytest.mark.parametrize("taken", [True, False])
+async def test_collected_helper_group_number(monkeypatch, taken):
+    signals = []
+
+    def getpgid(pid):
+        if taken:
+            return pid
+        raise ProcessLookupError(pid)
+
+    monkeypatch.setattr(_bounded.os, "getpgid", getpgid)
+    monkeypatch.setattr(_bounded.os, "killpg", lambda pid, sig: signals.append((pid, sig)))
+    async with _bounded.process_scope((sys.executable, "-c", "pass")) as proc:
+        await proc.wait()
+    assert signals == ([] if taken else [(proc.pid, _bounded.signal.SIGKILL)])
+
+
 @pytest.mark.parametrize("site", [*SITES, "metadata", "terminate"])
 async def test_helper_stops_relay(relay, site, monkeypatch):
     pid_file = relay(exit_parent=site == "task")

@@ -32,6 +32,15 @@ async def process_scope(argv, *, stdin=None, stdout=PIPE, stderr=PIPE, cwd=None)
         stopped_group = False
         if os.name == "posix":
             with contextlib.suppress(Exception):
+                if proc.returncode is not None:
+                    # A number still in use as a process group ID is not given to a new
+                    # process: if a process has it now, our group is empty and not ours.
+                    try:
+                        os.getpgid(proc.pid)
+                    except ProcessLookupError:
+                        pass
+                    else:
+                        raise LookupError("group number reused")
                 os.killpg(proc.pid, signal.SIGKILL)
                 stopped_group = True
         if not stopped_group and proc.returncode is None:
