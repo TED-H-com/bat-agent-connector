@@ -1101,6 +1101,7 @@ async def session_send(
                     "session is not loaded on the host (pass ensure_loaded=true to client-resume it)"
                 )
             params = _resume_params(t, ws)
+            await confinement.guard_start_agent(fleet, host, kind, params["options"].get("agentPreset"))
             original = confinement.resume_options(host, sid, kind or "claude")
             if original:
                 params["options"].update(original)

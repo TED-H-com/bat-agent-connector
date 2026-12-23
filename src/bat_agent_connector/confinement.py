@@ -15,7 +15,7 @@ import sqlite3
 import time
 
 from . import registry
-from .agent_kinds import PRESETS, PROGRAM_KINDS, SESSION_KINDS, SIDECAR_KINDS
+from .agent_kinds import PROGRAM_KINDS, SESSION_KINDS, SIDECAR_KINDS
 from .errors import BacUnavailable, BatError, WriteRefused
 
 BAT_SOURCE = "b7419892fbc9946799b64cca24c2ec8c7fa15c42"
@@ -381,12 +381,11 @@ async def start_account(fleet, host: str, *, confined_agent: str | None = None) 
     return result
 
 
-async def guard_start_agent(fleet, host: str, agent: str, *, use_worktree: bool, operation: bool = False,
+async def guard_start_agent(fleet, host: str, agent: str | None, preset: str | None, *, operation: bool = False,
                             continuation: bool = False) -> None:
-    """Older hosts silently start Claude for unrecognized presets. Check before preparing resources."""
+    """Older hosts silently start Claude for unrecognized presets. Check before preparation or resume."""
     if agent not in PROGRAM_KINDS:
         return
-    preset = PRESETS[agent, use_worktree]
     try:
         rows = (await fleet.client(host).bac_agents())["agents"]
     except BacUnavailable:

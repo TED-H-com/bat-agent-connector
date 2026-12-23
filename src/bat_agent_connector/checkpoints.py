@@ -29,7 +29,7 @@ from bat_agent_connector import hidden_process
 
 from . import artifacts, confinement, orchestrate, registry, resource_policy, service
 from ._bounded import capture
-from .agent_kinds import SESSION_KINDS, UNLISTED_AGENT
+from .agent_kinds import PRESETS, SESSION_KINDS, UNLISTED_AGENT
 from .api_auth import Principal
 from .errors import BatError
 from .operations import (
@@ -719,7 +719,7 @@ async def _run_continue(ctx: OpContext) -> dict:
     cp = get(ops.db, ctx.target["checkpoint_id"])
     agent = ctx.params.get("agent", "claude")
     if not _has_step(ctx, "worktree.prepare"):
-        await confinement.guard_start_agent(fleet, cp["host"], agent, use_worktree=False,
+        await confinement.guard_start_agent(fleet, cp["host"], agent, PRESETS[agent, False],
                                             operation=True, continuation=True)
     refs = artifacts.continuation_refs(ops, cp, ctx.params)
     digest = artifacts.input_manifest(cp, ctx.params, ctx.preconditions, refs)

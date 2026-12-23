@@ -19,7 +19,7 @@ import shlex
 import time
 
 from . import checkpoints, confinement, execution_sources, resource_policy
-from .agent_kinds import SESSION_KINDS, UNLISTED_AGENT
+from .agent_kinds import PRESETS, SESSION_KINDS, UNLISTED_AGENT
 from .api_auth import Principal
 from .checkpoints import _read_fleet, start_in_worktree
 from .config import GitHubRepo
@@ -1611,9 +1611,10 @@ async def _run_handoff(ctx: OpContext) -> dict:
     wt = f"{area.path}/wt/batc-fix-{r12}"
     branch = f"batc/fix-{r12}"
     resource_policy.check_repair_worktree(area.hc, area.path, wt, branch)  # before any host write
+    agent = ctx.params.get("agent", "claude")
     if not _has_step(ctx, "repair.prepare"):
-        await confinement.guard_start_agent(ops.context["fleet"], host, ctx.params.get("agent", "claude"),
-                                            use_worktree=False, operation=True, continuation=True)
+        await confinement.guard_start_agent(ops.context["fleet"], host, agent, PRESETS[agent, False],
+                                            operation=True, continuation=True)
     ctx.set_refs(apply_operation_id=op["operation_id"], seq=seq, host=host, worktree_path=wt, branch=branch)
 
     async def prepare() -> dict:
@@ -1635,7 +1636,7 @@ async def _run_handoff(ctx: OpContext) -> dict:
     text = repair_prompt(marker=marker, worktree=wt, branch=branch, head_ref=pv["head_ref"], prev=prev, src=src,
                          files=files, instructions=ctx.params.get("instructions", ""))
     started = await start_in_worktree(
-        ctx, host=host, workspace=_handoff_workspace(ops, repo, src), agent=ctx.params.get("agent", "claude"),
+        ctx, host=host, workspace=_handoff_workspace(ops, repo, src), agent=agent,
         worktree=wt, branch=branch, head=prev, title=f"resolve {op['operation_id'][3:11]}", text=text, marker=marker,
         registry_fields={"integration_operation_id": op["operation_id"], "integration_seq": seq})
     with ops.journal.tx():

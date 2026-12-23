@@ -282,8 +282,7 @@ async def session_start(
     previous = registry.get(host, sid) or {}
     confinement.guard_new_start(previous)
     # A continuation has already prepared its own folder. Recheck the offer on the current connection.
-    await confinement.guard_start_agent(fleet, host, agent, use_worktree=bool(use_worktree),
-                                        operation=cwd_override is not None)
+    await confinement.guard_start_agent(fleet, host, agent, preset, operation=cwd_override is not None)
     registry.claim_unsent(host, sid)
     # Read-only: how the host resolves the destination, so links into a human checkout are caught up front.
     git_roots = {}

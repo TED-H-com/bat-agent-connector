@@ -133,11 +133,12 @@ async def _plan(ctx, client):
     pm_profile = start_profile(ctx)
     if role not in (None, 'planner') or role == 'planner' and agent != 'codex':
         raise StepFailed('START_BINDING_CHANGED', 'invalid internal planner creation binding')
-    await confinement.guard_start_agent(fleet, host, agent, use_worktree=use, operation=True)
+    preset = PRESETS[agent, use]
+    await confinement.guard_start_agent(fleet, host, agent, preset, operation=True)
     permissions, scope, record = await confinement.start_decision(fleet, host, agent, planner=role == 'planner' or pm_profile is not None)
     return {'host': host, 'session_id': sid, 'workspace_id': workspace['id'], 'workspace_name': workspace.get('name'),
             'folder': folder, 'origin_root': root, 'source_branch': branch, 'base_commit': await _head(client.invoke, folder),
-            'agent': agent, 'preset': PRESETS[(agent, use)], 'use_worktree': use,
+            'agent': agent, 'preset': preset, 'use_worktree': use,
             'model': p.get('model') or (hc.codex_model if agent == 'codex' else None), 'title': p.get('title'),
             'permission_policy': hc.default_permission_mode, 'permission_options': permissions, 'write_scope': scope,
             'confinement': record, 'isolation': grant.isolation, 'register_tab': hc.orchestrate_register_tabs,

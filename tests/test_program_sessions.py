@@ -319,3 +319,59 @@ async def test_unread_program_start_keeps_reservation(fleet, mock, monkeypatch, 
     confinement.guard_start_record(entry)
     assert mock.channels().count("claude:start-session") == 1
     assert "claude:send-message" not in mock.channels() and "worktree:remove" not in mock.channels()
+
+
+@pytest.mark.parametrize("agent", ["agy", "grok"])
+@pytest.mark.parametrize("worktree", [True, False])
+@pytest.mark.parametrize("offer", ["absent", "other_preset", "unavailable", "available", "lost", "loaded"])
+async def test_resume_requires_current_offer_for_original_preset(fleet, mock, monkeypatch, agent, worktree, offer):
+    result = await orchestrate.session_start(fleet, "h1", "demo-project", agent,
+                                             use_worktree=worktree, confirm=True)
+    sid = result["session_id"]
+    if offer != "loaded":
+        del mock.metas[sid]
+    client = fleet.client("h1")
+    if offer == "absent":
+        mock.bac = MockBac()
+        await client.close()
+    elif offer == "other_preset":
+        row = next(r for r in mock.bac.agents if r["id"] == agent)
+        row["presets"].remove(result["agent_preset"])
+    elif offer == "unavailable":
+        for row in mock.bac.agents:
+            row["available"] = False
+    elif offer == "lost":
+        async def lost():
+            raise ConnectionLost("lost listing")
+        monkeypatch.setattr(client, "bac_agents", lost)
+    before = len(mock.channels())
+    send = service.session_send(fleet, "h1", sid, "continue", confirm=True, ensure_loaded=True)
+    if offer in ("available", "loaded"):
+        sent = await send
+        assert sent["resumed"] is (offer == "available")
+    elif offer == "lost":
+        with pytest.raises(ConnectionLost, match="lost listing"):
+            await send
+    else:
+        with pytest.raises(confinement.ConfinementRefused) as exc:
+            await send
+        code = "AGENT_NOT_INSTALLED" if offer == "unavailable" else "AGENT_NOT_OFFERED"
+        assert exc.value.code == code and exc.value.sent is False
+    channels = [ch for ch in mock.channels()[before:]
+                if ch in ("bac:agents", "claude:client-resume", "claude:send-message")]
+    if offer == "available":
+        assert channels == ["bac:agents", "claude:client-resume", "claude:send-message"]
+    elif offer == "loaded":
+        assert channels == ["claude:send-message"]
+    else:
+        assert channels == ([] if offer in ("absent", "lost") else ["bac:agents"])
+
+
+@pytest.mark.parametrize("agent", ["claude", "codex"])
+async def test_resume_original_agents_without_discovery(fleet, mock, agent):
+    sid = (await orchestrate.session_start(fleet, "h1", "demo-project", agent, confirm=True))["session_id"]
+    del mock.metas[sid]
+    mock.echo_sends = True
+    sent = await service.session_send(fleet, "h1", sid, "continue", confirm=True, ensure_loaded=True)
+    assert sent["resumed"] and mock.channels().count("claude:client-resume") == 1
+    assert "bac:agents" not in mock.channels()

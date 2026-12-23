@@ -21,7 +21,7 @@ from . import (
     task_control,
     work_items,
 )
-from .agent_kinds import NATIVE_TURN_KINDS, SESSION_KINDS, listed
+from .agent_kinds import NATIVE_TURN_KINDS, PRESETS, SESSION_KINDS, listed
 from .operations import RERUN, ActionDef, AmbiguousOutcome, NeedsAttention, OperationError, StepFailed
 
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -220,8 +220,8 @@ async def resolve(ctx):
     from .pm_package_handoff import guard as pm_guard
     pm_guard(ctx)
     project_context(ctx.service, ctx.target, ctx.params, ctx.preconditions, operation_id=ctx.operation_id)
-    await confinement.guard_start_agent(ctx.service.context["fleet"], ctx.target["host"],
-                                        ctx.params.get("agent", "claude"), use_worktree=False,
+    agent = ctx.params.get("agent", "claude")
+    await confinement.guard_start_agent(ctx.service.context["fleet"], ctx.target["host"], agent, PRESETS[agent, False],
                                         operation=True, continuation=True)
     selected = await source_preview(ctx.service, {**ctx.target, "source_ref": ctx.params["source_ref"]})
     if selected["source_sha"] != ctx.params["source_sha"]:
