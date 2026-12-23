@@ -116,7 +116,11 @@ Jev 共用客戶端先用 TypeSafe `/v1/systemone`；主端逾時、錯誤或回
 
 ## Release boundary
 
-Reviewer 只以**最後一則 agent 訊息**中的 JSON verdict 決定：`{"verdict":"pass|reject","candidate_commit","tree_hash","findings":[]}`。缺少、格式無效、同一訊息內互相矛盾（含舊式 `REVIEW: PASS`／`REVIEW: REJECT` 文字與 JSON 不一致）、commit/tree 與 review candidate 不符、訊息被讀取截斷、或 PASS 但含 high／critical finding（含未標記的 `High:` 行），一律視為 reject，走有上限的 rework（`review_verdict_rejected` 事件記原因），超過 recipe 上限才 `needs_ted`。Lead 的 `BAT-STATUS` 也只取最後一則 agent 訊息的最後一個 marker；前面引用的 marker 不會推動狀態。Task adapter 讀取時每則訊息上限提高到 20k 字，避免尾端 marker 被預設 2k 截斷。
+服務不啟動 reviewer session，也不讀任何模型的 verdict；task 是否完成只由 lead 的狀態標記與服務自己觀察到的受信測試決定。
+
+Lead 只以**最後一則 agent 訊息**尾端（最後 2500 字）的最後一個 `BAT-STATUS` marker 推動狀態；同一 turn 前面引用的 marker、被截斷（clipped）的最後訊息都不算。`MILESTONE`（`DONE` 為別名）進入 `verifying`，`NEED-<who>` 進入 `needs_ted`；`CONTINUE` 或沒有 marker 時送出有上限的續行 prompt，達到 `max_continuations` 與 recipe 上限中較小者即 `needs_ted`。在此之前，pending permission 轉 `waiting_permission`、其他 pending 轉 `needs_ted`，配額訊息轉 `quota_limited`，turn 未結束則維持 `running`。Task adapter 讀取時每則訊息上限為 20k 字（預設 2k），避免尾端 marker 被截斷。
+
+`verifying` 先等 lead 閒置（不在 streaming、沒有 pending）、候選工作樹乾淨，且 commit/tree 在 `verification_quiet_s` 內不變；候選一變就清除先前的驗證欄位並記 `candidate_changed`。之後只執行管理員設定的受信測試，只接受服務觀察到、與目前 commit/tree 相符且不早於本輪 `verifying_started_at` 的結果；呼叫端不能提供命令、exit code 或候選 hash。沒有設定 runner 時 task 停在 `verifying`，由〈Verification lifecycle〉的時鐘處理。exit code 0 且 lead 仍閒置時記下 `verification_commit`／`verification_tree`，task 進入 `done`（結果「Trusted tests passed on the clean candidate」，事件 `delivered`）；失敗依〈Verification lifecycle〉送回同一 lead session 或 `needs_ted`。這條路徑的 `delivery.verified.basis` 是 `reconciled`。`independent_review`（含操作者以 `review_pass` 對帳 reviewer send）與 `jev_review_gate` 只來自舊 journal 已保存的 reviewer／minimal gate 紀錄；舊的 `review_verdict_rejected` 事件只供 `gate_eval` 唯讀統計。
 
 直接 send／answer／interrupt／permissions 的共用 gate 讀既有 owner 的 `task-service.json` 與 journal，然後轉交**同一個** coordinator。pointer／DB／row／lease 不可用時 `TASK_OWNER_UNAVAILABLE`，registry／task／預留 start／branch ownership 不一致時拒絕，不能降級為 standalone。`paused`、`verifying`、未對帳命令與不允許的 task state 都阻擋低階操作；queue／force／approve-pending／deferred raise／relay 不會插隊。send、client-resume、answer、interrupt、兩個 Codex permission channels 都在 frame 前重查 control_version。只有原 journal command 綁定的內部 send／受信 verification，以及該 pause 版本的 abort，能使用 coordinator 內部權限。
 
