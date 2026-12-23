@@ -679,7 +679,6 @@ def admit_send(
     pre: dict[str, Any],
 ) -> dict[str, Any]:
     """Validate and admit a Work-targeted `session.send` operation (§2, §3, §5.4)."""
-    schema(ops.journal)
     if not isinstance(target, dict) or set(target) != {"workspace_id", "work_item_id"}:
         raise _bad("INVALID_TARGET", "Exact workspace_id and work_item_id are required", 422)
     wid, wi_id = target.get("workspace_id"), target.get("work_item_id")
@@ -943,7 +942,6 @@ def admit_operation(
     """Re-verify invariants and atomically allocate `work_inputs.position` inside `OperationService.create` tx (§4.3)."""
     if not is_work_follow_up_binding(action, binding):
         return
-    schema_db(db)
     assert binding is not None
     wf = dict(binding["work_follow_up"])
     wid = wf["workspace_id"]

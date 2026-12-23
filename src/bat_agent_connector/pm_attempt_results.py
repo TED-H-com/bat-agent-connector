@@ -722,8 +722,6 @@ def record_receipt(
     """Insert a turn-boundary receipt in one transaction and emit connector events."""
     journal = getattr(journal_or_ops, "journal", journal_or_ops)
     db = journal.db
-    if not installed(db):
-        schema(journal)
 
     if source_position is not None:
         pos_dict = parse_source_position(source_position)

@@ -195,7 +195,7 @@ def _set_turn_messages(
     }
 
 
-def test_schema_idempotent_no_user_version_and_append_only_triggers(start_ready):
+def test_schema_idempotent_no_user_version_and_append_only_triggers(start_ready, monkeypatch):
     ops = start_ready["d"].ops
     db = ops.db
     before_ver = db.execute("PRAGMA user_version").fetchone()[0]
@@ -226,6 +226,10 @@ def test_schema_idempotent_no_user_version_and_append_only_triggers(start_ready)
         "turn_attribution": None,
         "boundary": "turn_done",
     }
+    def unexpected_probe(db):
+        pytest.fail("Writing a receipt must not recheck schema installation")
+
+    monkeypatch.setattr(pm_attempt_results, "installed", unexpected_probe)
     stored, inserted = record_receipt(
         ops.journal,
         workspace_id=start_ready["workspace_id"],
