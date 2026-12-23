@@ -1,0 +1,269 @@
+"""A central host that follows the application's remote profile.
+
+Temporary application data directories on disk and the mock BAT only.
+"""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import pytest
+
+from bat_agent_connector import connection_sources, inventory, platform_files
+from bat_agent_connector.client import BatClient
+from bat_agent_connector.config import parse_config
+from bat_agent_connector.errors import ConfigError, ConnectionLost, ProfileOutOfStep, TokenUnavailable
+
+PIN = "AB" * 32
+
+
+def write_profiles(directory: Path, profiles: list[dict], *, replace: bool = True) -> None:
+    """Write index.json the way the application does: a new file renamed over the old one."""
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    data = json.dumps({"profiles": profiles, "activeProfileIds": []})
+    if replace:
+        platform_files.atomic_write(directory / "index.json", data.encode())
+    else:
+        (directory / "index.json").write_text(data)
+
+
+def write_tokens(directory: Path, tokens: dict[str, str]) -> None:
+    platform_files.atomic_write(directory / "remote-tokens.enc.json", json.dumps(
+        {"enc": False, "data": json.dumps({"tokens": tokens})}).encode())
+
+
+def remote(ident="build-box", host="127.0.0.1", port=9876, pin=PIN, **extra) -> dict:
+    return {"id": ident, "name": "Build box", "type": "remote", "remoteHost": host, "remotePort": port,
+            "remoteFingerprint": pin, "remoteProfileId": "default", **extra}
+
+
+def host_config(directory: Path, *, url="wss://127.0.0.1:9876/", fingerprint=PIN, ident="build-box", **extra):
+    entry = {"url": url, "fingerprint": fingerprint, "token_ref": f"bat-profile:{ident}",
+             "bat_profiles_dir": str(directory), **extra}
+    return parse_config({"hosts": {"h1": entry}}).host("h1")
+
+
+# ---------------------------------------------------------------- configuration
+
+def test_document_without_the_key_parses_as_before():
+    host = parse_config({"hosts": {"h1": {"url": "wss://127.0.0.1:9876/", "fingerprint": PIN,
+                                          "token_ref": "bat-profile:build-box"}}}).host("h1")
+    assert host.follow_profile is False
+    assert repr(host) == "HostConfig(name='h1', url='wss://127.0.0.1:9876/', writes=False, orchestrate=False)"
+
+
+@pytest.mark.parametrize("value", ["true", 1, "yes", [True]])
+def test_follow_profile_must_be_a_boolean(value):
+    with pytest.raises(ConfigError, match="host 'h1': follow_profile must be true or false"):
+        parse_config({"hosts": {"h1": {"url": "wss://127.0.0.1:9876/", "fingerprint": PIN,
+                                       "token_ref": "bat-profile:build-box", "follow_profile": value}}})
+
+
+@pytest.mark.parametrize("ref", ["env:SECRET_TOKEN_NAME", "file:/private/token-file"])
+def test_follow_profile_requires_a_profile_token_reference(ref):
+    with pytest.raises(ConfigError) as error:
+        parse_config({"hosts": {"h1": {"url": "wss://127.0.0.1:9876/", "fingerprint": PIN,
+                                       "token_ref": ref, "follow_profile": True}}})
+    message = str(error.value)
+    assert "host 'h1'" in message and "follow_profile = true requires a bat-profile token_ref" in message
+    assert ref.split(":", 1)[1] not in message
+
+
+def test_follow_profile_true_parses_and_repr_stays_free_of_references(tmp_path):
+    host = host_config(tmp_path / "profiles", follow_profile=True)
+    assert host.follow_profile is True
+    assert "bat-profile" not in repr(host) and str(tmp_path) not in repr(host)
+    assert host_config(tmp_path / "profiles", follow_profile=False).follow_profile is False
+
+
+# ---------------------------------------------------------------- the check
+
+def state(host):
+    return connection_sources.profile_source(host).state
+
+
+def test_matching_profile_has_an_empty_state_and_its_name(tmp_path):
+    directory = tmp_path / "profiles"
+    write_profiles(directory, [remote()])
+    source = connection_sources.profile_source(host_config(directory))
+    assert (source.profile_id, source.name, source.state) == ("build-box", "Build box", "")
+
+
+def test_url_and_pin_compare_in_normalized_form(tmp_path):
+    directory = tmp_path / "profiles"
+    write_profiles(directory, [remote(pin=":".join(["ab"] * 32))])
+    assert state(host_config(directory, url="wss://127.0.0.1:9876", fingerprint="SHA256:" + PIN)) == ""
+
+
+@pytest.mark.parametrize("change", [{"port": 9877}, {"host": "localhost"}, {"pin": "CD" * 32}])
+def test_address_or_pin_change_is_drift(tmp_path, change):
+    directory = tmp_path / "profiles"
+    write_profiles(directory, [remote(**change)])
+    assert state(host_config(directory)) == "PROFILE_DRIFT"
+
+
+def test_remote_profile_choice_is_not_compared(tmp_path):
+    directory = tmp_path / "profiles"
+    write_profiles(directory, [remote(remoteProfileId="elsewhere")])
+    assert state(host_config(directory, profile_id="default")) == ""
+
+
+@pytest.mark.parametrize("target,expected", [("user@jump", "PROFILE_ROUTE_UNSUPPORTED"),
+                                             (7, "PROFILE_ROUTE_UNSUPPORTED"), ("", ""), ("  ", ""), (None, "")])
+def test_ssh_route_is_refused_before_the_address(tmp_path, target, expected):
+    directory = tmp_path / "profiles"
+    write_profiles(directory, [remote(sshTarget=target)])
+    assert state(host_config(directory)) == expected
+    # Even an unchanged address seen from the SSH server is never accepted.
+    write_profiles(directory, [remote(port=1, sshTarget=target)])
+    assert state(host_config(directory)) == (expected or "PROFILE_DRIFT")
+
+
+def test_catalog_exposes_route_presence_but_never_its_value(tmp_path):
+    directory = tmp_path / "profiles"
+    write_profiles(directory, [remote(sshTarget="user@jump-host"), remote("other", sshTarget=None)])
+    catalog = connection_sources.read_profile_catalog(directory)
+    assert catalog.ssh_routes == frozenset({"build-box"})
+    assert [p["id"] for p in catalog.listing.profiles] == ["build-box", "other"]
+    assert "jump-host" not in repr(catalog) + json.dumps(catalog.listing.profiles)
+    # The shared listing shape is unchanged.
+    assert connection_sources.read_profile_index(directory) == catalog.listing
+
+
+@pytest.mark.parametrize("profiles", [[], [remote("another")], [remote(pin="")], [{"id": "build-box", "type": "local"}],
+                                      [remote(), remote("BUILD-BOX")]])
+def test_absent_incomplete_or_ambiguous_profile_is_missing(tmp_path, profiles):
+    directory = tmp_path / "profiles"
+    write_profiles(directory, profiles)
+    assert state(host_config(directory)) == "PROFILE_MISSING"
+
+
+def test_reader_reasons_pass_through_unchanged(tmp_path):
+    directory = tmp_path / "profiles"
+    directory.mkdir()
+    assert state(host_config(directory)) == "PROFILE_INDEX_UNAVAILABLE"
+    (directory / "index.json").write_text("{not json")
+    assert state(host_config(directory)) == "PROFILE_INDEX_INVALID"
+    file = tmp_path / "a-file"
+    file.write_text("")
+    assert state(host_config(file)) == "DATA_DIRECTORY_INVALID"
+
+
+def test_host_without_a_profile_reference_has_no_source(tmp_path):
+    host = parse_config({"hosts": {"h1": {"url": "wss://127.0.0.1:9876/", "fingerprint": PIN,
+                                          "token_ref": "env:BATC_TEST_TOKEN"}}}).host("h1")
+    assert connection_sources.profile_source(host) is None
+
+
+@pytest.mark.parametrize("replace", [True, False])
+def test_an_index_edited_between_two_checks_is_seen(tmp_path, replace):
+    directory = tmp_path / "profiles"
+    host = host_config(directory)
+    write_profiles(directory, [remote()], replace=replace)
+    assert state(host) == ""
+    write_profiles(directory, [remote(port=9877)], replace=replace)  # same size as before
+    assert state(host) == "PROFILE_DRIFT"
+    write_profiles(directory, [remote()], replace=replace)
+    assert state(host) == ""
+    (directory / "index.json").unlink()
+    assert state(host) == "PROFILE_INDEX_UNAVAILABLE"
+
+
+def test_one_request_reads_each_directory_once(tmp_path, monkeypatch):
+    directory = tmp_path / "profiles"
+    write_profiles(directory, [remote(), remote("second", port=9877)])
+    reads = []
+    original = connection_sources.read_profile_catalog
+    monkeypatch.setattr(connection_sources, "read_profile_catalog", lambda d: reads.append(d) or original(d))
+    catalogs: dict = {}
+    first = connection_sources.profile_source(host_config(directory), catalogs=catalogs)
+    second = connection_sources.profile_source(host_config(directory, ident="second", url="wss://127.0.0.1:9877/"),
+                                               catalogs=catalogs)
+    assert (first.state, second.state, len(reads)) == ("", "", 1)
+
+
+def test_refusal_is_classified_by_its_code():
+    error = ProfileOutOfStep("h1", "PROFILE_DRIFT")
+    assert isinstance(error, ConnectionLost) and error.code == "PROFILE_DRIFT"
+    assert "h1" in str(error) and "PROFILE_DRIFT" in str(error)
+    assert inventory._failure_reason(error) == "PROFILE_DRIFT"
+    assert inventory._failure_reason(ConnectionLost("h1: connect failed")) == "transport"
+
+
+# ---------------------------------------------------------------- with the mock BAT
+
+def mock_profile(mock, **extra) -> dict:
+    endpoint = urlsplit(mock.url)
+    return remote(host=endpoint.hostname, port=endpoint.port, pin=mock.fingerprint, **extra)
+
+
+def mock_host(mock, directory: Path, *, follow: bool) -> BatClient:
+    entry = {"url": mock.url, "fingerprint": mock.fingerprint, "token_ref": "bat-profile:build-box",
+             "bat_profiles_dir": str(directory), "follow_profile": follow}
+    return BatClient(parse_config({"hosts": {"h1": entry}}).host("h1"), device_id="dev-test")
+
+
+async def connect_once(client: BatClient):
+    try:
+        await client.connect()
+        return await client.invoke("app:get-version", {})
+    finally:
+        await client.close()
+
+
+def edits(mock):
+    endpoint = urlsplit(mock.url)
+    return {"port": mock_profile(mock) | {"remotePort": endpoint.port + 1 if endpoint.port < 65535 else 1},
+            "host": mock_profile(mock) | {"remoteHost": "localhost"},
+            "pin": mock_profile(mock) | {"remoteFingerprint": "CD" * 32}}
+
+
+@pytest.mark.parametrize("edit", ["port", "host", "pin"])
+async def test_following_host_connects_only_while_the_profile_matches(mock, tmp_path, edit):
+    directory = tmp_path / "profiles"
+    write_profiles(directory, [mock_profile(mock)])
+    write_tokens(directory, {"build-box": mock.token})
+    assert await connect_once(mock_host(mock, directory, follow=True)) == "9.9.9"
+    seen = mock.connections
+    write_profiles(directory, [edits(mock)[edit]])
+    with pytest.raises(ProfileOutOfStep) as refused:
+        await connect_once(mock_host(mock, directory, follow=True))
+    assert refused.value.code == "PROFILE_DRIFT" and "h1" in str(refused.value)
+    assert mock.connections == seen  # no new TLS connection was opened
+    write_profiles(directory, [mock_profile(mock)])
+    assert await connect_once(mock_host(mock, directory, follow=True)) == "9.9.9"
+    assert mock.connections == seen + 1
+
+
+@pytest.mark.parametrize("profiles,code", [("route", "PROFILE_ROUTE_UNSUPPORTED"), ("removed", "PROFILE_MISSING")])
+async def test_route_or_removed_profile_is_refused_without_a_dial_or_token_read(mock, tmp_path, profiles, code):
+    directory = tmp_path / "profiles"
+    write_profiles(directory, [mock_profile(mock, sshTarget="user@jump")] if profiles == "route" else [])
+    # The token is not read for a refused host: an unreadable store would fail differently.
+    (directory / "remote-tokens.enc.json").write_text("not a token store")
+    os.chmod(directory / "remote-tokens.enc.json", 0o644)
+    with pytest.raises(ProfileOutOfStep) as refused:
+        await connect_once(mock_host(mock, directory, follow=True))
+    assert refused.value.code == code
+    assert mock.connections == 0 and not mock.auth_frames
+
+
+@pytest.mark.parametrize("edit", ["port", "host", "pin", "route", "removed"])
+async def test_host_that_does_not_follow_ignores_profile_edits_as_before(mock, tmp_path, edit):
+    directory = tmp_path / "profiles"
+    write_tokens(directory, {"build-box": mock.token})
+    profiles = {"route": [mock_profile(mock, sshTarget="user@jump")], "removed": []}
+    write_profiles(directory, profiles[edit] if edit in profiles else [edits(mock)[edit]])
+    assert await connect_once(mock_host(mock, directory, follow=False)) == "9.9.9"
+    assert mock.connections == 1
+
+
+async def test_following_host_still_reports_a_missing_token_after_the_check(mock, tmp_path):
+    directory = tmp_path / "profiles"
+    write_profiles(directory, [mock_profile(mock)])
+    write_tokens(directory, {})
+    with pytest.raises(TokenUnavailable):
+        await connect_once(mock_host(mock, directory, follow=True))
+    assert mock.connections == 0

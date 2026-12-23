@@ -568,6 +568,7 @@ class MockBat:
         self.silent_auth_closes = 0  # this many sockets end after their auth frame without an auth-result
         self.flood_before_reply = 0
         self.conns: set = set()
+        self.connections = 0  # every accepted TLS WebSocket connection, whatever happens next
         self.handlers: dict[str, Callable[[dict], Any]] = {}
         self.ws_doc = {
             "activeWorkspaceId": "ws-1",
@@ -712,6 +713,7 @@ class MockBat:
             await ws.send(json.dumps({"type": "event", "channel": channel, "params": params}))
 
     async def _handle(self, ws) -> None:
+        self.connections += 1
         try:
             raw = await asyncio.wait_for(ws.recv(), 10)
         except Exception:

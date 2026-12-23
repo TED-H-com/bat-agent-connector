@@ -32,6 +32,7 @@ from websockets.exceptions import ConnectionClosed, InvalidHandshake
 from . import PROTOCOL, __version__, bac
 from .channels import check_allowed, is_write, timeout_for
 from .config import HostConfig
+from .connection_sources import profile_source
 from .errlog import log_error
 from .errors import (
     AuthError,
@@ -44,6 +45,7 @@ from .errors import (
     FingerprintMismatch,
     InvokeError,
     InvokeTimeout,
+    ProfileOutOfStep,
 )
 from .redact import redact
 from .resource_policy import WriteGrant, check_grant
@@ -302,6 +304,12 @@ class BatClient:
                 await _retry_pause(min(self._backoff.next_delay(), remaining))
 
     async def _connect_locked(self) -> None:
+        if self.host.follow_profile:
+            # Before the token is read and before any socket: the application
+            # profile must still have the address and pin this host accepted.
+            source = profile_source(self.host)
+            if source is None or source.state:
+                raise ProfileOutOfStep(self.host.name, source.state if source else "PROFILE_MISSING")
         token = self.host.resolve_token()
         t0 = time.monotonic()
         try:

@@ -27,6 +27,7 @@ from .errors import (
     FingerprintMismatch,
     InvokeError,
     InvokeTimeout,
+    ProfileOutOfStep,
     TokenUnavailable,
 )
 from .fleet import Fleet
@@ -94,6 +95,8 @@ def _failure_reason(exc: BaseException) -> str:
     AuthError also covers protocol negotiation: the client does not distinguish
     those failures by type. Never infer a finer distinction from its text.
     """
+    if isinstance(exc, ProfileOutOfStep):
+        return exc.code  # the profile check's own state code, never a generic transport failure
     for kind, code in ((TokenUnavailable, "credential_missing"), (FingerprintMismatch, "tls_trust"),
                        (AuthError, "auth_or_protocol"), (ConnectionLost, "transport"),
                        (InvokeError, "service_refused"), (InvokeTimeout, "service_timeout")):

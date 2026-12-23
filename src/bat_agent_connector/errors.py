@@ -65,6 +65,14 @@ class ConnectionLost(BatError):
     pass
 
 
+class ProfileOutOfStep(ConnectionLost):
+    """A following host whose application profile no longer matches; nothing was dialled."""
+
+    def __init__(self, host: str, code: str) -> None:
+        super().__init__(f"{host}: {code}: the application profile does not match the accepted connection; not connecting")
+        self.code = code
+
+
 class CentralUnavailable(OSError):
     """A request to the local central service that was not sent.
 

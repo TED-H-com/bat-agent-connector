@@ -29,6 +29,7 @@ Config file (default ``~/.config/bat-agent-connector/hosts.toml``)::
     auto_cleanup = false               # deprecated: parses only; never enables cleanup writes
     codex_model = ""                   # default model for Codex sessions started/failed over here ("" = BAT default)
     profile_id = "default"             # workspace profile on the host
+    follow_profile = false             # with token_ref bat-profile: connect only while that profile keeps url and pin
     managed_roots = []                 # host folders the connector owns (its own clones); see resource_policy.py
     shared_clone_worktrees = true      # legacy: new worktrees may live in a human checkout's .bat-worktrees
 
@@ -151,6 +152,7 @@ class HostConfig:
     codex_model: str | None = None
     profile_id: str = "default"
     bat_profiles_dir: str = ""  # Empty selects the current platform's BAT source at resolution time.
+    follow_profile: bool = False  # connect only while the application profile keeps the accepted url and pin
     labels: list[str] = field(default_factory=list)
     managed_roots: tuple[str, ...] = ()
     shared_clone_worktrees: bool = True
@@ -687,6 +689,11 @@ def parse_config(data: dict, path: Path | None = None) -> Config:
         shared = h.get("shared_clone_worktrees", True)
         if not isinstance(shared, bool):
             raise ConfigError(f"host {name!r}: shared_clone_worktrees must be true or false")
+        follow = h.get("follow_profile", False)
+        if not isinstance(follow, bool):
+            raise ConfigError(f"host {name!r}: follow_profile must be true or false")
+        if follow and str(h["token_ref"]).partition(":")[0] != "bat-profile":
+            raise ConfigError(f"host {name!r}: follow_profile = true requires a bat-profile token_ref")
         cmodel = str(h.get("codex_model") or "").strip() or None
         if cmodel and not re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", cmodel):
             raise ConfigError(f"host {name!r}: codex_model {cmodel!r} is not a valid model id")
@@ -735,6 +742,7 @@ def parse_config(data: dict, path: Path | None = None) -> Config:
             codex_model=cmodel,
             profile_id=str(h.get("profile_id") or "default"),
             bat_profiles_dir=str(h.get("bat_profiles_dir") or pdir),
+            follow_profile=follow,
             labels=list(h.get("labels") or []),
             managed_roots=managed_roots,
             shared_clone_worktrees=shared,
