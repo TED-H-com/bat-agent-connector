@@ -60,6 +60,8 @@ export async function managedSetupFixture(page: Page, native: boolean, locale: s
       for (const change of preview.changes) if (Object.hasOwn(params, change.field)) change.after = params[change.field];
       if (Object.hasOwn(params, 'follow_profile')) preview.changes.push({field: 'follow_profile',
         before: params.import_profile_id && !state.saved ? null : !params.follow_profile, after: params.follow_profile});
+      else if (params.secret_ref && state.configuredSource?.follow && input.body.target.host === state.configuredHost)
+        preview.changes.push({field: 'follow_profile', before: true, after: false});
       preview.source.reference = params.secret_ref || params.import_profile_id || input.body.target.host;
       return {status:200, data:{preview}};
     }

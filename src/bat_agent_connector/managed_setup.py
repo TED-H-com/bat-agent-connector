@@ -364,7 +364,7 @@ def _candidate(daemon, action, target, params, *, expired=False):
             if profile_reference(str(host.get("token_ref", ""))) is None:
                 raise _error("INVALID_PARAMS", "Only a host created from a BAT profile can follow that profile")
             host["follow_profile"] = True
-        elif follow is False:
+        elif follow is False or host.get("token_ref") != existing.get("token_ref"):
             host.pop("follow_profile", None)
         for key in ("writes", "orchestrate", "shared_clone_worktrees"):
             value = params.get(key, host.get(key, False))
@@ -492,8 +492,10 @@ def preview(daemon, principal, body):
     if revision != before:
         raise _error("CONFIGURATION_CHANGED", "Configuration changed; review setup again", 409)
     name = target["host"]
+    followed = original.get("hosts", {}).get(name, {}).get("follow_profile", False)
+    show_follow = "follow_profile" in params or followed != config.host(name).follow_profile
     fields = ("url", "fingerprint", "profile_id", "git", "writes", "orchestrate", "shared_clone_worktrees", "managed_roots", "ssh_alias",
-              *(("follow_profile",) if "follow_profile" in params else ()))
+              *(("follow_profile",) if show_follow else ()))
     def projection(doc):
         host = doc.get("hosts", {}).get(name)
         if host is None:

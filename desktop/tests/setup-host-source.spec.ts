@@ -114,6 +114,33 @@ for (const locale of ['en', 'zh-TW'] as const) test.describe(`${locale} host con
     expect(state.previews).toEqual([]);
   });
 
+  test('switching profiles resets following and respects the new route', async ({page}) => {
+    const state = await existingHost(page, locale, profileSource(true));
+    state.profiles!.push({...state.profiles![0], id: 'other', name: 'Other', ssh_route: true});
+    await openHostForm(page, state);
+    const follow = page.locator('[data-setup-follow] input');
+    await expect(follow).toBeChecked();
+    await page.locator('[data-setup-profile] select').selectOption('other');
+    await expect(follow).not.toBeChecked();
+    await expect(follow).toBeDisabled();
+    await expect(page.locator('[data-setup-follow-route]')).toHaveText(text.route);
+    await page.locator('[data-setup-profile] select').selectOption('profile-demo');
+    await expect(follow).toBeChecked();
+    await expect(follow).toBeEnabled();
+  });
+
+  test('replacing a credential shows following ending in review', async ({page}) => {
+    const state = await existingHost(page, locale, profileSource(true));
+    await openHostForm(page, state);
+    await page.locator('[data-setup-field=bat_secret]').fill('synthetic-bat-secret');
+    await expect(page.locator('[data-setup-follow]')).toBeHidden();
+    await page.locator('[data-setup-discover]').click();
+    await page.locator('[data-setup-host]').getByRole('button', {name: text.review, exact: true}).click();
+    const row = page.locator('[data-setup-review] tbody tr').filter({hasText: text.follow});
+    await expect(row.locator('td')).toHaveText([text.on, text.off]);
+    expect(state.previews[0].body.params).not.toHaveProperty('follow_profile');
+  });
+
   test('a profile with an SSH route cannot start following', async ({page}) => {
     const state = await existingHost(page, locale, profileSource(false, 'PROFILE_ROUTE_UNSUPPORTED'), {routed: true});
     await openHostForm(page, state);

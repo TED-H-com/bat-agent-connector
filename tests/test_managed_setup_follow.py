@@ -173,3 +173,46 @@ async def test_out_of_step_host_is_recognisable_by_its_code(installed, mock):
     transport = host["connection_observation"]["facets"]["transport"]
     assert (transport["value"], transport["reason"]) == ("unavailable", "PROFILE_DRIFT")
     assert host["source"]["state"] == "PROFILE_DRIFT"
+
+
+async def following_host(installed, mock, **extra):
+    directory = bind_profiles(installed, mock, [app_profile(mock), app_profile(mock, "routed", **extra)])
+    result = await settle(installed, create(installed, "setup.host", {"host": "fixture"},
+                                            {"import_profile_id": "build-box", "follow_profile": True}))
+    assert result["status"] == "succeeded", result
+    return directory
+
+
+@pytest.mark.parametrize("replacement", ["secret", "different", "explicit", "same", "permissions"])
+async def test_following_belongs_to_the_selected_profile(installed, mock, replacement):
+    daemon, principal, _ = installed
+    await following_host(installed, mock)
+    before = config_bytes(installed)
+    if replacement == "secret":
+        params = {"secret_ref": host_params(daemon, principal, mock)["secret_ref"]}
+        assert refused(installed, dict(params, follow_profile=True)) == ("INVALID_PARAMS", 422)
+    elif replacement == "permissions":
+        params = {"writes": True}
+    else:
+        params = {"import_profile_id": "build-box" if replacement == "same" else "routed"}
+        if replacement == "explicit":
+            params["follow_profile"] = True
+    shown = preview(installed, params)
+    ends = replacement in {"secret", "different"}
+    assert [row for row in shown["changes"] if row["field"] == "follow_profile"] == (
+        [{"field": "follow_profile", "before": True, "after": False}] if ends else [])
+    operation, _ = daemon.ops.create(principal, action="setup.host", target={"host": "fixture"}, params=params,
+        preconditions={key: shown[key] for key in ("config_revision", "review_digest")}, idempotency_key="edit")
+    result = await settle(installed, operation)
+    assert result["status"] == "succeeded", result
+    entry = tomllib.loads(config_bytes(installed).decode())["hosts"]["fixture"]
+    if ends:
+        assert "follow_profile" not in entry
+    else:
+        assert entry["follow_profile"] is True
+    if replacement == "secret":
+        assert entry["token_ref"].startswith("file:")
+    else:
+        assert entry["token_ref"] == "bat-profile:" + params.get("import_profile_id", "build-box")
+    if replacement == "same":
+        assert config_bytes(installed) == before

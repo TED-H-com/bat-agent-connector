@@ -63916,7 +63916,7 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 	}
 	function followBaseline() {
 		const source = configuredHost()?.source;
-		return source?.kind === "bat_profile" && source.follow === true;
+		return source?.kind === "bat_profile" && source.follow === true && followProfileId() === source.profile_id;
 	}
 	const followRouted = () => snapshot?.profiles?.find((row) => row.id === followProfileId())?.ssh_route === true;
 	function paintFollow(locked) {

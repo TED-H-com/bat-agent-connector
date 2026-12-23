@@ -143,10 +143,13 @@ keeps working and evidence bound to them stays valid.
     `bat-profile:<id>`: `true` requires the state `""`, otherwise 409 with the state
     code; `false` removes the key.
   - `true` on any other host is `INVALID_PARAMS`.
-  - Without the parameter nothing changes; a no-op leaves the document
+  - Following belongs to the referenced profile. Replacing its credential with
+    a secret ends following. Importing a different profile also ends following
+    unless the request explicitly enables it for the new profile. Keeping the
+    same reference preserves the choice by default. A no-op leaves the document
     byte-identical.
-  - The reviewed preview lists the change of `follow_profile`; the review digest
-    covers the parameter.
+  - Preview lists changes to `follow_profile` even when the parameter was
+    omitted. The review digest covers the parameters and both document revisions.
 - Setup profile rows add `ssh_route` (boolean) and `hosts` (central host names
   whose `token_ref` names the profile).
 - Setup host rows and `GET /api/v1/hosts` rows add `source`: `{"kind": "manual"}`
