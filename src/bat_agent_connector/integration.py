@@ -18,7 +18,7 @@ import re
 import shlex
 import time
 
-from . import checkpoints, execution_sources, resource_policy
+from . import checkpoints, confinement, execution_sources, resource_policy
 from .agent_kinds import SESSION_KINDS, UNLISTED_AGENT
 from .api_auth import Principal
 from .checkpoints import _read_fleet, start_in_worktree
@@ -1611,6 +1611,9 @@ async def _run_handoff(ctx: OpContext) -> dict:
     wt = f"{area.path}/wt/batc-fix-{r12}"
     branch = f"batc/fix-{r12}"
     resource_policy.check_repair_worktree(area.hc, area.path, wt, branch)  # before any host write
+    if not _has_step(ctx, "repair.prepare"):
+        await confinement.guard_start_agent(ops.context["fleet"], host, ctx.params.get("agent", "claude"),
+                                            use_worktree=False, operation=True, continuation=True)
     ctx.set_refs(apply_operation_id=op["operation_id"], seq=seq, host=host, worktree_path=wt, branch=branch)
 
     async def prepare() -> dict:

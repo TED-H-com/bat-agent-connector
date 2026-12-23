@@ -23,9 +23,13 @@ def intent(sid, *, mode="default", key="permissions-one"):
 
 @pytest.mark.parametrize("sid,agent,channels", [
     (CLAUDE, "claude-code", ["claude:set-permission-mode"]),
+    (CLAUDE, "agy-agent", ["claude:set-permission-mode"]),
+    (CLAUDE, "grok-agent", ["claude:set-permission-mode"]),
     (CODEX, "codex-agent", ["claude:set-codex-sandbox-mode", "claude:set-codex-approval-policy"]),
 ])
 async def test_each_permission_frame_has_fixed_intent_and_true_ack(daemon, mock, sid, agent, channels):
+    if sid == CLAUDE:
+        mock.ws_doc["terminals"][0]["agentPreset"] = agent
     adopt(sid, agent_preset=agent)
     op, _ = daemon.ops.create(PERSON, **intent(sid))
     await settle_operations(daemon.ops)
@@ -241,7 +245,9 @@ async def test_authority_refusals_create_no_permission_operation(daemon, mock, c
 
 
 @pytest.mark.parametrize("state,code", [(True, "PERMISSIONS_STREAMING"), (None, "PERMISSIONS_IDLE_UNPROVEN")])
-async def test_claude_requires_positive_idle_without_deferred_write(daemon, mock, state, code):
+@pytest.mark.parametrize("preset", ["claude-code", "agy-agent", "grok-agent"])
+async def test_sidecar_requires_positive_idle_without_deferred_write(daemon, mock, state, code, preset):
+    mock.ws_doc["terminals"][0]["agentPreset"] = preset
     adopt(CLAUDE)
     mock.metas[CLAUDE]["isStreaming"] = state
     op, _ = daemon.ops.create(PERSON, **intent(CLAUDE))

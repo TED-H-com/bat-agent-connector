@@ -224,8 +224,11 @@ async def test_checkpoint_refuses_a_commit_the_source_does_not_have(daemon, mock
     assert e.value.code == "NOT_FOUND"
 
 
-@pytest.mark.parametrize("agent", ["claude", "codex"])
+@pytest.mark.parametrize("agent", ["claude", "codex", "agy", "grok"])
 async def test_a10_checkpoint_absolute_path_carries_confinement(daemon, mock, human, agent):
+    if agent in ("agy", "grok"):
+        from tests.test_confinement import enable_programs
+        enable_programs(mock, daemon.fleet)
     from dataclasses import replace
     daemon.fleet.config.hosts["h1"] = replace(daemon.fleet.config.host("h1"), default_permission_mode="allow_all")
     mock.states[MANUAL]["messages"][-2]["content"] = f"Write changes to {human}/notes.txt"
@@ -255,8 +258,9 @@ async def test_a10_checkpoint_absolute_path_carries_confinement(daemon, mock, hu
     prompt = sends[0]["params"]["prompt"]
     assert "Add a changelog entry" in prompt and first in prompt and "[assistant]" in prompt
     assert str(human) in prompt
-    assert r["confinement"]["level"] == ("prompt_gated" if agent == "claude" else "os_sandbox")
-    assert r["confinement"]["verification"]["status"] == "options_confirmed"
+    assert r["confinement"]["level"] == {"claude": "prompt_gated", "codex": "os_sandbox"}.get(agent, "host_account")
+    assert r["confinement"]["verification"]["status"] == (
+        "verified" if agent in ("agy", "grok") else "options_confirmed")
     assert registry.get("h1", sid)["confinement"] == r["confinement"]
     with pytest.raises(confinement.ConfinementRefused, match="CONFINEMENT_RAISE_REFUSED"):
         await lifecycle.session_set_permissions(daemon.fleet, "h1", sid, confirm=True, force=True)
@@ -786,3 +790,13 @@ async def test_checkpoint_preframe_cancellation_restarts_unsent_reserved_session
                 await pending
         await daemon.fleet.close()
         await daemon.inventory.close()
+
+
+@pytest.mark.parametrize("agent", ["agy", "grok"])
+async def test_unoffered_agent_precedes_checkpoint_preparation(daemon, mock, human, agent):
+    cp = await make_checkpoint(daemon)
+    op = await run(daemon, "checkpoint.continue", {"checkpoint_id": cp["checkpoint_id"]},
+                   {"instructions": "continue", "agent": agent})
+    assert (op["status"], op["error_code"]) == ("failed", "AGENT_NOT_OFFERED")
+    assert not any(step["name"] == "worktree.prepare" for step in op["steps"])
+    assert not bat_writes(mock)

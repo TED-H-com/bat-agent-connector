@@ -88,8 +88,13 @@ async def test_cap_and_prompt_free_lineage_refused(daemon, mock):
     assert refused.value.code == 'ARTIFACT_LINEAGE_UNPROVEN'
 
 @pytest.mark.parametrize('phase', ['worktree:create', 'claude:start-session', 'claude:send-message'])
-@pytest.mark.parametrize('agent', ['claude', 'codex'])
+@pytest.mark.parametrize('agent', ['claude', 'codex', 'agy', 'grok'])
 async def test_lost_ack_readback_never_resends(daemon, mock, monkeypatch, phase, agent):
+    if agent in ("agy", "grok"):
+        from tests.mockbat import MockBac
+        mock.bac = MockBac()
+        mock.bac.enable_agents()
+        mock.bac.enable_append(mock)
     from bat_agent_connector.errors import InvokeTimeout
     mock.echo_sends = True
     client = daemon.fleet.client('h1')
@@ -489,8 +494,13 @@ async def test_start_identity_mismatch_stays_sticky_after_metadata_changes(daemo
     assert daemon.ops.get(out['operation_id'])['status'] == 'needs_attention'
     assert mock.channels().count('claude:start-session') == 1 and 'claude:send-message' not in mock.channels()
 
-@pytest.mark.parametrize('agent', ['claude', 'codex'])
+@pytest.mark.parametrize('agent', ['claude', 'codex', 'agy', 'grok'])
 async def test_tabs_use_existing_bat_schema(daemon, mock, agent):
+    if agent in ("agy", "grok"):
+        from tests.mockbat import MockBac
+        mock.bac = MockBac()
+        mock.bac.enable_agents()
+        mock.bac.enable_append(mock)
     hc = daemon.fleet.config.host('h1')
     hc.orchestrate_register_tabs, hc.default_permission_mode = True, 'allow_all'
     out = await create(daemon, params={'agent': agent})
@@ -600,3 +610,66 @@ async def test_no_worktree_refused_even_for_managed_folder_before_admission(daem
             'use_worktree': False, 'idempotency_key': 'unsafe-shared'}, entry='rpc')
     assert refused.value.code == 'START_WORKTREE_REQUIRED'
     assert not daemon.ops.list()['operations'] and not registry.list_entries('h1') and not write_frames(mock)
+
+
+@pytest.mark.parametrize("agent", ["agy", "grok"])
+@pytest.mark.parametrize("failure,code", [
+    ("old", "AGENT_NOT_OFFERED"), ("missing", "AGENT_NOT_OFFERED"),
+    ("unavailable", "AGENT_NOT_INSTALLED"), ("invalid", "START_NOT_SENT"),
+    ("error", "AGENT_REQUEST_FAILED"), ("disconnect", "START_NOT_SENT"),
+    ("account", "CONFINEMENT_UNSUPPORTED"),
+])
+async def test_agent_discovery_failure_is_final_before_creation(daemon, mock, monkeypatch, agent, failure, code):
+    from bat_agent_connector.errors import ConnectionLost
+    from tests.mockbat import MockBac
+
+    mock.bac = MockBac()
+    if failure != "old":
+        mock.bac.enable_agents()
+    if failure == "missing":
+        mock.bac.agents = []
+    if failure == "unavailable":
+        for row in mock.bac.agents:
+            row["available"] = False
+    if failure == "invalid":
+        mock.bac.agents = [None]
+    if failure == "error":
+        mock.bac.agents_error = code
+    if failure == "disconnect":
+        async def lost():
+            raise ConnectionLost("lost agents read")
+        monkeypatch.setattr(daemon.fleet.client("h1"), "bac_agents", lost)
+    if failure == "account":
+        daemon.fleet.config.host("h1").default_permission_mode = "confined"
+    out = await create(daemon, params={"agent": agent, "prompt": "hello"})
+    assert out["status"] == "failed" and out["error_code"] == code, out
+    assert mock.channels().count("worktree:create") == mock.channels().count("claude:start-session") == 0
+    assert not write_frames(mock) and not registry.list_entries()
+    if failure == "invalid":
+        assert "invalid BAC reply" in out["status_reason"]
+    if failure == "disconnect":
+        assert "lost agents read" in out["status_reason"]
+
+
+@pytest.mark.parametrize("agent", ["agy", "grok"])
+@pytest.mark.parametrize("observed", [None, "other"])
+async def test_started_agent_must_match_before_initial_prompt(daemon, mock, agent, observed):
+    from tests.mockbat import MockBac
+
+    mock.bac = MockBac()
+    mock.bac.enable_agents()
+    mock.bac.meta_agent_id = observed
+    out = await create(daemon, params={"agent": agent, "prompt": "hello"})
+    assert out["status"] == "needs_attention" and out["error_code"] == "START_SESSION_MISMATCH"
+    assert out["external_refs"]["start_mismatch"] == "START_SESSION_MISMATCH"
+    assert mock.channels().count("claude:start-session") == 1
+    assert "claude:send-message" not in mock.channels() and "worktree:remove" not in mock.channels()
+
+
+@pytest.mark.parametrize("agent", ["agy", "grok"])
+async def test_unoffered_agent_returns_unsent_receipt(daemon, mock, agent):
+    result = await starts.legacy(daemon.ops, START, {"host": "h1", "workspace": "ws-1", "agent": agent,
+                                 "confirm": True, "prompt": "hello"}, entry="rpc")
+    assert result["operation_status"] == "failed" and result["operation_error_code"] == "AGENT_NOT_OFFERED"
+    assert result["started"] is result["prompt_sent"] is False
+    assert not write_frames(mock)

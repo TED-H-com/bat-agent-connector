@@ -521,3 +521,16 @@ async def test_new_runtime_identity_never_authorizes_planner_stop(daemon, mock, 
     assert 'claude:stop-session' not in mock.channels() and 'worktree:remove' not in mock.channels()
     assert mock.channels().count('claude:start-session') == 1
     await daemon.fleet.close()
+
+
+@pytest.mark.parametrize("agent", ["agy", "grok"])
+async def test_fanout_checks_each_program_child_before_creation(daemon, mock, agent):
+    from tests.mockbat import MockBac
+
+    mock.bac = MockBac()
+    mock.bac.enable_agents()
+    out = await create(daemon, params={"plan": ITEMS, "agent": agent})
+    assert out["status"] == "succeeded", out
+    assert mock.channels().count("bac:agents") == mock.channels().count("claude:start-session") == 2
+    for row in out["result"]["started"]:
+        assert mock.metas[row["session_id"]]["agent"]["id"] == agent

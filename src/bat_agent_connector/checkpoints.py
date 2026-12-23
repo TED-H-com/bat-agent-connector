@@ -557,7 +557,7 @@ async def start_in_worktree(ctx: OpContext, *, host: str, workspace: str, agent:
 
     ``verify.start``: BAT itself sees the folder at ``head`` (a step, so a replay after the agent committed returns
     this result instead of checking a moved HEAD). ``session.start``: started again only when read-back proves
-    the start frame did not leave. ``send``: settled from the turn record (Claude) or the transcript line starting with
+    the start frame did not leave. ``send``: settled from the turn record (sidecar) or the transcript line starting with
     ``marker`` (Codex), never sent twice."""
     ops = ctx.service
     fleet = ops.context["fleet"]
@@ -589,6 +589,8 @@ async def start_in_worktree(ctx: OpContext, *, host: str, workspace: str, agent:
                 _start_frame_check=frame_check, _creation_fields=creation_fields,
                 _on_reservation=record_reservation if creation_fields is not None else None)
         except confinement.ConfinementRefused as exc:
+            if exc.code in {"AGENT_NOT_OFFERED", "AGENT_NOT_INSTALLED"}:
+                raise  # Final refusal, even if the offer changed after preparation.
             if (exc.sent is False or exc.code in confinement.START_IDENTITY_MISMATCH_CODES
                     or exc.code in {"CONFINEMENT_MISMATCH", "CONFINEMENT_START_UNSETTLED", "START_IN_PROGRESS"}):
                 raise NeedsAttention(exc.code, str(exc)) from exc
@@ -637,7 +639,7 @@ async def start_in_worktree(ctx: OpContext, *, host: str, workspace: str, agent:
                 # Older in-flight rows omitted cwd; the durable start request
                 # still records the exact folder passed to BAT.
                 confinement.guard_start_cwd({"cwd": entry.get("cwd") or _request.get("cwd")}, meta)
-                confinement.guard_start_cwd({"cwd": worktree}, meta)
+                confinement.guard_start_cwd({"cwd": worktree}, meta, agent=agent)
             except confinement.ConfinementRefused as exc:
                 if exc.code in confinement.START_IDENTITY_MISMATCH_CODES:
                     registry.update(host, sid, error_code=exc.code)
@@ -681,7 +683,7 @@ async def start_in_worktree(ctx: OpContext, *, host: str, workspace: str, agent:
         return {"message_id": mid, "accepted": r.get("accepted"), "turn_marker": r.get("turn_marker")}
 
     async def resend(_request: dict) -> dict | None:
-        if registry.get_turn(host, sid, mid):  # recorded once BAT accepted this clientMessageId (Claude)
+        if registry.get_turn(host, sid, mid):  # recorded once the sidecar accepted this clientMessageId
             return {"message_id": mid, "accepted": True, "turn_marker": mid}
         # Codex has no turn record: the first instruction is in the transcript when it starts with the marker.
         read = await service.session_read(_read_fleet(ops), host, sid, last_n=10)
@@ -713,7 +715,12 @@ async def _run_continue(ctx: OpContext) -> dict:
     ops = ctx.service
     fleet = ops.context["fleet"]
     runner = ops.context["git_runner"]
+    from .delivery import _has_step
     cp = get(ops.db, ctx.target["checkpoint_id"])
+    agent = ctx.params.get("agent", "claude")
+    if not _has_step(ctx, "worktree.prepare"):
+        await confinement.guard_start_agent(fleet, cp["host"], agent, use_worktree=False,
+                                            operation=True, continuation=True)
     refs = artifacts.continuation_refs(ops, cp, ctx.params)
     digest = artifacts.input_manifest(cp, ctx.params, ctx.preconditions, refs)
 
@@ -786,7 +793,6 @@ async def _run_continue(ctx: OpContext) -> dict:
         if refs or ctx.preconditions.get("expected_source_head_sha") or ctx.params.get("work_item_id"):
             await artifacts.dispatch_guard(ctx, cp, dest, worktree, branch, refs)
 
-    agent = ctx.params.get("agent", "claude")
     marker = prompt_marker(cp, ctx.operation_id)
     instructions = _input_instructions(ops.db, ctx.params["instructions"], refs)
     if refs and len(instructions) > service.MAX_PROMPT_CHARS - 1500:

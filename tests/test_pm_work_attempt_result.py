@@ -121,13 +121,15 @@ async def _start_managed_attempt(
     *,
     key: str = "e04-b2-start",  # gitleaks:allow (test idempotency key)
     echo_send: bool = True,
+    agent: str = "claude",
     work_item_id: str | None = None,
     delivery: str | None = "pull_request",
 ) -> dict:
     """Drive a real work.start to a started managed session on mock BAT."""
+    from bat_agent_connector.agent_kinds import PRESETS
     mock.echo_sends = echo_send
     ops = w["d"].ops
-    env = await _start_envelope(w, work_item_id=work_item_id, key=key, delivery=delivery)
+    env = await _start_envelope(w, work_item_id=work_item_id, key=key, delivery=delivery, agent=agent)
     if delivery is None:
         env["params"].pop("delivery", None)
     parent, fresh = ops.create(STARTER_OWNER, **env)
@@ -154,9 +156,9 @@ async def _start_managed_attempt(
                 "cwd": wt,
                 "worktreePath": wt,
                 "worktreeBranch": hres["branch"],
-                "agentPreset": "claude-code",
+                "agentPreset": PRESETS[agent, False],
                 "sdkSessionId": f"sdk-{sid[:8]}",
-                "model": "claude-sonnet-4-5",
+                "model": "claude-sonnet-4-5" if agent == "claude" else "fixture-model",
             }
         )
     return {

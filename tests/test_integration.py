@@ -1383,3 +1383,13 @@ async def test_repair_preframe_cancellation_restarts_unsent_reserved_session_onc
             pending.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await pending
+
+
+@pytest.mark.parametrize("agent", ["agy", "grok"])
+async def test_unoffered_agent_precedes_repair_worktree(world, agent):
+    _, conflict, _, _ = await conflicted(world)
+    world.mock.invokes.clear()
+    op = await world.run("integration.handoff", {"operation_id": conflict["operation_id"]}, {"agent": agent})
+    assert (op["status"], op["error_code"]) == ("failed", "AGENT_NOT_OFFERED")
+    assert not any(step["name"] == "repair.prepare" for step in op["steps"])
+    assert "claude:start-session" not in world.mock.channels()

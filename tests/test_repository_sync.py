@@ -114,8 +114,11 @@ async def start(w, pv=None, **params):
     return await settle(w, op)
 
 
-@pytest.mark.parametrize("agent", ["claude", "codex"])
+@pytest.mark.parametrize("agent", ["claude", "codex", "agy", "grok"])
 async def test_exact_published_start_and_replay_preserves_manual(world, mock, agent):
+    if agent in ("agy", "grok"):
+        from tests.test_confinement import enable_programs
+        enable_programs(mock, world["d"].fleet)
     w = world
     before = snapshot(w["human"])
     remote_before = git(w["remote"], "for-each-ref")
@@ -479,3 +482,34 @@ async def test_all_positive_receipts_complete_without_current_policy_or_ref(worl
     world["d"].ops.context["git_runner"] = world["runner"]
     after = await settle(world, op)
     assert after["status"] == "succeeded" and len(bat_writes(mock)) == count, after
+
+
+@pytest.mark.parametrize("agent", ["agy", "grok"])
+async def test_unoffered_agent_precedes_fetch_and_worktree(world, mock, agent):
+    op = await start(world, agent=agent)
+    assert (op["status"], op["error_code"]) == ("failed", "AGENT_NOT_OFFERED")
+    assert not world["runner"].scripts and not bat_writes(mock)
+
+
+@pytest.mark.parametrize("agent", ["agy", "grok"])
+@pytest.mark.parametrize("failure,code", [("withdrawn", "AGENT_NOT_OFFERED"), ("lost", "START_NOT_SENT")])
+async def test_prepared_start_rechecks_the_offer_without_sending(world, mock, monkeypatch, agent, failure, code):
+    from bat_agent_connector.errors import ConnectionLost
+    from tests.test_confinement import enable_programs
+
+    fleet = world["d"].fleet
+    enable_programs(mock, fleet)
+    client = fleet.client("h1")
+    discover = client.bac_agents
+
+    async def changed():
+        if world["runner"].scripts:
+            if failure == "lost":
+                raise ConnectionLost("lost agents read")
+            mock.bac.agents = []
+        return await discover()
+
+    monkeypatch.setattr(client, "bac_agents", changed)
+    op = await start(world, agent=agent)
+    assert world["runner"].scripts and not bat_writes(mock)
+    assert (op["status"], op["error_code"]) == ("failed", code)

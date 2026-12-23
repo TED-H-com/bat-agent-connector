@@ -22,12 +22,22 @@ from tests.test_api_v1 import http, token
 from tests.test_checkpoints import snapshot
 from tests.test_pm_work_attempt_result import _call_mcp_tool
 
-world = starting.world
+base_world = starting.world
 pm = starting.pm
 ready = starting.ready
 start_ready = starting.start_ready
 proposal_world = conversation.proposal_world
 OWNER = starting.STARTER_OWNER
+
+
+@pytest.fixture
+async def world(base_world, request, mock):
+    agent = getattr(request, "param", "claude")
+    if agent in ("agy", "grok"):
+        from tests.test_confinement import enable_programs
+        enable_programs(mock, base_world["d"].fleet)
+        return {**base_world, "adoption_agent": agent}
+    return base_world
 
 
 @pytest.fixture
@@ -40,7 +50,7 @@ async def selected(start_ready, proposal_world):
     assert ops.db.execute("PRAGMA user_version").fetchone()[0] == before
     proposal = await conversation.proposed(w)
     env = conversation.adoption_request(w, proposal)
-    start = await starting._start_envelope(w, requirement_ids=["member.login"])
+    start = await starting._start_envelope(w, requirement_ids=["member.login"], agent=w.get("adoption_agent", "claude"))
     wi = start["target"]["work_item_id"]
     env["action"] = compound.ACTION
     env["params"]["works"] = [{"work_item_id": wi, **start["params"]}]
@@ -83,6 +93,7 @@ async def test_admission_allocates_no_attempt_or_child_and_replay_keeps_fixed_se
     ops.cancel(OWNER, op["operation_id"])
 
 
+@pytest.mark.parametrize("world", ["claude", "agy", "grok"], indirect=True)
 async def test_real_adoption_then_work_start_retains_receipts_and_never_repeats(selected, mock):
     ops, env = selected["d"].ops, selected["compound_request"]
     before = snapshot(selected["human"])

@@ -8,7 +8,7 @@ import re
 import uuid
 
 from . import bac, confinement, registry, resource_policy, service, task_control
-from .agent_kinds import PRESETS, SESSION_KINDS, UNLISTED_AGENT
+from .agent_kinds import PRESETS, PROGRAM_KINDS, SESSION_KINDS, SIDECAR_KINDS, UNLISTED_AGENT
 from .errlog import log_error
 from .errors import BatError, ResourceReadOnly
 from .operations import (
@@ -133,6 +133,7 @@ async def _plan(ctx, client):
     pm_profile = start_profile(ctx)
     if role not in (None, 'planner') or role == 'planner' and agent != 'codex':
         raise StepFailed('START_BINDING_CHANGED', 'invalid internal planner creation binding')
+    await confinement.guard_start_agent(fleet, host, agent, use_worktree=use, operation=True)
     permissions, scope, record = await confinement.start_decision(fleet, host, agent, planner=role == 'planner' or pm_profile is not None)
     return {'host': host, 'session_id': sid, 'workspace_id': workspace['id'], 'workspace_name': workspace.get('name'),
             'folder': folder, 'origin_root': root, 'source_branch': branch, 'base_commit': await _head(client.invoke, folder),
@@ -395,7 +396,7 @@ async def _run(ctx):
                 raise NeedsAttention(fatal, 'a prior start identity mismatch needs explicit review')
             try:
                 confinement.guard_start_record(registry.get(host, sid) or {})
-                confinement.guard_start_cwd({'cwd': carrier['cwd']}, meta)
+                confinement.guard_start_cwd({'cwd': carrier['cwd']}, meta, agent=plan['agent'])
                 confinement.ensure_confirmed(plan['confinement'], meta, allow_unknown=plan['write_scope'] != 'confined')
                 from .pm_bat_operations import confirm_start
                 confirm_start(ctx, plan, meta)
@@ -527,7 +528,7 @@ async def _run(ctx):
             async def send_frame():
                 await _identity(ctx, plan, client.guard_read, cwd=carrier['cwd'], branch=carrier['branch'])
                 meta = await client.guard_read('claude:get-session-meta', {'sessionId': sid})
-                confinement.guard_start_cwd({'cwd': carrier['cwd']}, meta)
+                confinement.guard_start_cwd({'cwd': carrier['cwd']}, meta, agent=plan['agent'])
                 confinement.guard_loaded(host, sid, meta)
                 confinement.ensure_confirmed(confirmed['confinement'], meta, allow_unknown=False)
                 if meta.get('isStreaming') is not False:
@@ -541,17 +542,17 @@ async def _run(ctx):
                     raise NeedsAttention('START_PROMPT_UNPROVEN', 'initial prompt reply lacks acceptance evidence')
                 if accepted is False:
                     raise StepFailed('NOT_ACCEPTED', 'BAT rejected the initial prompt')
-                if plan['agent'] == 'claude':
+                if plan['agent'] in SIDECAR_KINDS:
                     registry.record_turn(host, sid, mid, queued=False, baseline_turns=None)
                 return {'host': host, 'session_id': sid, 'message_id': mid, 'accepted': True}
             async def send_read(_):
                 if _unsent(ctx, 'prompt'):
                     return RERUN
-                if plan['agent'] != 'claude':
+                if plan['agent'] not in SIDECAR_KINDS:
                     return None
                 if registry.get_turn(host, sid, mid):
                     return {'host': host, 'session_id': sid, 'message_id': mid, 'accepted': True, 'settled_by': 'accepted_turn_record'}
-                state = await service._live_state(client, sid, 'claude', await service._meta(client, sid))
+                state = await service._live_state(client, sid, plan['agent'], await service._meta(client, sid))
                 if any(isinstance(m, dict) and m.get('role') == 'user' and m.get('id') == mid and m.get('content') == prompt
                        for m in (state or {}).get('messages', [])):
                     return {'host': host, 'session_id': sid, 'message_id': mid, 'accepted': True, 'settled_by': 'exact_echo'}
@@ -576,11 +577,14 @@ async def legacy(ops, principal, request, *, entry):
     await ops.run_due()
     op = await ops.wait(op['operation_id'], 30)
     refs = op.get('external_refs') or {}
-    prompt_sent = False if 'prompt' not in op['params'] else None
+    refused = op['params'].get('agent') in PROGRAM_KINDS and any(
+        step['name'] == 'source.resolve' and step['status'] == 'failed' for step in op['steps'])
+    prompt_sent = False if refused or 'prompt' not in op['params'] else None
     failed_send = next((s for s in op['steps'] if s['name'] == 'send' and s['status'] == 'failed'), None)
     if failed_send and (failed_send.get('error') or {}).get('code') in {'START_NOT_SENT', 'NOT_ACCEPTED'}:
         prompt_sent = False
-    return {'host': request['host'], 'session_id': refs.get('session_id'), 'started': None, 'prompt_sent': prompt_sent,
+    return {'host': request['host'], 'session_id': refs.get('session_id'), 'started': False if refused else None,
+            'prompt_sent': prompt_sent,
             **(refs.get('start_result') or {}), **(op.get('result') or {}),
             'operation_id': op['operation_id'], 'operation_status': op['status'],
             'operation_error_code': op['error_code'], 'operation_status_reason': op['status_reason'],

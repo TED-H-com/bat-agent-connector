@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from . import confinement, registry, resource_policy, task_control
-from .agent_kinds import SESSION_KINDS
+from .agent_kinds import SESSION_KINDS, SIDECAR_KINDS
 from .client import BatClient, event_session_id
 from .errlog import log_error
 from .errors import BatError, ConnectionLost, InvokeError, InvokeTimeout, TaskControlRefused, WriteRefused
@@ -128,10 +128,10 @@ async def _meta(c: BatClient, sid: str) -> dict | None:
 
 
 def _state_safe(kind: str | None, meta: dict | None) -> bool:
-    """get-session-state on a Claude record without cwd makes the sidecar drop that record; avoid it."""
+    """Avoid dropping a sidecar record by requesting state before its cwd is known."""
     if not meta:
         return False
-    if kind == "claude":
+    if kind in SIDECAR_KINDS:
         return bool(str(meta.get("cwd") or "").strip())
     return True
 
@@ -621,6 +621,9 @@ async def _find_turn_marker(
         return {"turn_marker": str(baseline_ms) if baseline_ms else None,
                 "after_ms": baseline_ms, "after": iso_local(baseline_ms),
                 "marker_source": "codex_timestamp_fallback"}
+    if kind not in SIDECAR_KINDS:
+        return {"turn_marker": None, "after_ms": baseline_ms, "after": iso_local(baseline_ms),
+                "marker_source": "unknown"}
     for i in range(tries):
         try:
             meta = await _meta(c, sid)
@@ -1086,7 +1089,7 @@ async def session_send(
             if (not owner or not owner.get("task_id")
                     or owner.get("role") not in {"lead", "reviewer"}):
                 raise WriteRefused("initial task send requires a task-owned session")
-        if not (kind == "claude" and message_id and audit.same_send_retry(host, sid, mid, text)):
+        if not (kind in SIDECAR_KINDS and message_id and audit.same_send_retry(host, sid, mid, text)):
             audit.check_rate(host, sid, initial_task_send=initial_task_send)
         meta = await _meta(c, sid)
         resumed = False
@@ -1197,7 +1200,7 @@ async def session_send(
                 before_invoke()
             r = await c.invoke(
                 "claude:send-message", {"sessionId": sid, "prompt": text, "clientMessageId": mid},
-                retry_on_disconnect=retry_on_disconnect and agent_kind(t.get("agentPreset")) == "claude",
+                retry_on_disconnect=retry_on_disconnect and kind in SIDECAR_KINDS,
                 before_send=send_gate if relay else (_task_guard or before_invoke), before_frame=verify_at_frame, grant=grant,
                 on_transport=transported,
             )
@@ -1229,7 +1232,7 @@ async def session_send(
             queued=r.get("queued"),
         )
         accepted = bool(r.get("accepted", r.get("ok")))
-        if accepted and agent_kind(t.get("agentPreset")) == "claude":
+        if accepted and kind in SIDECAR_KINDS:
             registry.record_turn(host, sid, mid, queued=bool(r.get("queued")),
                                  baseline_turns=(meta or {}).get("numTurns"))
         turn_record = registry.get_turn(host, sid, mid) if accepted else None
@@ -1249,8 +1252,9 @@ async def session_send(
         **marker,
         "note": (
             "BAT Codex ignores clientMessageId; this timestamp cursor is best effort and cannot prove turn ownership"
-            if agent_kind(t.get("agentPreset")) == "codex" else
+            if kind == "codex" else
             "reuse message_id to retry safely; pass turn_marker as after= to session_wait/session_read"
+            if kind in SIDECAR_KINDS else "message correlation is unavailable for this session"
         ),
     }
 
@@ -1298,7 +1302,7 @@ async def session_interrupt(
                                                         expected_incarnation=_controller_incarnation)
         kind = agent_kind(t.get("agentPreset"))
         audit.check_rate(host, sid + "#interrupt")
-        channel = "claude:interrupt-turn" if (mode == "soft" and kind == "claude") else "claude:abort-session"
+        channel = "claude:interrupt-turn" if (mode == "soft" and kind in SIDECAR_KINDS) else "claude:abort-session"
         audit.record(
             actor=fleet.actor,
             tool="session_interrupt",
@@ -1337,7 +1341,7 @@ async def session_interrupt(
             ok=True,
         )
     note = None
-    if mode == "soft" and kind != "claude":
+    if mode == "soft" and kind == "codex":
         note = "Codex has no soft interrupt; used abort-session (turn interrupt, session stays)"
     return {"host": host, "session_id": sid, "mode": mode, "channel": channel, "result": r, "note": note}
 

@@ -633,7 +633,7 @@ class BatClient:
                 session = canonical.startswith(("claude:", "codex:"))
                 log_error("bat-session" if session else "bat-connector",
                           "session.reconnect.failed" if session else "connector.reconnect.failed", e)
-                # Only Claude's send-message is idempotent by clientMessageId;
+                # The sidecar deduplicates send-message by clientMessageId.
                 # Codex ignores that field and callers disable this retry.
                 last_exc = e
                 await self.close()

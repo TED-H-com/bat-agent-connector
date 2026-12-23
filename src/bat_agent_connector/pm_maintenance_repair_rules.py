@@ -98,7 +98,8 @@ def sources(ops, principal, wid, rule, baseline, *, ready=True):
         raise bad('The accepted package must start at the exact release on its adopted maintenance branch', 'PM_REPAIR_RELEASE_UNPROVEN', 409)
     pm_package_handoff._matches(document, handoff['target'], handoff['params'], handoff['preconditions'])
     if ready:
-        repository_sync.admit(ops, principal, handoff['target'], handoff['params'], handoff['preconditions'])
+        repository_sync.admit(ops, principal, handoff['target'], handoff['params'], handoff['preconditions'],
+                              require_native_turn=True)
     else:
         pm_work_packages._access(ops, principal, package)
     return package

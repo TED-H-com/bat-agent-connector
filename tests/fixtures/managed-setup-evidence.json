@@ -510,6 +510,30 @@
                 "network_not_configurable"
               ],
               "gap": "sandbox_enforcement_unverified"
+            },
+            "agy": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
+            },
+            "grok": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
             }
           }
         },
@@ -692,6 +716,30 @@
                 "network_not_configurable"
               ],
               "gap": "sandbox_enforcement_unverified"
+            },
+            "agy": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
+            },
+            "grok": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
             }
           }
         },
@@ -874,6 +922,30 @@
                 "network_not_configurable"
               ],
               "gap": "sandbox_enforcement_unverified"
+            },
+            "agy": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
+            },
+            "grok": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
             }
           }
         },
@@ -1273,6 +1345,30 @@
                 "network_not_configurable"
               ],
               "gap": "sandbox_enforcement_unverified"
+            },
+            "agy": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
+            },
+            "grok": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
             }
           }
         },
@@ -1467,6 +1563,30 @@
                 "network_not_configurable"
               ],
               "gap": "sandbox_enforcement_unverified"
+            },
+            "agy": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
+            },
+            "grok": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
             }
           }
         },
@@ -1658,6 +1778,30 @@
                 "network_not_configurable"
               ],
               "gap": "sandbox_enforcement_unverified"
+            },
+            "agy": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
+            },
+            "grok": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
             }
           }
         },
@@ -1852,6 +1996,30 @@
                 "network_not_configurable"
               ],
               "gap": "sandbox_enforcement_unverified"
+            },
+            "agy": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
+            },
+            "grok": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
             }
           }
         },
@@ -2043,6 +2211,30 @@
                 "network_not_configurable"
               ],
               "gap": "sandbox_enforcement_unverified"
+            },
+            "agy": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
+            },
+            "grok": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
             }
           }
         },
@@ -2234,6 +2426,30 @@
                 "network_not_configurable"
               ],
               "gap": "sandbox_enforcement_unverified"
+            },
+            "agy": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
+            },
+            "grok": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
             }
           }
         },
@@ -2425,6 +2641,30 @@
                 "network_not_configurable"
               ],
               "gap": "sandbox_enforcement_unverified"
+            },
+            "agy": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
+            },
+            "grok": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
             }
           }
         },
@@ -2616,6 +2856,30 @@
                 "network_not_configurable"
               ],
               "gap": "sandbox_enforcement_unverified"
+            },
+            "agy": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
+            },
+            "grok": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
             }
           }
         },
@@ -2807,6 +3071,30 @@
                 "network_not_configurable"
               ],
               "gap": "sandbox_enforcement_unverified"
+            },
+            "agy": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
+            },
+            "grok": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
             }
           }
         },
@@ -2998,6 +3286,30 @@
                 "network_not_configurable"
               ],
               "gap": "sandbox_enforcement_unverified"
+            },
+            "agy": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
+            },
+            "grok": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
             }
           }
         },
@@ -3189,6 +3501,30 @@
                 "network_not_configurable"
               ],
               "gap": "sandbox_enforcement_unverified"
+            },
+            "agy": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
+            },
+            "grok": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
             }
           }
         },
@@ -3380,6 +3716,30 @@
                 "network_not_configurable"
               ],
               "gap": "sandbox_enforcement_unverified"
+            },
+            "agy": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
+            },
+            "grok": {
+              "requested_level": "none",
+              "verified_level": "none",
+              "reachable_options": [
+                "permissionMode"
+              ],
+              "limits": [
+                "host_account_declared_roots_only",
+                "network_not_configurable"
+              ],
+              "gap": "execution_restriction_unverified"
             }
           }
         },

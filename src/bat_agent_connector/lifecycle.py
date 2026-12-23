@@ -22,7 +22,7 @@ import uuid
 from typing import Any
 
 from . import confinement, registry, resource_policy, service, task_control, verification
-from .agent_kinds import SESSION_KINDS
+from .agent_kinds import SESSION_KINDS, SIDECAR_KINDS, UNLISTED_AGENT
 from .errors import (
     BatError,
     InvokeTimeout,
@@ -164,8 +164,8 @@ async def session_set_permissions(
         meta = await _meta(c, sid)
         if meta is None:
             raise WriteRefused("session is not loaded on the host")
-        if kind == "claude" and not force and (meta.get("isStreaming") or meta.get("streaming")):
-            raise TurnInFlight("Claude turn in flight: wait for idle and submit a new permission operation")
+        if kind in SIDECAR_KINDS and not force and (meta.get("isStreaming") or meta.get("streaming")):
+            raise TurnInFlight("Session turn in flight: wait for idle and submit a new permission operation")
         audit.check_rate(host, sid + "#perm")
         o, fixed_calls = permission_configuration(host, sid, kind, mode)
         calls = [(channel, params) for _, channel, params in fixed_calls]
@@ -194,17 +194,19 @@ async def session_set_permissions(
         if registry.get(host, sid):
             pf = registry_permission_fields(o)
             registry.update(host, sid, permission_raise_pending=None, execution_options=o, **pf)
-    note = "applies from the next turn" if kind != "claude" else "applies now (session idle)"
+    note = "applies from the next turn" if kind == "codex" else "applies now (session idle)"
     return {"host": host, "session_id": sid, "agent_kind": kind, "mode": mode, "calls": results, "note": note}
 
 
 def permission_configuration(host, sid, kind, mode):
+    if kind not in SESSION_KINDS:
+        raise WriteRefused(UNLISTED_AGENT)
     original = registry.get(host, sid) or {}
     options = confinement.recorded_options(original) if original.get("write_scope") == "confined" else (
-        {"permissionMode": _claude_mode(mode)} if kind == "claude" else
+        {"permissionMode": _claude_mode(mode)} if kind in SIDECAR_KINDS else
         permission_options("codex", mode) or dict(CONFINED_OPTIONS["codex"]))
     confinement.guard_permissions(host, sid, options)
-    if kind == "claude":
+    if kind in SIDECAR_KINDS:
         if not options.get("permissionMode"):
             raise confinement.ConfinementRefused("CONFINEMENT_RAISE_REFUSED", "confined policy is unknown")
         calls = [("mode", "claude:set-permission-mode", {"sessionId": sid, "mode": options["permissionMode"]})]

@@ -21,24 +21,27 @@ from tests.test_journal_compatibility import snapshot as journal_snapshot
 MANAGED = {"managed_roots": ["/srv/demo"], "legacy_shared_worktrees": True}
 
 
-@pytest.mark.parametrize("agent", ["claude", "codex"])
+@pytest.mark.parametrize("agent", ["claude", "codex", "agy", "grok"])
 @pytest.mark.parametrize("policy", ["default", "allow_all", "confined"])
 async def test_a10_general_start_preserves_operator_policy_and_records_evidence(fleet_factory, mock, agent, policy):
     f = fleet_factory(writes=True, orchestrate=True, default_permission_mode=policy,
                       safety={"write_min_interval_s": 0}, **MANAGED)
+    if agent in ("agy", "grok"):
+        enable_programs(mock, f)
     r = await orchestrate.session_start(f, "h1", "demo-project", agent, confirm=True)
     options = [i["params"]["options"] for i in mock.invokes if i["channel"] == "claude:start-session"][0]
     expected = confinement.policy_options(agent, policy)
     assert {k: options[k] for k in confinement.OPTION_KEYS if k in options} == expected
     assert r["write_scope"] == ("confined" if policy == "confined" else None)
     record = r["confinement"]
-    assert record["level"] == ("none" if policy == "allow_all" else
+    assert record["level"] == ("host_account" if agent in ("agy", "grok") else "none" if policy == "allow_all" else
                                "prompt_gated" if agent == "claude" else "os_sandbox")
-    assert record["verification"]["status"] == "options_confirmed"
+    status = "verified" if agent in ("agy", "grok") else "options_confirmed"
+    assert record["verification"]["status"] == status
     if agent == "codex" and policy != "allow_all":
         assert record["gap"] == "sandbox_enforcement_unverified"
     read = await service.session_read(f, "h1", r["session_id"])
-    assert read["confinement"] == record and read["current_verification"]["status"] == "options_confirmed"
+    assert read["confinement"] == record and read["current_verification"]["status"] == status
     await f.close()
 
 
@@ -320,7 +323,7 @@ def test_host_check_table_is_created_without_consuming_schema_version(tmp_path, 
     journal.close()
 
 
-@pytest.mark.parametrize("case,expected", [("safe", "verified"), ("writable", "mismatch"),
+@pytest.mark.parametrize("case,expected", [("safe", "verified"), ("agy", "unknown"), ("grok", "unknown"), ("writable", "mismatch"),
                                           ("budget", "unknown"), ("identity", "unknown"),
                                           ("capabilities", "mismatch"), ("ancestor", "mismatch"),
                                           ("idle", "verified"), ("permitted", "mismatch"), ("ambient", "mismatch"),
@@ -360,10 +363,12 @@ def test_a10_linux_read_only_scan_uses_find_and_process_identity(tmp_path, monke
                 return '1-2 r-xp 0 0:0 1 /usr/lib/fixture-native.so\n'
             if self.name in {"tcp", "tcp6"}:
                 return "header\n0: 0100007F:2694 0:0 0A 0 0 0 0 0 101\n"
+            if self.parts[1] == "2" and case in ("agy", "grok"):
+                return status(1).replace(f"Uid:\t{uid}", f"Uid:\t{uid + 1}")
             return status(1 if self.parts[1] == "2" else 0)
         def read_bytes(self):
             return b"unidentified" if case == "process" else (
-                b"bat-server" if self.parts[1] == "1" else b"codex")
+                b"bat-server" if self.parts[1] == "1" else case.encode() if case in ("agy", "grok") else b"codex")
         def iterdir(self):
             return ([Proc("/proc", "1")] if case == "idle" else [Proc("/proc", "1"), Proc("/proc", "2")]) \
                 if self.parts == ("/proc",) else [Proc("fd")]
@@ -417,6 +422,8 @@ def test_a10_linux_read_only_scan_uses_find_and_process_identity(tmp_path, monke
         with pytest.raises(SystemExit):
             exec(confinement._ACCOUNT_PROGRAM, {})
     result = json.loads(capsys.readouterr().out)
+    root.chmod(0o700)
+    (root / "file").chmod(0o600)
     assert result["status"] == expected, result
     if case == "idle":
         assert result["runtimes"] == [] and result["limits"] == ["runtime_identity_inherited_unobserved"]
@@ -424,8 +431,6 @@ def test_a10_linux_read_only_scan_uses_find_and_process_identity(tmp_path, monke
         assert "runtime_identity_inherited_unobserved" in record["limits"]
     if case == "ancestor_owner":
         assert result["reason"] == "owned_ancestor_can_chmod"
-    root.chmod(0o700)
-    (root / "file").chmod(0o600)
 
 
 @pytest.mark.parametrize("agent,options,level", [
@@ -526,3 +531,13 @@ async def test_a10_lost_confined_start_ack_retains_options_and_worktree(fleet_fa
     assert entry["status"] == "uncertain" and entry["confinement"]["options"] == {"permissionMode": "default"}
     assert "worktree:remove" not in mock.channels()
     await f.close()
+
+
+def enable_programs(mock, fleet):
+    """Model a host offering both programs under a verified account."""
+    from tests.mockbat import MockBac
+
+    mock.bac = MockBac()
+    mock.bac.enable_agents()
+    fleet.config.host("h1").confinement = dict(ACCOUNT)
+    fleet.confinement_runner = AccountRunner()

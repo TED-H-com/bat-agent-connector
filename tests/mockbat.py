@@ -63,6 +63,7 @@ class MockBac:
         "claude-code-worktree",
         "codex-agent",
         "codex-agent-worktree",
+        *(preset for row in AGENTS for preset in row["presets"]),
     }
 
     def __init__(self):
@@ -98,6 +99,8 @@ class MockBac:
         self.append_fault = None
         self.agents = []
         self.agents_error = None
+        self.meta_agent_id = _BAC_DEFAULT
+        self.models = {}
 
     def enable_agents(self, agents=None):
         self.features["agents"] = True
@@ -587,6 +590,7 @@ class MockBat:
         self.protocol = protocol
         self.frames: list[dict] = []
         self.invokes: list[dict] = []
+        self.program_sends = {}
         self.auth_frames: list[dict] = []
         self.silent_auth_closes = 0  # this many sockets end after their auth frame without an auth-result
         self.flood_before_reply = 0
@@ -845,18 +849,42 @@ class MockBat:
             return {"messages": msgs[start : max(0, end)], "total": len(msgs), "hasMore": start > 0}
         if ch == "claude:list-sessions":
             return [{"sdkSessionId": "sdk-1", "timestamp": 1_790_000_500_000, "messageCount": 5}]
+        if ch in ("claude:start-session", "claude:client-resume"):
+            opts = p["options"]
+            program = next((row for row in self.bac.agents if opts.get("agentPreset") in row["presets"]), None) \
+                if self.bac and self.bac.features.get("agents") else None
+            if program:
+                models = self.bac.models.get(program["id"])
+                if opts.get("model") and models is not None and opts["model"] not in models:
+                    raise RuntimeError("Model unavailable")
+                identity = self.bac.meta_agent_id
+                if identity is _BAC_DEFAULT:
+                    identity = program["id"]
+                meta = {"sdkSessionId": p.get("sdkSessionId") or "sdk-" + sid, "numTurns": 0,
+                        "inputState": {"schema": "bat_input_state_v1", "epoch": "a" * 32, "received": 0, "pending": 0}}
+                if identity is not None:
+                    meta["agent"] = {"id": identity, "name": program["name"], "version": None}
         if ch == "claude:client-resume":
             self.metas[sid] = {"cwd": p["options"]["cwd"], "isStreaming": False,
                                **{k: v for k, v in p["options"].items() if k in
                                   ("permissionMode", "codexSandboxMode", "codexApprovalPolicy")}}
+            if program:
+                self.metas[sid].update(meta, permissionMode=opts.get("permissionMode", "default"))
             return {"ok": True}
         if ch == "claude:send-message":
             mid = p.get("clientMessageId")
-            if mid in self.sent:
+            program = (self.metas.get(sid) or {}).get("agent")
+            if program:
+                if mid and (sid, mid) in self.program_sends:
+                    return {**self.program_sends[sid, mid], "duplicate": True}
+                self.metas[sid]["inputState"]["received"] += 1
+            elif mid in self.sent:
                 return self.sent[mid]
             r = {"ok": True, "accepted": True, "queued": bool((self.metas.get(sid) or {}).get("isStreaming"))}
             self.sent[mid] = r
-            if self.echo_sends and sid in self.states:  # BAT appends the prompt as a user message
+            if program and mid:
+                self.program_sends[sid, mid] = r
+            if (program or self.echo_sends) and sid in self.states:  # BAT appends the prompt as a user message
                 import time as _t
 
                 ts = max([int(_t.time() * 1000)] + [int(m.get("timestamp") or 0) + 1 for m in self.states[sid]["messages"]])
@@ -893,6 +921,8 @@ class MockBat:
             opts = p["options"]
             cwd = opts.get("worktreePath") if opts.get("useWorktree") else opts["cwd"]
             self.metas[sid] = {"cwd": cwd, "isStreaming": False}
+            if program:
+                self.metas[sid].update(meta)
             if str(opts.get("agentPreset", "")).startswith("codex"):
                 self.metas[sid].update(codexSandboxMode=opts.get("codexSandboxMode", "workspace-write"),
                                        codexApprovalPolicy=opts.get("codexApprovalPolicy", "on-request"))
@@ -952,6 +982,8 @@ class MockBat:
             return {"ok": True, "existed": True}
         if ch in ("claude:set-permission-mode", "claude:set-codex-sandbox-mode", "claude:set-codex-approval-policy"):
             self.perm_calls.append((ch, p))
+            if (self.metas.get(sid) or {}).get("agent") and ch.startswith("claude:set-codex-"):
+                return False
             key = {"claude:set-permission-mode": "permissionMode", "claude:set-codex-sandbox-mode":
                    "codexSandboxMode", "claude:set-codex-approval-policy": "codexApprovalPolicy"}[ch]
             if self.metas.get(sid):

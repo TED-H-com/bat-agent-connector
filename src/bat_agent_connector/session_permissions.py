@@ -7,7 +7,7 @@ import sqlite3
 from types import SimpleNamespace
 
 from . import confinement, registry, resource_policy, service, task_control
-from .agent_kinds import SESSION_KINDS
+from .agent_kinds import SESSION_KINDS, SIDECAR_KINDS, UNLISTED_AGENT
 from .errors import BatError, ConnectionLost, InvokeTimeout, TaskControlRefused, WriteRefused
 from .operations import AmbiguousOutcome, NeedsAttention, OperationError, StepFailed, Uncertain
 from .safety import Audit, audit_error_outcome
@@ -72,14 +72,14 @@ def _snapshot(row):
 
 def _loaded(meta, kind, *, force=False):
     if kind not in SESSION_KINDS:
-        raise PermissionsRefused("PERMISSIONS_AGENT_UNSUPPORTED", "only Claude and Codex permission configurations are supported")
+        raise PermissionsRefused("PERMISSIONS_AGENT_UNSUPPORTED", UNLISTED_AGENT)
     if not isinstance(meta, dict):
         raise PermissionsRefused("PERMISSIONS_UNLOADED", "session is not loaded; no permission frame was sent")
-    if kind == "claude" and not force:
+    if kind in SIDECAR_KINDS and not force:
         if meta.get("isStreaming") is True or meta.get("streaming") is True:
-            raise PermissionsRefused("PERMISSIONS_STREAMING", "Claude is streaming; wait for idle and submit a new operation key")
+            raise PermissionsRefused("PERMISSIONS_STREAMING", "The session is streaming; wait for idle and submit a new operation key")
         if meta.get("isStreaming") is not False:
-            raise PermissionsRefused("PERMISSIONS_IDLE_UNPROVEN", "positive Claude idle evidence is required")
+            raise PermissionsRefused("PERMISSIONS_IDLE_UNPROVEN", "positive session idle evidence is required")
 
 
 def _step_row(ctx, name):

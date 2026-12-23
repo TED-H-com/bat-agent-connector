@@ -209,3 +209,17 @@ async def test_production_step_hooks_check_repair_once_and_keep_zero_retry_budge
     assert ops.create(OWNER, **env)[0]['operation_id'] == oid
     assert ops.get(oid)['steps'][0]['status'] == 'started'
     assert ops.db.execute('SELECT COUNT(*) FROM pm_maintenance_repair_retries').fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("agent", ["agy", "grok"])
+async def test_repair_requires_native_turn_identity(repair_ready, agent):
+    from bat_agent_connector.operations import OperationError
+
+    w = repair_ready
+    rule = copy.deepcopy(w["policy_document"]["repair_rules"][0])
+    rule["handoff"]["params"]["agent"] = agent
+    ops = w["d"].ops
+    baseline = baselines._record(ops.db, w["workspace_id"], rule["release"]["baseline_id"])
+    with pytest.raises(OperationError, match="agent must be claude or codex") as caught:
+        rules.sources(ops, OWNER, w["workspace_id"], rule, baseline)
+    assert (caught.value.code, caught.value.status) == ("INVALID_PARAMS", 422)

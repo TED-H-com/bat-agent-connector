@@ -10,6 +10,7 @@ import asyncio
 import hashlib
 
 from . import registry, resource_policy, service, session_permissions, task_control
+from .agent_kinds import SIDECAR_KINDS
 from .api_auth import Principal
 from .errors import ConnectionLost, InvokeTimeout, TaskControlRefused
 from .operations import ActionDef, NeedsAttention, OpContext, OperationError, OperationService, StepFailed
@@ -168,11 +169,17 @@ async def _send(ctx: OpContext) -> dict:
         if turn and "message_id" not in params:  # operation-generated IDs cannot name a different earlier prompt
             return {"host": host, "session_id": sid, "message_id": mid, "accepted": True,
                     "queued": turn.get("queued"), "turn_marker": mid, "settled_by": "accepted_turn_record"}
-        # The reply may have been lost after BAT took the frame: BAT echoes a Claude prompt as a user message
+        # The reply may have been lost after BAT took the frame: the sidecar echoes the prompt as a user message
         # whose id is the clientMessageId. Codex ignores that id, so a lost Codex reply stays unproven.
         c = fleet.client(host)
         kind = service.agent_kind((registry.get(host, sid) or {}).get("agent_preset"))
-        if kind == "codex":
+        if kind is None:
+            # Older creation records can omit the preset. Never use a prefix match as evidence.
+            terminal, _ = await service._resolve_session(c, sid)
+            if terminal.get("id") != sid:
+                return None
+            kind = service.agent_kind(terminal.get("agentPreset"))
+        if kind not in SIDECAR_KINDS:
             return None
         state = await service._live_state(c, sid, kind, await service._meta(c, sid))
         if any(isinstance(m, dict) and m.get("id") == mid and m.get("role") == "user"

@@ -6,7 +6,8 @@ BAT 3.2.12 host semantics this module relies on (see docs/ORCHESTRATE.md):
   (``<git root>/.bat-worktrees/<8 hex>``) and branch (``bat/worktree-<8 hex>``);
   a client cannot choose the branch name.
 * ``claude:start-session {sessionId, options}``: Codex when ``options.agentPreset``
-  is a codex preset, otherwise Claude (Node sidecar). Worktree sessions pass
+  is a codex preset. Only negotiated hosts can select other sidecar programs
+  besides Claude. Worktree sessions pass
   ``useWorktree/worktreePath/worktreeBranch`` with ``cwd`` = the worktree folder.
 * ``worktree:status`` returns diff/branch/sourceBranch/merged/mergedKind
   (ancestor | patch-equivalent | ahead | diverged | unknown) from host memory.
@@ -32,7 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from . import bac, confinement, registry, resource_policy, task_control
-from .agent_kinds import PRESETS, SESSION_KINDS, UNLISTED_AGENT
+from .agent_kinds import PRESETS, PROGRAM_KINDS, SESSION_KINDS, SIDECAR_KINDS, UNLISTED_AGENT
 from .errors import BatError, ResourceReadOnly, WriteRefused
 from .fleet import Fleet
 from .resource_policy import WriteGrant
@@ -255,6 +256,8 @@ async def session_start(
         raise WriteRefused("write_scope must be confined or omitted")
     if agent not in SESSION_KINDS:
         raise WriteRefused(UNLISTED_AGENT)
+    if confinement_role == "planner" and agent in PROGRAM_KINDS:
+        raise WriteRefused("the planner requires codex")
     if prompt is not None and len(prompt) > 20_000:
         raise WriteRefused("prompt is longer than 20000 characters")
     hc = fleet.config.host(host)
@@ -278,6 +281,9 @@ async def session_start(
     sid = session_id or str(uuid.uuid4())
     previous = registry.get(host, sid) or {}
     confinement.guard_new_start(previous)
+    # A continuation has already prepared its own folder. Recheck the offer on the current connection.
+    await confinement.guard_start_agent(fleet, host, agent, use_worktree=bool(use_worktree),
+                                        operation=cwd_override is not None)
     registry.claim_unsent(host, sid)
     # Read-only: how the host resolves the destination, so links into a human checkout are caught up front.
     git_roots = {}
@@ -441,8 +447,8 @@ async def session_start(
                     meta = await _meta(c, sid)
                 except Exception:  # noqa: BLE001 - an evidence read cannot undo an acknowledged start
                     meta = None
-                if isinstance(meta, dict):
-                    confinement.guard_start_cwd({"cwd": cwd}, meta)
+                if isinstance(meta, dict) or agent in PROGRAM_KINDS:
+                    confinement.guard_start_cwd({"cwd": cwd}, meta, agent=agent)
                 confinement.ensure_confirmed(confinement_record, meta, allow_unknown=write_scope != "confined")
                 confinement_record = confinement.confirm(confinement_record, meta)
             except confinement.ConfinementRefused:
@@ -546,7 +552,7 @@ async def session_start(
             try:
                 ack = await c.invoke(
                     "claude:send-message", {"sessionId": sid, "prompt": prompt, "clientMessageId": mid},
-                    retry_on_disconnect=agent == "claude", grant=grant,
+                    retry_on_disconnect=agent in SIDECAR_KINDS, grant=grant,
                     before_frame=lambda: confinement.guard_frame(c, host, sid), on_transport=prompt_transport,
                 )
                 prompt_outcome = audit_reply_outcome(ack.get("accepted", ack.get("ok")) if isinstance(ack, dict) else None)

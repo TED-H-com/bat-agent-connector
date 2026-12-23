@@ -173,7 +173,7 @@ ORCHESTRATE_TOOLS = [
 ]
 
 INSTRUCTIONS = """\
-Tools for Better Agent Terminal (BAT): a terminal app whose hosts run Claude Code / Codex agent
+Tools for Better Agent Terminal (BAT): a terminal app whose hosts run Claude Code, Codex, Antigravity (agy) and Grok
 sessions grouped in workspaces. Use hosts_list -> sessions_list -> session_read to see what agents are
 doing. sessions_triage / quota_sessions classify sessions (working, waiting, done, quota-exhausted).
 session_wait blocks until a session finishes its turn or asks a question. Sessions a person created in
@@ -1394,7 +1394,9 @@ def build_server(config: Config, *, read_only: bool = False, principal_only: boo
                                                 pm_package_ref: dict | None = None, pm_code_basis: dict | None = None,
                                                 pm_spec_ref: dict | None = None) -> dict[str, Any]:
             """WRITE: start from a published version in a NEW managed clone/worktree/session. Requires start scope
-            and confirm=true. Use exact repository_preview values; only reviewed branch heads are supported.
+            and confirm=true. Antigravity (agy) and Grok require a host offering the preset and a verified host
+            account because each program decides when to ask for approval. Use exact repository_preview values
+            and a reviewed branch head.
             No push, pull, reset, manual checkout update or source session takeover. Keep the original key and
             operation ID after lost replies; a new key creates a separate session. No unpublished Git transfer.
             Optional fixed PM package needs explicit work/fingerprint and a code-basis rationale together;
@@ -1659,7 +1661,8 @@ def build_server(config: Config, *, read_only: bool = False, principal_only: boo
             connector's own clone at exactly the checkpoint commit, the session starts there, and only then are
             `instructions` sent (the person's words, verbatim). The source session is never written, stopped or
             superseded. Read confinement/current_verification: Claude uses default unless a verified host account
-            supports acceptEdits (which has no path check); Codex sandbox enforcement awaits W12. Cwd alone offers
+            supports acceptEdits (which has no path check). Antigravity (agy) and Grok require a verified host
+            account since each program decides when to ask for approval. Cwd alone offers
             no protection. Never request raises or persistent approvals on confined sessions. Needs a BATC_API_TOKEN with the `start` scope.
             Long-running: if the result is not final, follow operation_get(operation_id) and reuse the
             same idempotency_key on retry; a new key starts a second session. Requires confirm=true."""
@@ -1751,8 +1754,8 @@ def build_server(config: Config, *, read_only: bool = False, principal_only: boo
             host: str, session_id: str, mode: Literal["soft", "hard"] = "soft", confirm: bool = False,
             idempotency_key: str | None = None, control_version: int | None = None,
         ) -> dict[str, Any]:
-            """WRITE. Interrupt the running turn. soft = Claude interrupt-turn (like one Esc; keeps
-            background tasks); hard = abort-session (like double Esc; Codex always uses this). The
+            """WRITE. Interrupt the running turn. Soft uses interrupt-turn for Claude, Antigravity and Grok.
+            Hard uses abort-session. Codex always uses abort-session. The
             session itself is kept. Requires confirm=true and BATC_API_TOKEN; the daemon owns the
             operation. Reuse an explicit key for retries. Without a key each call is a new operation;
             after a lost reply read the saved operation ID, never automatically resend."""
@@ -1786,7 +1789,7 @@ def build_server(config: Config, *, read_only: bool = False, principal_only: boo
             idempotency_key: str | None = None, control_version: int | None = None,
         ) -> dict[str, Any]:
             """WRITE. Request a durable BAT permission configuration (not proof of live SDK/OS enforcement).
-            allow_all requires host default_permission_mode=allow_all; Claude must be positively idle.
+            allow_all requires host default_permission_mode=allow_all; Claude, Antigravity and Grok must be positively idle.
             Requires confirm=true and BATC_API_TOKEN. Reuse an explicit key on retry; no key is independent.
             Each setter has its own receipt; unknown ACKs are never resent. No deferred permission raises."""
             return await session_control("session_set_permissions", host, session_id, confirm, idempotency_key,
@@ -1841,7 +1844,8 @@ def build_server(config: Config, *, read_only: bool = False, principal_only: boo
             agent: SessionAgent = "codex", max_items: int | None = None,
             idempotency_key: str | None = None) -> dict[str, Any]:
             """ORCHESTRATE. Fix the selected source reply's bat-fanout block, then start each exact item in
-            a new managed worktree through central operations. Apply needs start+operate and confirm; dry-run
+            a new managed worktree through central operations. The host must offer the selected Antigravity (agy)
+            or Grok preset for those children. Apply needs start+operate and confirm; dry-run
             uses observe and has no effects. Partial/unknown children retain IDs and are never resent or
             replanned. Only all-success permits stopping the original idle standalone planner; its worktree
             stays for reviewed cleanup. Preserve the exact key after reply loss; no key is independent."""
@@ -1904,6 +1908,8 @@ def build_server(config: Config, *, read_only: bool = False, principal_only: boo
             confirm: bool = False, prompt: str | None = None, model: str | None = None,
             use_worktree: bool = True, title: str | None = None, idempotency_key: str | None = None) -> dict[str, Any]:
             """ORCHESTRATE. Central durable standalone start; requires confirm and caller start scope.
+            Antigravity (agy) and Grok (grok) require the host to offer the requested preset. Confined starts of
+            either require a verified host account because each program decides when to ask for approval.
             Each worktree/start/tab/prompt effect has a receipt. Keep the key after a lost reply;
             no key creates an independent operation. Never falls back to direct BAT or starts a daemon."""
             # Confirm/scope still apply; only central can distinguish replay from new admission.

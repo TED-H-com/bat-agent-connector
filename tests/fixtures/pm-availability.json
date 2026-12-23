@@ -415,8 +415,10 @@
               "reviewable_changes"
             ],
             "agents": [
+              "agy",
               "claude",
-              "codex"
+              "codex",
+              "grok"
             ],
             "existing_sessions": "continue_under_original_authority"
           },
@@ -454,8 +456,10 @@
               "reviewable_changes"
             ],
             "agents": [
+              "agy",
               "claude",
-              "codex"
+              "codex",
+              "grok"
             ],
             "existing_sessions": "continue_under_original_authority"
           },
@@ -1734,8 +1738,10 @@
               "reviewable_changes"
             ],
             "agents": [
+              "agy",
               "claude",
-              "codex"
+              "codex",
+              "grok"
             ],
             "existing_sessions": "continue_under_original_authority"
           },
@@ -1773,8 +1779,10 @@
               "reviewable_changes"
             ],
             "agents": [
+              "agy",
               "claude",
-              "codex"
+              "codex",
+              "grok"
             ],
             "existing_sessions": "continue_under_original_authority"
           },
@@ -3049,8 +3057,10 @@
               "reviewable_changes"
             ],
             "agents": [
+              "agy",
               "claude",
-              "codex"
+              "codex",
+              "grok"
             ],
             "existing_sessions": "continue_under_original_authority"
           },
@@ -3088,8 +3098,10 @@
               "reviewable_changes"
             ],
             "agents": [
+              "agy",
               "claude",
-              "codex"
+              "codex",
+              "grok"
             ],
             "existing_sessions": "continue_under_original_authority"
           },
@@ -4363,8 +4375,10 @@
               "reviewable_changes"
             ],
             "agents": [
+              "agy",
               "claude",
-              "codex"
+              "codex",
+              "grok"
             ],
             "existing_sessions": "continue_under_original_authority"
           },
@@ -4402,8 +4416,10 @@
               "reviewable_changes"
             ],
             "agents": [
+              "agy",
               "claude",
-              "codex"
+              "codex",
+              "grok"
             ],
             "existing_sessions": "continue_under_original_authority"
           },

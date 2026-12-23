@@ -424,3 +424,13 @@ async def test_exact_final_null_wire_budget_accepts_original_int64_record(batch_
     with pytest.raises(OperationError) as too_large:
         batches.list_batches(ops, OWNER, w['workspace_id'])
     assert too_large.value.status == 413
+
+
+@pytest.mark.parametrize("agent", ["agy", "grok"])
+async def test_batch_requires_native_turn_identity(batch_ready, mock, agent):
+    entry = await selected(batch_ready, "one")
+    entry["handoff"]["params"]["agent"] = agent
+    with pytest.raises(OperationError, match="agent must be claude or codex") as caught:
+        batch_ready["d"].ops.create(OWNER, **envelope(batch_ready, [entry]))
+    assert (caught.value.code, caught.value.status) == ("INVALID_PARAMS", 422)
+    assert not bat_writes(mock)

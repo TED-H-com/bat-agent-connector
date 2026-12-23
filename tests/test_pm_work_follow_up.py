@@ -2326,3 +2326,31 @@ async def test_work_input_loop_and_receipt_match_http_rpc_mcp(start_ready, mock,
     assert cancelled["operation"]["input_receipt"]["state"] == "cancelled"
     assert cancelled["operation"]["loop"]["next_allowed_actions"] == []
     assert _frames(mock, f"batc-{op_id}") == []
+
+
+@pytest.mark.parametrize("agent", ["agy", "grok"])
+async def test_program_work_result_and_follow_up_use_original_echo(start_ready, mock, agent):
+    from tests.test_confinement import enable_programs
+
+    w = start_ready
+    enable_programs(mock, w["d"].fleet)
+    att = await _start_managed_attempt(w, mock, agent=agent, echo_send=False)
+    sid, marker = att["session_id"], att["turn_marker"]
+    handoff = w["d"].ops.get(att["handoff_operation_id"])
+    assert handoff["result"]["confinement"]["level"] == "host_account"
+    assert mock.metas[sid]["agent"]["id"] == agent
+    prompt, = _frames(mock, marker)
+    echo, = mock.states[sid]["messages"]
+    assert echo["id"] == marker and echo["content"] == prompt["params"]["prompt"]
+    _seed_worktree_commits(mock, att["worktree_path"], att["base_sha"])
+    mock.states[sid]["messages"].append({"id": "reply", "role": "assistant",
+        "content": "Finished the change.", "timestamp": echo["timestamp"] + 1})
+    mock.metas[sid].update(numTurns=1, lastDataAt=echo["timestamp"] + 1)
+    await w["d"].inventory._refresh_scheduled(att["host"])
+    result = await _result(w, att)
+    assert result["conversation"]["turn_marker"] == marker
+    assert result["conversation"]["turn_done"] is True
+    op_id = await _queue(w, mock, att, "Continue the work", "program-follow-up")
+    done = await _settle(w["d"].ops, op_id)
+    assert done["status"] == "succeeded", done
+    assert len(_frames(mock, "batc-" + op_id)) == 1

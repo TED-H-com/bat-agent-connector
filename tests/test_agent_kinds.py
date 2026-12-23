@@ -35,11 +35,17 @@ PROFILE = {"version": 1, "binding": {"repository": "o/r", "host": "h1", "workspa
 
 
 def test_presets_of_a_managed_session():
+    assert agent_kinds.PROGRAM_KINDS == ("agy", "grok")
+    assert agent_kinds.SIDECAR_KINDS == ("claude", "agy", "grok")
     assert agent_kinds.PRESETS == {
+        ("agy", True): "agy-agent-worktree", ("agy", False): "agy-agent",
+        ("grok", True): "grok-agent-worktree", ("grok", False): "grok-agent",
         ("claude", True): "claude-code-worktree", ("claude", False): "claude-code",
         ("codex", True): "codex-agent-worktree", ("codex", False): "codex-agent"}
     assert sorted(bac.AGENT_PRESETS) == sorted(agent_kinds.PRESETS.values())
     assert confinement.CONFINED_OPTIONS == {
+        "agy": {"permissionMode": "default"},
+        "grok": {"permissionMode": "default"},
         "claude": {"permissionMode": "default"},
         "codex": {"codexSandboxMode": "workspace-write", "codexApprovalPolicy": "on-request"}}
 
@@ -53,7 +59,7 @@ def test_kind_of_a_preset(preset, kind):
     assert service.agent_kind(preset) == kind
 
 
-@pytest.mark.parametrize("agent", ["claude", "codex"])
+@pytest.mark.parametrize("agent", ["claude", "codex", "agy", "grok"])
 def test_registration_accepts_only_the_presets_of_a_managed_session(agent):
     terminal = {"id": "s-1", "workspaceId": "ws-1", "title": "t", "type": "terminal", "cwd": "/srv/demo"}
     for preset in (agent_kinds.PRESETS[(agent, True)], agent_kinds.PRESETS[(agent, False)]):
@@ -67,7 +73,7 @@ async def test_session_start_refuses_an_unlisted_agent_before_any_frame(fleet_fa
     fleet = fleet_factory(writes=True, orchestrate=True)
     before = list(mock.channels())
 
-    with pytest.raises(WriteRefused, match="agent must be claude or codex"):
+    with pytest.raises(WriteRefused, match="agent must be claude, codex, agy or grok"):
         await orchestrate.session_start(fleet, "h1", "demo-project", agent, confirm=True)
 
     assert list(mock.channels()) == before
@@ -75,19 +81,19 @@ async def test_session_start_refuses_an_unlisted_agent_before_any_frame(fleet_fa
 
 @pytest.mark.parametrize("agent", UNLISTED)
 def test_durable_start_refuses_an_unlisted_agent(agent):
-    with pytest.raises(OperationError, match="agent must be claude or codex") as refused:
+    with pytest.raises(OperationError, match="agent must be claude, codex, agy or grok") as refused:
         session_start_operations.admit(None, OPERATOR, {"host": "h1", "workspace": "demo"}, {"agent": agent}, {})
     assert (refused.value.code, refused.value.status) == ("INVALID_PARAMS", 422)
 
 
 @pytest.mark.parametrize("agent", UNLISTED)
 def test_fanout_refuses_an_unlisted_agent(agent):
-    with pytest.raises(OperationError, match="agent must be claude or codex") as refused:
+    with pytest.raises(OperationError, match="agent must be claude, codex, agy or grok") as refused:
         fanout_operations.validate("fanout.start", {"host": "h1", "session_id": "s-1"}, {"agent": agent}, {})
     assert (refused.value.code, refused.value.status) == ("INVALID_PARAMS", 422)
 
 
-@pytest.mark.parametrize("agent", ["claude", "codex"])
+@pytest.mark.parametrize("agent", ["claude", "codex", "agy", "grok"])
 def test_fanout_and_durable_start_accept_each_listed_agent(agent):
     fanout_operations.validate("fanout.start", {"host": "h1", "session_id": "s-1"}, {"agent": agent}, {})
     with pytest.raises(OperationError) as later:  # the next check: a durable start needs a worktree
@@ -98,12 +104,12 @@ def test_fanout_and_durable_start_accept_each_listed_agent(agent):
 
 @pytest.mark.parametrize("agent", UNLISTED)
 def test_work_profile_refuses_an_unlisted_agent(agent):
-    with pytest.raises(OperationError, match="agent must be claude or codex") as refused:
+    with pytest.raises(OperationError, match="agent must be claude, codex, agy or grok") as refused:
         pm_work_profiles.normalize_document({**PROFILE, "agent": agent})
     assert refused.value.code == "INVALID_PARAMS"
 
 
-@pytest.mark.parametrize("agent", ["claude", "codex"])
+@pytest.mark.parametrize("agent", ["claude", "codex", "agy", "grok"])
 def test_work_profile_accepts_each_listed_agent(agent):
     assert pm_work_profiles.normalize_document({**PROFILE, "agent": agent})["agent"] == agent
 
@@ -115,7 +121,7 @@ def test_permission_change_refuses_a_session_of_another_kind(kind):
     assert refused.value.code == "PERMISSIONS_AGENT_UNSUPPORTED"
 
 
-@pytest.mark.parametrize("lead", ["gemini", "Codex", "", None])
+@pytest.mark.parametrize("lead", ["gemini", "Codex", "", None, "agy", "grok"])
 def test_task_refuses_an_unlisted_lead_agent(tmp_path, lead):
     journal = Journal(tmp_path / "tasks.db")
     try:
@@ -128,7 +134,7 @@ def test_task_refuses_an_unlisted_lead_agent(tmp_path, lead):
 
 
 @pytest.mark.parametrize("found,available", [
-    (["claude", "gemini"], {"claude", "codex"}), (["gemini"], {"codex"}), (None, {"codex"}),
+    (["claude", "gemini", "agy", "grok"], {"claude", "codex"}), (["gemini"], {"codex"}), (None, {"codex"}),
     (["codex"], {"codex"}), (["claude"], {"claude", "codex"})])
 async def test_task_agents_are_the_listed_ones_and_always_include_codex(found, available):
     class Adapter:
@@ -158,7 +164,7 @@ def test_cli_publishes_the_listed_agents_in_one_order():
 
     assert len(options) >= 9
     for path, choices, default in options:
-        assert list(choices or ()) == ["claude", "codex"], path
+        assert list(choices or ()) == ["claude", "codex", "agy", "grok"], path
         assert default in (None, "claude", "codex"), path
 
 
@@ -188,7 +194,7 @@ async def test_mcp_tools_publish_the_listed_agents_in_one_order(mock, tmp_path, 
     agents = {name: enums for name, schema in tools.items() if (enums := _enums(schema, "agent"))}
     leads = {name: enums for name, schema in tools.items() if (enums := _enums(schema, "lead_agent"))}
 
-    assert len(agents) >= 6 and all(enum == ["claude", "codex"] for enums in agents.values() for enum in enums), agents
+    assert len(agents) >= 6 and all(enum == ["claude", "codex", "agy", "grok"] for enums in agents.values() for enum in enums), agents
     assert leads and all(enum == ["codex", "claude"] for enums in leads.values() for enum in enums), leads
 
 

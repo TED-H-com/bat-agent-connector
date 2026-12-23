@@ -732,8 +732,10 @@ async def test_answers_name_the_exact_prompt(daemon, mock):
     assert e.value.code == "INVALID_PARAMS" and "tool_use_id" in e.value.message
 
 
-async def test_a_lost_send_reply_is_settled_from_the_bat_transcript(daemon, mock, monkeypatch):
-    adopt(MANUAL, agent_preset="claude-code")
+@pytest.mark.parametrize("preset,terminal", [
+    ("claude-code", "exact"), (None, "exact"), (None, "prefix"), (None, "unknown")])
+async def test_a_lost_send_reply_is_settled_from_the_bat_transcript(daemon, mock, monkeypatch, preset, terminal):
+    adopt(MANUAL, agent_preset=preset)
     mock.echo_sends = True
     real_send = service.session_send
 
@@ -746,11 +748,18 @@ async def test_a_lost_send_reply_is_settled_from_the_bat_transcript(daemon, mock
     op, _ = send_op(daemon)
     await settle_operations(daemon.ops)
     assert daemon.ops.get(op["operation_id"])["status"] == "uncertain"
+    if terminal == "prefix":
+        mock.ws_doc["terminals"][0]["id"] = MANUAL + "-another"
+    if terminal == "unknown":
+        mock.ws_doc["terminals"][0]["agentPreset"] = "unknown-agent"
     # A cancel arriving now must not hide the delivered message: the read-back runs first.
     assert daemon.ops.cancel(dashboard_principal(), op["operation_id"])["status"] == "uncertain"
     await settle_operations(daemon.ops)
     done = daemon.ops.get(op["operation_id"])
-    assert done["status"] == "succeeded" and done["result"]["settled_by"] == "bat_transcript"
+    if terminal == "exact":
+        assert done["status"] == "succeeded" and done["result"]["settled_by"] == "bat_transcript"
+    else:
+        assert done["status"] == "uncertain"
     assert len([i for i in mock.invokes if i["channel"] == "claude:send-message"]) == 1
 
 

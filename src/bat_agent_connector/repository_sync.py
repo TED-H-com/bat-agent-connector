@@ -13,6 +13,7 @@ from importlib import resources
 from . import (
     artifacts,
     checkpoints,
+    confinement,
     native_carrier,
     registry,
     resource_policy,
@@ -20,7 +21,7 @@ from . import (
     task_control,
     work_items,
 )
-from .agent_kinds import SESSION_KINDS, UNLISTED_AGENT
+from .agent_kinds import NATIVE_TURN_KINDS, SESSION_KINDS, listed
 from .operations import RERUN, ActionDef, AmbiguousOutcome, NeedsAttention, OperationError, StepFailed
 
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -114,7 +115,7 @@ def check_ref(ref):
     return branch
 
 
-def admit(ops, principal, target, params, pre):
+def admit(ops, principal, target, params, pre, *, require_native_turn=False):
     configured(ops, target)
     expected = {"repository_id", "binding_digest"} | ({"expected_project_version"} if "project_id" in params else set())
     if "work_item_id" in params:
@@ -128,8 +129,9 @@ def admit(ops, principal, target, params, pre):
             or type(pre["repository_id"]) is not int or pre["repository_id"] <= 0
             or not isinstance(pre["binding_digest"], str) or not DIGEST.fullmatch(pre["binding_digest"])):
         raise OperationError("INVALID_PARAMS", "full source SHA, repository ID and binding digest required", 422)
-    if params.get("agent", "claude") not in SESSION_KINDS:
-        raise OperationError("INVALID_PARAMS", UNLISTED_AGENT, 422)
+    kinds = NATIVE_TURN_KINDS if require_native_turn else SESSION_KINDS
+    if params.get("agent", "claude") not in kinds:
+        raise OperationError("INVALID_PARAMS", f"agent must be {listed(kinds)}", 422)
     for key, limit in (("prompt", 12000), ("title", 256), ("model", 256)):
         if key == "prompt" or key in params:
             if not isinstance(params.get(key), str) or not params[key].strip() or len(params[key]) > limit:
@@ -218,6 +220,9 @@ async def resolve(ctx):
     from .pm_package_handoff import guard as pm_guard
     pm_guard(ctx)
     project_context(ctx.service, ctx.target, ctx.params, ctx.preconditions, operation_id=ctx.operation_id)
+    await confinement.guard_start_agent(ctx.service.context["fleet"], ctx.target["host"],
+                                        ctx.params.get("agent", "claude"), use_worktree=False,
+                                        operation=True, continuation=True)
     selected = await source_preview(ctx.service, {**ctx.target, "source_ref": ctx.params["source_ref"]})
     if selected["source_sha"] != ctx.params["source_sha"]:
         raise StepFailed("REPOSITORY_REF_CHANGED", "selected published head changed")
