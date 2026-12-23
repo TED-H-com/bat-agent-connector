@@ -58,6 +58,12 @@ def test_server_facts_use_existing_bootstrap_golden(matrix):
         assert actual["bootstrap_capabilities_equal"] is True
 
 
+def test_placement_capability_is_scoped_to_the_configured_profile(matrix):
+    for variant in ("managed", "plain"):
+        assert matrix["producers"]["server"][variant]["features"]["session_placement"] == {
+            "version": 1, "scope": "configured_profile", "focus": False}
+
+
 def test_fixed_impact_capability_advertises_only_the_read(matrix):
     expected = {"version": 1, "read_only": True, "read": "pm_plan_impact_preview",
                 "required_scopes": ["observe"], "max_bindings": 50, "max_subjects": 100,

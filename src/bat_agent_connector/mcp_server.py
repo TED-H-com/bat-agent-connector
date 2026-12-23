@@ -76,6 +76,7 @@ READ_TOOLS = [
     "sessions_list",
     "session_read",
     "session_wait",
+    "session_placement_get",
     "worktree_status",
     "session_worktree_status",
     "sessions_triage",
@@ -291,6 +292,13 @@ def build_server(config: Config, *, read_only: bool = False, principal_only: boo
             include_tools=include_tools, max_chars=max_chars, after=after,
             source=source, snapshot_id=snapshot_id)
 
+    async def session_placement_get(host: str, session_id: str) -> dict[str, Any]:
+        """Check registrations for an exact observed session in the configured profile with observe.
+        A sequential location read cannot establish window or execution status and grants no control."""
+        from .session_observation import client_request
+        return await client_request("session_placement_get", token=os.environ.get("BATC_API_TOKEN"),
+                                    entry="mcp", host=host, session_id=session_id)
+
     async def session_wait(
         host: str,
         session_id: str,
@@ -374,14 +382,17 @@ def build_server(config: Config, *, read_only: bool = False, principal_only: boo
         sessions_list,
         session_read,
         session_wait,
+        session_placement_get,
         worktree_status,
         session_worktree_status,
         sessions_triage,
         quota_sessions,
         session_policy,
     ):
-        if not principal_only or fn in {workspaces_list, session_read, session_wait}:
+        if not principal_only or fn in {workspaces_list, session_read, session_wait, session_placement_get}:
             mcp.add_tool(_wrap(fn), name=fn.__name__, annotations=ro)
+
+    _strict_tool_arguments(mcp, "session_placement_get", string_parameters=frozenset({"host", "session_id"}))
 
     async def work_status(task_id: str) -> dict[str, Any]:
         """Read a durable task state, recent commands and events from the local task daemon."""

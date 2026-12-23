@@ -1,0 +1,81 @@
+openapi: 3.1.0
+info:
+  title: Session registration locations
+  version: "1"
+paths:
+  /api/v1/sessions/{host}/{session_id}/placement:
+    get:
+      operationId: session_placement_get
+      summary: Check registrations in the configured profile
+      description: Requires observe and source visibility for the exact observation. No query or body.
+      security:
+        - bearer: []
+        - browser: []
+          csrf: []
+      parameters:
+        - name: host
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Identifier' }
+        - name: session_id
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Identifier' }
+      responses:
+        '200':
+          description: Scoped result or a fixed reason why the read could not complete
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Placement' }
+        '401': { description: UNAUTHORIZED }
+        '403': { description: FORBIDDEN }
+        '404': { description: UNKNOWN_HOST or NOT_FOUND }
+        '409': { description: PLACEMENT_TARGET_CHANGED }
+        '422': { description: INVALID_REQUEST }
+        '429': { description: OBSERVATION_BUSY }
+        '503': { description: OBSERVATION_CLOSED }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
+    browser:
+      type: apiKey
+      in: cookie
+      name: batc_{installation_hash}
+      description: Use the installation-specific cookie issued by the managed browser handoff.
+    csrf: { type: apiKey, in: header, name: X-Batc-CSRF }
+  schemas:
+    Identifier:
+      type: string
+      minLength: 1
+      maxLength: 512
+      pattern: '^[^\u0000-\u001f\u007f-\u009f]+$'
+    Placement:
+      type: object
+      additionalProperties: false
+      required: [version, host, session_id, profile_id, scope, status, reason, observed_at, consistency, atomic, disposition, locations]
+      properties:
+        version: { const: 1 }
+        host: { $ref: '#/components/schemas/Identifier' }
+        session_id: { $ref: '#/components/schemas/Identifier' }
+        profile_id: { type: string }
+        scope: { const: configured_profile }
+        status: { enum: [available, unsupported, unaddressable, unavailable] }
+        reason:
+          enum: [null, host_contract_unsupported, session_locate_unsupported, identifier_not_supported,
+                 negotiation_unavailable, host_read_failed, invalid_reply, timeout, connection_failed]
+        observed_at: { type: [string, 'null'], format: date-time }
+        consistency: { enum: [sequential, null] }
+        atomic: { enum: [false, null] }
+        disposition: { enum: [unregistered, located, ambiguous, null] }
+        locations:
+          type: [array, 'null']
+          items:
+            type: object
+            additionalProperties: false
+            required: [profile_id, workspace_id, terminal_id, window_id, source]
+            properties:
+              profile_id: { type: string }
+              workspace_id: { type: string }
+              terminal_id: { type: string }
+              window_id: { type: [string, 'null'] }
+              source: { enum: [persisted, live] }

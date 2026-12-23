@@ -1971,6 +1971,11 @@
       "work_item_reads": {
         "version": 1
       },
+      "session_placement": {
+        "version": 1,
+        "scope": "configured_profile",
+        "focus": false
+      },
       "session_reading": {
         "version": 1,
         "counts": "observed_history"

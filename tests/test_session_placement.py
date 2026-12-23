@@ -231,3 +231,101 @@ async def test_shared_limits_and_cancellation(central, mock, monkeypatch, bound)
     mock.bac.drop_feature_replies = False
     assert (await locate(central))["status"] == "available"
     assert mock.channels().count("bac:hello") == 1
+
+
+PATH = f"/api/v1/sessions/h1/{SID}/placement"
+
+
+async def test_http_rpc_and_capability(central, served, mock):
+    _, port = served
+    tok = api.token(central, "reader", "observe")
+    code, caps = await api.http(port, "GET", "/api/v1/capabilities", tok=tok)
+    assert code == 200 and caps["features"]["session_placement"] == {
+        "version": 1, "scope": "configured_profile", "focus": False}
+    assert not mock.frames
+    code, first = await api.http(port, "GET", PATH, tok=tok)
+    assert code == 200 and first["disposition"] == "located"
+    code, second = await api.http(port, "POST", "/rpc", tok=tok, body={"method": METHOD, "params": TARGET})
+    assert code == 200 and {**second["result"], "observed_at": first["observed_at"]} == first
+    assert mock.channels() == ["bac:hello", CHANNEL, CHANNEL]
+
+
+async def test_http_boundaries(central, served, mock):
+    _, port = served
+    tok = api.token(central, "reader", "observe")
+    assert (await api.http(port, "GET", PATH))[0] == 401
+    assert (await api.http(port, "GET", PATH, tok=api.token(central, "sender", "operate")))[0] == 403
+    for path, kwargs in [(PATH + "?unknown=", {}), (PATH, {"body": {}}),
+                         (PATH.replace(SID, "x%00"), {}), (PATH.replace(SID, "x" * 513), {}),
+                         (PATH.replace(SID, "%ZZ"), {}), (PATH.replace(SID, "%ff"), {})]:
+        code, error = await api.http(port, "GET", path, tok=tok, **kwargs)
+        assert code == 422 and error["error"]["code"] == "INVALID_REQUEST"
+    for path in (PATH.replace(SID, SID[:-1]), PATH.replace(SID, SID + "%20"), PATH.replace("h1", "unknown")):
+        assert (await api.http(port, "GET", path, tok=tok))[0] == 404
+    hide_source(central)
+    assert (await api.http(port, "GET", PATH, tok=central._admin_token))[0] == 404
+    assert not mock.frames
+
+
+@pytest.mark.parametrize("bad", [{"after": None}, {"entry": "mcp"}, {"host": []}, {"host": ""},
+                                 {"session_id": 1}, {"session_id": "x\x85"}, {"session_id": "x" * 513}])
+async def test_rpc_only_exact_arguments(central, served, mock, bad):
+    _, port = served
+    tok = api.token(central, "reader", "observe")
+    code, error = await api.http(port, "POST", "/rpc", tok=tok, body={"method": METHOD, "params": {**TARGET, **bad}})
+    assert code == 400 and error["error"] == "INVALID_REQUEST"
+    assert not mock.frames
+
+
+@pytest.mark.parametrize("managed", [True, False])
+async def test_parent_revoked_while_waiting(central, served, mock, managed, monkeypatch, tmp_path):
+    from bat_agent_connector.browser_sessions import BrowserSessions
+    from tests.test_browser_sessions import enter, http
+
+    d, port = served
+    token = api.token(d, "reader", "observe")
+    kwargs = {"tok": token}
+    if managed:
+        principal = api_auth.authenticate(d.journal.db, token, d._admin_token)
+        d._endpoint = f"http://127.0.0.1:{port}/rpc"
+        d.managed_installation = {"installation_id": "test", "actor": principal.actor, "runtime_version": "test"}
+        d.api.browser_sessions = BrowserSessions(d, tmp_path, "test")
+        _, cookie, _ = await enter((d, principal, token, port))
+        headers = {"Cookie": cookie, "Sec-Fetch-Site": "same-origin", "Referer": f"http://127.0.0.1:{port}/dashboard/"}
+        _, _, session = await http(port, "GET", "/api/v1/browser-session", headers)
+        headers["X-Batc-CSRF"] = session["csrf"]
+        kwargs = {"headers": headers}
+    code, found = await api.http(port, "GET", PATH, **kwargs)
+    assert code == 200 and found["disposition"] == "located"
+    mock.bac.drop_feature_replies = True
+    monkeypatch.setattr(observation, "REAUTH_S", .03)
+    request = asyncio.create_task(api.http(port, "GET", PATH, **kwargs))
+    await eventually(lambda: mock.channels().count(CHANNEL) == 2)
+    api_auth.revoke(d.journal.db, "reader")
+    code, out = await request
+    assert code == 403 and out["error"]["code"] == "FORBIDDEN" and "locations" not in out
+
+
+@pytest.mark.parametrize("principal_only", [True, False])
+async def test_mcp_exact_caller(central, served, mock, monkeypatch, principal_only):
+    from bat_agent_connector.config import Config
+    from bat_agent_connector.mcp_server import build_server
+    from tests.test_mcp_principal import call
+
+    _, port = served
+    monkeypatch.setenv("BATC_TASK_URL", f"http://127.0.0.1:{port}/rpc")
+    server, local = build_server(Config(hosts={}), read_only=True, principal_only=principal_only)
+    try:
+        tools = {tool.name: tool for tool in await server.list_tools()}
+        assert tools[METHOD].input_schema["additionalProperties"] is False
+        monkeypatch.delenv("BATC_API_TOKEN", raising=False)
+        assert "BATC_API_TOKEN" in await call(server, METHOD, TARGET)
+        monkeypatch.setenv("BATC_API_TOKEN", api.token(central, "sender", "operate"))
+        assert "FORBIDDEN" in await call(server, METHOD, TARGET)
+        monkeypatch.setenv("BATC_API_TOKEN", api.token(central, "reader", "observe"))
+        assert "located" not in await call(server, METHOD, {**TARGET, "unknown": 1})
+        assert not mock.frames
+        assert "located" in await call(server, METHOD, TARGET)
+        assert not local._clients and mock.channels().count(CHANNEL) == 1
+    finally:
+        await local.close()

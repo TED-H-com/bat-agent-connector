@@ -6,6 +6,11 @@
 
 ## 接口與語意
 
+[註冊位置](session-placement.md)共用下列並行上限、取消與重新授權機制。
+HTTP `GET /api/v1/sessions/{host}/{session_id}/placement` 與 RPC／MCP
+`session_placement_get(host, session_id)` 僅接受已觀測的完整識別碼，使用 Inventory
+唯讀連線，取消時保留此連線。以下 prefix 與獨立 Fleet 的說明只適用於對話與等待。
+
 - RPC／MCP `session_read(host, session_id, last_n=20, offset=0,
   include_tools=false, max_chars=12000, after=null, source="live", snapshot_id=null)`；HTTP 沿用
   `GET /api/v1/sessions/{host}/{id}/messages`。

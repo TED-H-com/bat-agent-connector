@@ -35,6 +35,8 @@ from . import (
     registry,
     service,
     session_metadata,
+    session_observation,
+    session_placement,
     session_reading,
     task_actions,
     task_control,
@@ -67,7 +69,7 @@ from .task_verifier import ObservedVerifier, load_settings
 
 DEFAULT_URL = "http://127.0.0.1:18796/rpc"
 # /rpc methods that share /api/v1's principals and OperationService (MCP and CLI enter here).
-API_RPC = {"worktree_merge": "integrate", "session_record_verification": "operate", "session_read": "observe", "session_wait": "observe", "session_failover": "?", "fanout_plan_session": "?", "fanout_from_plan": "?", "fanout_start": "?", "session_relay": "?", "repository_preview": "observe", "session_start": "start", "workspaces_list": "observe", "op_submit": "?", "session_interrupt": "operate", "session_send": "operate",
+API_RPC = {"worktree_merge": "integrate", "session_record_verification": "operate", **dict.fromkeys(session_observation.METHODS, "observe"), "session_failover": "?", "fanout_plan_session": "?", "fanout_from_plan": "?", "fanout_start": "?", "session_relay": "?", "repository_preview": "observe", "session_start": "start", "workspaces_list": "observe", "op_submit": "?", "session_interrupt": "operate", "session_send": "operate",
            "session_continue": "operate", "session_answer": "operate", "session_set_permissions": "operate",
            "op_get": "observe", "op_list": "observe", "op_cancel": "?", "op_resume": "?",
            "work_status": "observe", "work_result": "observe", "work_events": "observe",
@@ -409,7 +411,7 @@ class TaskDaemon:
                 require_context_source(self.ops, principal, params.get('workspace_id'), params.get('body'))
             # Continuation preview is a POST on HTTP (no generic read_request) and
             # validates/authorizes every preview field itself; keep read_response below.
-            if API_RPC.get(method) == "observe" and method != "pm_history_continuation_preview":
+            if API_RPC.get(method) == "observe" and method not in {"pm_history_continuation_preview", session_placement.METHOD}:
                 read_request(self.journal.db, principal, params)
             result = await self._call_api_bound(method, params, principal,
                                                 _observation_transport=_observation_transport)
@@ -425,7 +427,7 @@ class TaskDaemon:
             require_observe(principal)
         if scope != "?" and not principal.allows(scope):
             raise OperationError("FORBIDDEN", f"{method} needs the {scope!r} scope", 403)
-        entry = params.pop("entry", None)
+        entry = None if method == session_placement.METHOD else params.pop("entry", None)
         entry = entry if entry in {"mcp", "cli"} else "rpc"
         if method in {"pm_release_baseline_sources_list", "pm_release_baseline_releases_list",
                       "pm_release_baseline_deployments_list", "pm_release_baseline_preview"}:
@@ -474,7 +476,7 @@ class TaskDaemon:
         if method.startswith("pm_"):
             from .pm_reads import read
             return read(self.ops, principal, method, params)
-        if method in {"session_read", "session_wait"}:
+        if method in session_observation.METHODS:
             return await self.api.session_observation.request(
                 principal, method, params, **(_observation_transport or {}))
         if method == "repository_preview":
@@ -1053,10 +1055,9 @@ class TaskDaemon:
                     raise _CredentialRefused
                 try:
                     transport = None
-                    if method in {"session_read", "session_wait"}:
-                        from .session_observation import authorizer
+                    if method in session_observation.METHODS:
                         transport = {"reader": reader, "writer": writer,
-                                     "check_authorization": authorizer(self, token, principal)}
+                                     "check_authorization": session_observation.authorizer(self, token, principal)}
                     if transport is not None:
                         result = await self.call_api(method, params, principal, _observation_transport=transport)
                     else:

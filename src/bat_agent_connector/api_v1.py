@@ -34,6 +34,7 @@ from . import (
     repository_sync,
     resource_policy,
     service,
+    session_placement,
     session_start_operations,
     work_items,
 )
@@ -427,6 +428,7 @@ class ApiV1:
             ("GET", r"/api/v1/sessions", self.sessions, "observe"),
             ("GET", r"/api/v1/sessions/(?P<host>[^/]+)/(?P<sid>[^/]+)", self.session, "observe"),
             ("GET", r"/api/v1/sessions/(?P<host>[^/]+)/(?P<sid>[^/]+)/messages", self.messages, "observe"),
+            ("GET", r"/api/v1/sessions/(?P<host>[^/]+)/(?P<sid>[^/]+)/placement", self.placement, "observe"),
             ("GET", r"/api/v1/sessions/(?P<host>[^/]+)/(?P<sid>[^/]+)/wait", self.session_wait, "observe"),
             ("GET", r"/api/v1/sessions/(?P<host>[^/]+)/(?P<sid>[^/]+)/history", self.session_history, "observe"),
             ("GET", r"/api/v1/sessions/(?P<host>[^/]+)/(?P<sid>[^/]+)/relations", self.session_relations, "observe"),
@@ -629,7 +631,14 @@ class ApiV1:
                     require_observe(principal)
                 if scope and not principal.allows(scope):
                     raise ApiError(403, "FORBIDDEN", f"this route needs the {scope!r} scope")
-            if fn in {self.messages, self.session_wait}:
+            if fn == self.placement:
+                if "?" in target or "#" in target or re.search(r"%(?![0-9a-fA-F]{2})", path):
+                    raise ApiError(422, "INVALID_REQUEST", "Expected two encoded identifiers without a query")
+                try:
+                    unquote(path, errors="strict")
+                except UnicodeDecodeError:
+                    raise ApiError(422, "INVALID_REQUEST", "Invalid identifier encoding") from None
+            if fn in {self.messages, self.session_wait, self.placement}:
                 from .session_observation import authorizer
                 query = parse_qs(parts.query, keep_blank_values=True)
                 kwargs.update(reader=reader, writer=writer,
@@ -670,7 +679,7 @@ class ApiV1:
             if fn == self.pm_workspace_wip and ('transfer-encoding' in headers
                     or not re.fullmatch(r'0+', headers.get('content-length', '0').strip())):
                 raise ApiError(422, "INVALID_PARAMS", "Workspace WIP read does not accept a body")
-            if fn == self.pm_plan_impact_preview:
+            if fn in {self.pm_plan_impact_preview, self.placement}:
                 if parts.path != path:
                     raise ApiError(404, 'NOT_FOUND', 'route not found')
                 if 'transfer-encoding' in headers or not re.fullmatch(r'0+', headers.get('content-length', '0').strip()):
@@ -1518,6 +1527,7 @@ class ApiV1:
                                   "project_dispatch": {"version": 1, "artifacts": True, "model": True},
                                   "execution_delivery": {"version": 1, "source_kinds": ["execution", "task_command"]},
                                   "work_item_reads": {"version": 1},
+                                  "session_placement": session_placement.CAPABILITY,
                                   "session_reading": {"version": 1, "counts": "observed_history"},
                                   "host_preferences": {"version": 1, "model_catalog": True, "usage": True, "personal_models": True},
                                   "project_skills": {"version": 1, "pinned_selection": True, "application": False},
@@ -1755,6 +1765,10 @@ class ApiV1:
         return 200, await self.session_observation.request(principal, "session_read",
             query_params("session_read", host, sid, query), reader=reader, writer=writer,
             check_authorization=check_authorization)
+
+    async def placement(self, host, sid, principal, reader=None, writer=None, check_authorization=None, **_):
+        return 200, await self.session_observation.request(principal, session_placement.METHOD,
+            {"host": host, "session_id": sid}, reader=reader, writer=writer, check_authorization=check_authorization)
 
     async def session_wait(self, query, host, sid, principal, reader=None, writer=None, check_authorization=None, **_):
         from .session_observation import query_params

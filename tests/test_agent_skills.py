@@ -210,6 +210,7 @@ async def test_skill_tool_references_and_recovery_parameters_match_discovered_sc
             "work_continue_from_repository": {"repository", "host", "workspace_id", "source_ref", "source_sha", "repository_id", "binding_digest", "prompt", "idempotency_key", "confirm"},
             "session_read": {"host", "session_id", "last_n", "offset", "include_tools", "max_chars", "after"},
             "session_wait": {"host", "session_id", "until", "timeout_s", "require_new", "after"},
+            "session_placement_get": {"host", "session_id"},
             "session_record_verification": {"host", "session_id", "candidate_commit", "command", "exit_code", "environment", "log_ref", "confirm", "idempotency_key"},
             "worktree_merge": {"host", "session_id", "confirm", "idempotency_key"},
             "session_cleanup": {"host", "dry_run"},

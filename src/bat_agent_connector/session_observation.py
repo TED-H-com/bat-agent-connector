@@ -142,7 +142,8 @@ async def client_request(method: str, *, token: str | None, entry: str, **params
     async def exchange():
         reader, writer = await asyncio.open_connection(url.hostname, port)
         try:
-            data = json.dumps({"method": method, "params": {"entry": entry, **normalized}}).encode()
+            arguments = normalized if method == session_placement.METHOD else {"entry": entry, **normalized}
+            data = json.dumps({"method": method, "params": arguments}).encode()
             host = f"[{url.hostname}]" if url.hostname == "::1" else url.hostname
             writer.write((f"POST /rpc HTTP/1.1\r\nHost: {host}:{port}\r\n"
                           f"Authorization: Bearer {token}\r\nContent-Type: application/json\r\n"
