@@ -673,3 +673,56 @@ async def test_unoffered_agent_returns_unsent_receipt(daemon, mock, agent):
     assert result["operation_status"] == "failed" and result["operation_error_code"] == "AGENT_NOT_OFFERED"
     assert result["started"] is result["prompt_sent"] is False
     assert not write_frames(mock)
+
+
+@pytest.mark.parametrize("agent", ["agy", "grok"])
+@pytest.mark.parametrize("observed", ["match", "other", "missing"])
+async def test_unread_program_start_reconciles_exact_identity(daemon, mock, monkeypatch, agent, observed):
+    from bat_agent_connector.errors import InvokeTimeout
+    from tests.mockbat import MockBac
+
+    mock.bac = MockBac()
+    mock.bac.enable_agents()
+    mock.bac.enable_append(mock)
+    client = daemon.fleet.client("h1")
+    invoke = client.invoke
+
+    async def lost(channel, *args, **kwargs):
+        result = await invoke(channel, *args, **kwargs)
+        if channel == "claude:start-session":
+            raise InvokeTimeout("lost start reply")
+        if channel == "claude:get-session-meta":
+            return {}
+        return result
+
+    monkeypatch.setattr(client, "invoke", lost)
+    op = await create(daemon, params={"agent": agent, "prompt": "original"})
+    oid = op["operation_id"]
+    assert op["status"] == "uncertain"
+    daemon.ops.db.execute("UPDATE operations SET next_run_at=0 WHERE operation_id=?", (oid,))
+    await settle_operations(daemon.ops)
+    unread = daemon.ops.get(oid)
+    assert unread["error_code"] == "CONFINEMENT_START_UNSETTLED"
+    assert not unread["external_refs"].get("start_mismatch")
+    assert "claude:send-message" not in mock.channels()
+    monkeypatch.setattr(client, "invoke", invoke)
+    row, = registry.list_entries("h1")
+    meta = mock.metas[row["session_id"]]
+    if observed == "missing":
+        del meta["agent"]
+    elif observed == "other":
+        meta["agent"]["id"] = "other"
+    daemon.ops.resume(START, oid)
+    await settle_operations(daemon.ops)
+    result = daemon.ops.get(oid)
+    if observed == "match":
+        assert result["status"] == "succeeded", result
+        assert mock.channels().count("claude:send-message") == 1
+    else:
+        assert result["external_refs"]["start_mismatch"] == "START_SESSION_MISMATCH"
+        meta["agent"] = {"id": agent}
+        daemon.ops.resume(START, oid)
+        await settle_operations(daemon.ops)
+        assert daemon.ops.get(oid)["error_code"] == "START_SESSION_MISMATCH"
+        assert "claude:send-message" not in mock.channels()
+    assert mock.channels().count("claude:start-session") == 1

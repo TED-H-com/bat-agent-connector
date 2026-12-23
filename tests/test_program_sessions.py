@@ -279,3 +279,43 @@ async def test_resume_restores_program_permission_mode_and_echo(fleet, mock, age
 async def test_start_frame_accepts_original_snapshot_without_account(fleet, agent):
     record = confinement.snapshot(agent, confinement.CONFINED_OPTIONS[agent])
     await confinement.guard_start_frame(fleet, "h1", record)
+
+
+@pytest.mark.parametrize("agent", ["agy", "grok", "claude", "codex"])
+@pytest.mark.parametrize("meta", [None, [], {}, {"cwd": "/elsewhere"}, {"cwd": "/wanted"},
+                                  {"cwd": "/wanted", "agent": {"id": "other"}}])
+def test_start_evidence_requires_a_folder_before_agent_identity(agent, meta):
+    expected = {"cwd": "/wanted"}
+    if not isinstance(meta, dict) or not meta.get("cwd"):
+        code = "CONFINEMENT_START_UNSETTLED"
+    elif meta["cwd"] != expected["cwd"] or agent in ("agy", "grok"):
+        code = "START_SESSION_MISMATCH"
+    else:
+        confinement.guard_start_cwd(expected, meta, agent=agent)
+        return
+    with pytest.raises(confinement.ConfinementRefused) as exc:
+        confinement.guard_start_cwd(expected, meta, agent=agent)
+    assert exc.value.code == code
+
+
+@pytest.mark.parametrize("agent", ["agy", "grok"])
+async def test_unread_program_start_keeps_reservation(fleet, mock, monkeypatch, agent):
+    client = fleet.client("h1")
+    invoke = client.invoke
+
+    async def lost(channel, *args, **kwargs):
+        result = await invoke(channel, *args, **kwargs)
+        if channel == "claude:get-session-meta":
+            monkeypatch.setattr(client, "invoke", invoke)
+            raise ConnectionLost("lost metadata")
+        return result
+
+    monkeypatch.setattr(client, "invoke", lost)
+    with pytest.raises(confinement.ConfinementRefused) as exc:
+        await orchestrate.session_start(fleet, "h1", "demo-project", agent, confirm=True, prompt="hello")
+    entry, = registry.list_entries()
+    assert exc.value.code == entry["error_code"] == "CONFINEMENT_START_UNSETTLED"
+    assert entry["status"] == "uncertain"
+    confinement.guard_start_record(entry)
+    assert mock.channels().count("claude:start-session") == 1
+    assert "claude:send-message" not in mock.channels() and "worktree:remove" not in mock.channels()

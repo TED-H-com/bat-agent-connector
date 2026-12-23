@@ -101,16 +101,16 @@ def guard_start_cwd(entry: dict, meta: dict | None, *, agent: str | None = None,
                     code: str = "START_SESSION_MISMATCH") -> None:
     from .resource_policy import norm
 
-    if agent in PROGRAM_KINDS:
-        identity = meta.get("agent") if isinstance(meta, dict) else None
-        if not isinstance(identity, dict) or identity.get("id") != agent:
-            raise ConfinementRefused(code, "BAT did not confirm the requested session agent")
     expected = norm(entry.get("cwd"))
     observed = norm(meta.get("cwd")) if isinstance(meta, dict) else None
     if not expected or not observed:
         raise ConfinementRefused("CONFINEMENT_START_UNSETTLED", "reserved or observed session folder is missing")
     if observed != expected:
         raise ConfinementRefused(code, "BAT session folder differs from the reserved start folder")
+    if agent in PROGRAM_KINDS:
+        identity = meta.get("agent")
+        if not isinstance(identity, dict) or identity.get("id") != agent:
+            raise ConfinementRefused(code, "BAT did not confirm the requested session agent")
 
 
 def policy_options(agent: str, mode: str, claude_mode: str | None = None) -> dict:
