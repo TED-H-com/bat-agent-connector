@@ -84,14 +84,14 @@ def test_no_data_directory():
 
 
 @pytest.mark.parametrize("leaf", ["local-host.json", "local-host.token"])
-@pytest.mark.parametrize("problem", ["missing", "symlink", "hardlink", "public", "directory"])
+@pytest.mark.parametrize("problem", ["missing", "symlink", "hardlink", "public", "directory", "fifo"])
 def test_unreadable(tmp_path, leaf, problem):
     directory = tmp_path / "bac"
     publish(directory)
     path = directory / leaf
+    if problem in ("public", "fifo") and os.name == "nt":
+        pytest.skip("POSIX permissions and named pipes")
     if problem == "public":
-        if os.name == "nt":
-            pytest.skip("POSIX permissions")
         path.chmod(0o640)
     elif problem == "hardlink":
         os.link(path, directory / "extra")
@@ -101,6 +101,8 @@ def test_unreadable(tmp_path, leaf, problem):
             path.symlink_to(target)
         elif problem == "directory":
             path.mkdir()
+        elif problem == "fifo":
+            os.mkfifo(path, 0o600)
     result = local_host.read_local_host(tmp_path)
     if leaf.endswith("token"):
         assert result.code == "LOCAL_HOST_TOKEN_UNREADABLE"

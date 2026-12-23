@@ -6,6 +6,7 @@ import ast
 import errno
 import multiprocessing
 import os
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -549,3 +550,29 @@ def test_existing_public_directory_is_not_adopted(tmp_path):
     with pytest.raises(ValueError, match="private"):
         files.ensure_private_directory(path)
     assert path.stat().st_mode & 0o777 == 0o755
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX named pipe")
+def test_private_read_refuses_fifo_without_waiting(tmp_path):
+    root = tmp_path / "private"
+    files.ensure_private_directory(root)
+    path = root / "state"
+    os.mkfifo(path, 0o600)
+    outcome = []
+
+    def read():
+        try:
+            files.read_private(path)
+        except Exception as exc:
+            outcome.append(exc)
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    try:
+        reader.join(5)
+        assert not reader.is_alive(), "reading a FIFO waited for a writer"
+        assert len(outcome) == 1 and isinstance(outcome[0], ValueError)
+    finally:
+        if reader.is_alive():
+            os.close(os.open(path, os.O_WRONLY | os.O_NONBLOCK))
+            reader.join(5)

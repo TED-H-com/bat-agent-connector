@@ -57,7 +57,8 @@ class LocalHost:
 
 
 def _read(path: Path, limit: int) -> bytes:
-    # Avoid waiting for a writer on a FIFO. read_private checks the opened file.
+    # Refuse a special file that is already here without opening it. read_private
+    # opens without waiting and checks the opened file, for one swapped in meanwhile.
     if not stat.S_ISREG(path.lstat().st_mode):
         raise ValueError
     return platform_files.read_private(path, max_bytes=limit)

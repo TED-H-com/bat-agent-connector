@@ -181,7 +181,8 @@ def open_private_file(path, flags, mode=0o600) -> int:
 
 
 def read_private(path, *, max_bytes=1024 * 1024) -> bytes:
-    with os.fdopen(open_private_file(path, os.O_RDONLY), "rb") as stream:
+    # Never wait for a writer: the check of the opened file refuses a FIFO or device.
+    with os.fdopen(open_private_file(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)), "rb") as stream:
         data = stream.read(max_bytes + 1)
     if len(data) > max_bytes:
         raise ValueError("private state exceeds its size limit")
