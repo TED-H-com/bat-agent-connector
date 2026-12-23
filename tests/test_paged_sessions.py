@@ -705,3 +705,61 @@ async def test_whole_read_preserves_rows_before_offset(mock, fleet_factory, cont
     else:
         assert page["_turn_slice"]["complete"]
         assert len(page["_turn_slice"]["items"]) == len(live) + len(mock.archives[SID])
+
+
+def test_time_cursor_omits_untimed_rows():
+    untimed = {"id": "untimed", "content": "no time"}
+    timed = {"id": "timed", "completedAt": BASE + 1}
+    assert service._msg_ms(untimed) == 0
+    assert service._messages_after([untimed, timed], {"message_id": None, "after_ms": BASE}) == [timed]
+
+
+@pytest.mark.parametrize("mode", ["read", "slice", "state"])
+async def test_untimed_boundary_does_not_hide_newer_rows(mock, fleet_factory, mode):
+    live = paged(mock)
+    del live[-120]["timestamp"]
+    for row in live[-119:]:
+        row.update(toolName="Read", input={})
+    fleet = fleet_factory()
+    after = BASE + 125
+    if mode == "state":
+        state = await service._live_state(fleet.client("h1"), SID, "claude", mock.metas[SID], after, after_ms=after)
+        assert live[126] in state["messages"]
+    else:
+        result = await read(fleet, after=after, turn_slice=mode == "slice")
+        assert [m["id"] for m in result["messages"]] == [m["id"] for m in live[126:131]]
+        if mode == "slice":
+            assert result["_turn_slice"]["complete"]
+            assert len(result["_turn_slice"]["items"]) == 124
+    assert mock.channels().count(PAGE) == 1
+
+
+async def test_untimed_archive_boundary(mock, fleet_factory):
+    live = paged(mock, 1)
+    live[0].update(id="latest", timestamp=BASE + 500)
+    mock.archives[SID] = archived = rows(205)
+    del archived[5]["timestamp"]
+    page = await read(fleet_factory(), after=BASE + 2, turn_slice=True)
+    assert page["_turn_slice"]["items"][0]["id"] == "r3"
+    assert mock.channels().count(ARCHIVE) == 2
+
+
+async def test_untimed_windows_use_the_scan_budget(mock, fleet_factory):
+    for row in paged(mock, 5000):
+        del row["timestamp"]
+    page = await read(fleet_factory(), after=BASE, turn_slice=True)
+    assert page["_turn_slice"] == {"complete": False, "reason": "archive_budget", "items": []}
+    assert mock.channels().count(PAGE) == 24
+
+
+@pytest.mark.parametrize("in_tail", [True, False])
+async def test_echo_precedes_baseline_cutoff(mock, fleet_factory, in_tail):
+    live = paged(mock)
+    for row in live:
+        row["timestamp"] = BASE
+    live[-1 if in_tail else -121].update(id=MARKER, role="user")
+    client = fleet_factory().client("h1")
+    state = await service._live_state(client, SID, "claude", mock.metas[SID], MARKER,
+                                      after_ms=BASE - 1 if in_tail else BASE)
+    assert any(m["id"] == MARKER for m in state["messages"])
+    assert mock.channels() == ([STATE] if in_tail else [STATE, PAGE])

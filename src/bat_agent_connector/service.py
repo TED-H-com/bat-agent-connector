@@ -540,6 +540,10 @@ def _msg_ms(m: dict) -> int:
     return ts_to_ms(m.get("timestamp") or m.get("completedAt")) or 0
 
 
+def _oldest_timed_ms(chronological):
+    return next((ms for row in chronological if (ms := _msg_ms(row))), None)
+
+
 def _cursor(after: Any, messages: list[dict], *, exact_id: bool = False) -> dict | None:
     if after is None or after == "":
         return None
@@ -578,9 +582,13 @@ async def _live_state(
         return _is_user(row) and row.get("id") == marker
 
     def need(history):
-        if after_ms is not None:
-            return _msg_ms(history.rows[0]) > after_ms
-        return not any(echo(m) for m in history.rows)
+        if any(echo(m) for m in history.rows):
+            return False
+        if after_ms is None:
+            return True
+        # An echo can share the last pre-send millisecond.
+        oldest = _oldest_timed_ms(history.rows)
+        return oldest is None or oldest >= after_ms
 
     history = await live_history.read(c, sid, need=need, details=lambda h: filter(echo, h.rows))
     if history.key or history.issue:
@@ -696,17 +704,18 @@ async def session_read(
         end = len(history.rows) - max(0, offset - history.skipped)
         return reversed(history.rows[:max(0, end)])
 
-    def reached_cursor(rows, oldest):
+    def reached_cursor(rows):
         if exact:
             return any(m.get("id") == after and _is_user(m) for m in rows)
-        return after_ms is not None and _msg_ms(rows[oldest]) <= after_ms
+        oldest = _oldest_timed_ms(rows)
+        return after_ms is not None and oldest is not None and oldest <= after_ms
 
     def need_live(history):
         # Reading positions and first-turn proof both require the entire session.
         if review_users or index_reading:
             return True
         if has_cursor:
-            return not reached_cursor(history.rows, 0)
+            return not reached_cursor(history.rows)
         if turn_slice:
             return True
         return sum(visible_row(m) for m in requested(history)) < last_n
@@ -760,12 +769,12 @@ async def session_read(
         if index_reading or (review_users and history.key) or (turn_slice and history.windowed and not has_cursor):
             return not archive_complete
         if exact or (history.key and has_cursor):
-            return not newest_first or not reached_cursor(newest_first, -1)
+            return not reached_cursor(reversed(newest_first))
         visible = [m for m in newest_first if after_ms is None or _msg_ms(m) > after_ms]
         if history.windowed and not has_cursor:
             visible = [m for m in visible if positions[id(m)] >= offset]
         return (sum(visible_row(m) for m in visible) < want and
-                not (after_ms is not None and newest_first and _msg_ms(newest_first[-1]) <= after_ms))
+                not (after_ms is not None and reached_cursor(reversed(newest_first))))
 
     while need_archive() and raw_budget > 0:
         if history.windowed and archive_requests >= ARCHIVE_REQUESTS:
@@ -803,7 +812,7 @@ async def session_read(
     chronological = list(reversed(newest_first))
     cursor = _cursor(after, chronological, exact_id=turn is not None)
     # An index may run out of budget well before an already observed turn.
-    covered = bool(cursor and chronological and reached_cursor(chronological, 0))
+    covered = bool(cursor and chronological and reached_cursor(chronological))
     issue = history.issue
     if covered and issue == "archive_budget":
         issue = None
