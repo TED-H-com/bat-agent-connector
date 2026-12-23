@@ -23,6 +23,7 @@ from contextvars import ContextVar
 from pathlib import Path
 
 from . import platform_files, pm_source_history
+from .agent_kinds import LEAD_KINDS, listed
 
 # Latest allocated data step; individual backfills retain their own version gates.
 LATEST_DATA_STEP = 3
@@ -800,8 +801,8 @@ class Journal:
                                         or engine_decision.get("selected") not in {"rules_engine", "goose"}
                                         or engine_decision.get("effective") != engine):
             raise ValueError("minimal path requires a bound engine decision")
-        if lead_agent not in {"codex", "claude"}:
-            raise ValueError("lead_agent must be codex or claude")
+        if lead_agent not in LEAD_KINDS:
+            raise ValueError(f"lead_agent must be {listed(LEAD_KINDS)}")
         if pm_provider is not None and (not isinstance(pm_provider, str) or not pm_provider
                                         or len(pm_provider) > 100):
             raise ValueError("invalid PM provider id")

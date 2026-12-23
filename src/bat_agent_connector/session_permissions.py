@@ -7,6 +7,7 @@ import sqlite3
 from types import SimpleNamespace
 
 from . import confinement, registry, resource_policy, service, task_control
+from .agent_kinds import SESSION_KINDS
 from .errors import BatError, ConnectionLost, InvokeTimeout, TaskControlRefused, WriteRefused
 from .operations import AmbiguousOutcome, NeedsAttention, OperationError, StepFailed, Uncertain
 from .safety import Audit, audit_error_outcome
@@ -70,7 +71,7 @@ def _snapshot(row):
 
 
 def _loaded(meta, kind, *, force=False):
-    if kind not in {"claude", "codex"}:
+    if kind not in SESSION_KINDS:
         raise PermissionsRefused("PERMISSIONS_AGENT_UNSUPPORTED", "only Claude and Codex permission configurations are supported")
     if not isinstance(meta, dict):
         raise PermissionsRefused("PERMISSIONS_UNLOADED", "session is not loaded; no permission frame was sent")

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Continuing from a checkpoint and handing an integration conflict to an agent answer an
+  `agent` value that is a list or an object with `INVALID_PARAMS` and the accepted agents, like the
+  other requests that name an agent. Before, the answer was `INVALID_REQUEST` with a Python
+  type message.
 - An operation no longer ends as `failed` with `INTERNAL` when the Connector could not write
   its own record of an external step after the call had been made. The operation stays
   `uncertain` and settles when the record is written or the outcome has been read back; the

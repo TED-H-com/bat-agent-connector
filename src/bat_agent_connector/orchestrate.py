@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from . import bac, confinement, registry, resource_policy, task_control
+from .agent_kinds import PRESETS, SESSION_KINDS, UNLISTED_AGENT
 from .errors import BatError, ResourceReadOnly, WriteRefused
 from .fleet import Fleet
 from .resource_policy import WriteGrant
@@ -223,14 +224,6 @@ def tab_is_registered(tab: dict | None) -> bool:
     return bool(tab) and (tab.get("appended") is True or tab.get("identical") is True)
 
 
-PRESETS = {
-    ("claude", True): "claude-code-worktree",
-    ("claude", False): "claude-code",
-    ("codex", True): "codex-agent-worktree",
-    ("codex", False): "codex-agent",
-}
-
-
 @registry.start_call
 async def session_start(
     fleet: Fleet,
@@ -260,8 +253,8 @@ async def session_start(
     _guard(fleet, host, confirm)
     if write_scope not in (None, "confined"):
         raise WriteRefused("write_scope must be confined or omitted")
-    if agent not in ("claude", "codex"):
-        raise WriteRefused("agent must be claude or codex")
+    if agent not in SESSION_KINDS:
+        raise WriteRefused(UNLISTED_AGENT)
     if prompt is not None and len(prompt) > 20_000:
         raise WriteRefused("prompt is longer than 20000 characters")
     hc = fleet.config.host(host)

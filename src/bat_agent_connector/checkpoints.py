@@ -29,6 +29,7 @@ from bat_agent_connector import hidden_process
 
 from . import artifacts, confinement, orchestrate, registry, resource_policy, service
 from ._bounded import capture
+from .agent_kinds import SESSION_KINDS, UNLISTED_AGENT
 from .api_auth import Principal
 from .errors import BatError
 from .operations import (
@@ -426,8 +427,8 @@ def _admit_continue(ops: OperationService, principal: Principal, target: dict, p
         raise OperationError("INVALID_PARAMS", f"instructions must be 1-{MAX_INSTRUCTIONS} characters", 422)
     if refs and len(_input_instructions(ops.db, text, refs)) > service.MAX_PROMPT_CHARS - 1500:
         raise OperationError("INVALID_PARAMS", "instructions and input manifest exceed the prompt limit", 422)
-    if params.get("agent", "claude") not in {"claude", "codex"}:
-        raise OperationError("INVALID_PARAMS", "agent must be claude or codex", 422)
+    if params.get("agent", "claude") not in SESSION_KINDS:
+        raise OperationError("INVALID_PARAMS", UNLISTED_AGENT, 422)
     if not (cp["workspace_id"] or cp["workspace_name"]):
         raise OperationError("NO_WORKSPACE", "the checkpoint's session has no BAT workspace to start the new "
                              "session in", 409)

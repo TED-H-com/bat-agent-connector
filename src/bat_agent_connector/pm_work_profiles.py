@@ -9,6 +9,7 @@ import time
 import uuid
 
 from . import pm_source_reads
+from .agent_kinds import SESSION_KINDS, UNLISTED_AGENT
 from .api_auth import Principal
 from .errors import TokenUnavailable
 from .host_git import LOCAL_GIT_REASONS
@@ -30,7 +31,6 @@ _FORBIDDEN = frozenset({
     "secret_ref", "token", "token_ref", "password", "authorization", "credential",
     "fingerprint", "url", "endpoint",
 })
-_AGENTS = frozenset({"claude", "codex"})
 _OMITTED = object()
 _ABSENT = object()
 _CONTRACT = "work-profile-readiness/v1"
@@ -194,8 +194,8 @@ def normalize_document(document) -> dict:
     if not isinstance(binding, dict) or set(binding) != {"repository", "host", "workspace_id"}:
         raise _bad("INVALID_PARAMS", "binding must be repository, host and workspace_id")
     agent = document.get("agent")
-    if not isinstance(agent, str) or agent not in _AGENTS:
-        raise _bad("INVALID_PARAMS", "agent must be claude or codex")
+    if agent not in SESSION_KINDS:
+        raise _bad("INVALID_PARAMS", UNLISTED_AGENT)
     if "model" in document and document["model"] is not None:
         model = document["model"]
         if not isinstance(model, str) or not model.strip() or not 1 <= len(model) <= 256:

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__, api_auth, lifecycle, orchestrate, resource_policy, service, triage
+from .agent_kinds import SESSION_KINDS
 from .config import default_config_path, load_config
 from .errors import BatError, CentralUnavailable, WriteRefused
 from .fleet import Fleet
@@ -471,7 +472,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sp.add_parser("sessions", help="list agent sessions, most recent first")
     p.add_argument("host", nargs="?")
     p.add_argument("--workspace")
-    p.add_argument("--agent", choices=["claude", "codex"])
+    p.add_argument("--agent", choices=SESSION_KINDS)
     p.add_argument("--loaded", action="store_true", help="only sessions loaded in the host runtime")
     p.add_argument("--active-within", type=float, metavar="HOURS")
     p.add_argument("--pending", choices=["auto", "all", "none"], default="auto")
@@ -534,14 +535,14 @@ def build_parser() -> argparse.ArgumentParser:
     p = sp.add_parser("triage", help="classify sessions (quota / waiting / working / done), pattern + optional Jev")
     p.add_argument("host", nargs="?")
     p.add_argument("--workspace")
-    p.add_argument("--agent", choices=["claude", "codex"])
+    p.add_argument("--agent", choices=SESSION_KINDS)
     p.add_argument("--state", action="append", choices=list(triage.STATES))
     p.add_argument("--jev", choices=["auto", "always", "never"], default="auto")
     p.add_argument("--loaded-only", action="store_true")
     p = sp.add_parser("quota", help="list sessions stuck on a quota / usage limit (with evidence)")
     p.add_argument("host", nargs="?")
     p.add_argument("--workspace")
-    p.add_argument("--agent", choices=["claude", "codex"])
+    p.add_argument("--agent", choices=SESSION_KINDS)
     p.add_argument("--jev", choices=["auto", "always", "never"], default="auto")
     p.add_argument("--loaded-only", action="store_true")
     p = sp.add_parser("permissions", help="WRITE: set a live session's permission mode (allow_all|default)")
@@ -590,7 +591,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sp.add_parser("fanout-start", help="ORCHESTRATE: start worktrees exactly per a session's bat-fanout block")
     p.add_argument("host")
     p.add_argument("session")
-    p.add_argument("--agent", choices=["claude", "codex"], default="codex")
+    p.add_argument("--agent", choices=SESSION_KINDS, default="codex")
     p.add_argument("--max-items", type=int)
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--confirm", action="store_true")
@@ -607,7 +608,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sp.add_parser("start", help="ORCHESTRATE: start a session (default: in a new worktree)")
     p.add_argument("host")
     p.add_argument("workspace")
-    p.add_argument("--agent", choices=["claude", "codex"], default="claude")
+    p.add_argument("--agent", choices=SESSION_KINDS, default="claude")
     p.add_argument("--prompt", help="initial prompt, or - for stdin")
     p.add_argument("--model")
     p.add_argument("--title")
@@ -661,7 +662,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--start", action="store_true", help="ORCHESTRATE: start one worktree session per task")
     p.add_argument("--host")
     p.add_argument("--workspace")
-    p.add_argument("--agent", choices=["claude", "codex"], default="claude")
+    p.add_argument("--agent", choices=SESSION_KINDS, default="claude")
     p.add_argument("--model")
     p.add_argument("--confirm", action="store_true")
 
@@ -846,7 +847,7 @@ def build_parser() -> argparse.ArgumentParser:
             c.add_argument("--repository-id", required=True, type=int)
             c.add_argument("--binding-digest", required=True)
             c.add_argument("--prompt", required=True)
-            c.add_argument("--agent", choices=["claude", "codex"], default="claude")
+            c.add_argument("--agent", choices=SESSION_KINDS, default="claude")
             c.add_argument("--title")
             c.add_argument("--model")
             c.add_argument("--artifact", action="append", help="Exact ready ArtifactRef JSON; repeat for each input")
@@ -869,7 +870,7 @@ def build_parser() -> argparse.ArgumentParser:
     g = c.add_mutually_exclusive_group(required=True)
     g.add_argument("--instructions")
     g.add_argument("--instructions-file")
-    c.add_argument("--agent", choices=["claude", "codex"], default="claude")
+    c.add_argument("--agent", choices=SESSION_KINDS, default="claude")
     c.add_argument("--artifact", action="append", help="ArtifactRef JSON; omitted uses the checkpoint set")
     c.add_argument("--source-head", help="observed source HEAD SHA (required with attachments)")
     c.add_argument("--key", help="idempotency key (default: a new one, printed with the result)")
@@ -935,7 +936,7 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("preview_id")
     c = isp.add_parser("handoff", help="start a managed session that resolves an apply's conflict, then Resume")
     c.add_argument("operation_id")
-    c.add_argument("--agent", choices=["claude", "codex"], default="claude")
+    c.add_argument("--agent", choices=SESSION_KINDS, default="claude")
     c.add_argument("--instructions-file", help="your note for the session (optional)")
     c.add_argument("--key", help="idempotency key (default: a new one)")
     c = isp.add_parser("show", help="one preview (ipv_...) or integration operation (op_...)")

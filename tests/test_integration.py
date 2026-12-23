@@ -946,6 +946,11 @@ async def test_c03_handoff_resolution_resumes_without_recomposing_or_receiving_t
     w = world
     doc, op, a1, a2 = await conflicted(w)
     w.mock.invokes.clear()
+    for agent in ("gpt", ["claude"]):
+        with pytest.raises(OperationError) as refused:
+            w.d.ops.create(OPERATOR, action="integration.handoff", target={"operation_id": op["operation_id"]},
+                           params={"agent": agent}, idempotency_key=f"unlisted-{agent}")
+        assert refused.value.code == "INVALID_PARAMS" and not w.mock.invokes
     h = await w.run("integration.handoff", {"operation_id": op["operation_id"]},
                     {"agent": "claude", "instructions": "Keep both lines"})
     assert h["status"] == "succeeded", h

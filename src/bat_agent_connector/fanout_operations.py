@@ -8,6 +8,7 @@ import time
 
 from . import api_auth, lifecycle, registry, resource_policy, service, task_control
 from . import orchestration_operations as relay
+from .agent_kinds import SESSION_KINDS, UNLISTED_AGENT
 from .errors import BatError, TaskControlRefused
 from .operations import (
     RERUN,
@@ -59,8 +60,8 @@ def validate(action, target, params, pre):
             raise OperationError('INVALID_PARAMS', 'choose one source session or an explicit fixed plan', 422)
         if 'plan' in params:
             items(params['plan'])
-        if not isinstance(params.get('agent', 'codex'), str) or params.get('agent', 'codex') not in {'claude', 'codex'}:
-            raise OperationError('INVALID_PARAMS', 'agent must be claude or codex', 422)
+        if params.get('agent', 'codex') not in SESSION_KINDS:
+            raise OperationError('INVALID_PARAMS', UNLISTED_AGENT, 422)
         if 'model' in params and (not isinstance(params['model'], str) or not params['model'].strip() or len(params['model']) > 256):
             raise OperationError('INVALID_PARAMS', 'model must be a bounded string', 422)
     if 'max_items' in params and (type(params['max_items']) is not int or not 1 <= params['max_items'] <= 16):

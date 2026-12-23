@@ -20,6 +20,7 @@ from . import (
     task_control,
     work_items,
 )
+from .agent_kinds import SESSION_KINDS, UNLISTED_AGENT
 from .operations import RERUN, ActionDef, AmbiguousOutcome, NeedsAttention, OperationError, StepFailed
 
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -127,8 +128,8 @@ def admit(ops, principal, target, params, pre):
             or type(pre["repository_id"]) is not int or pre["repository_id"] <= 0
             or not isinstance(pre["binding_digest"], str) or not DIGEST.fullmatch(pre["binding_digest"])):
         raise OperationError("INVALID_PARAMS", "full source SHA, repository ID and binding digest required", 422)
-    if not isinstance(params.get("agent", "claude"), str) or params.get("agent", "claude") not in {"claude", "codex"}:
-        raise OperationError("INVALID_PARAMS", "agent must be claude or codex", 422)
+    if params.get("agent", "claude") not in SESSION_KINDS:
+        raise OperationError("INVALID_PARAMS", UNLISTED_AGENT, 422)
     for key, limit in (("prompt", 12000), ("title", 256), ("model", 256)):
         if key == "prompt" or key in params:
             if not isinstance(params.get(key), str) or not params[key].strip() or len(params[key]) > limit:

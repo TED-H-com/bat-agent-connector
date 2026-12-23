@@ -292,7 +292,8 @@ async def test_continue_refusals_happen_before_anything_is_recorded(daemon, mock
     cp = await make_checkpoint(daemon)
     target = {"checkpoint_id": cp["checkpoint_id"]}
     for params, code in [({"instructions": " "}, "INVALID_PARAMS"),
-                         ({"instructions": "x", "agent": "gpt"}, "INVALID_PARAMS")]:
+                         ({"instructions": "x", "agent": "gpt"}, "INVALID_PARAMS"),
+                         ({"instructions": "x", "agent": ["claude"]}, "INVALID_PARAMS")]:
         with pytest.raises(OperationError) as e:
             daemon.ops.create(OPERATOR, action="checkpoint.continue", target=target, params=params,
                               idempotency_key=f"bad-{params}")

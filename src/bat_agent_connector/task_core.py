@@ -12,6 +12,7 @@ import weakref
 from typing import Protocol
 
 from . import registry, task_control
+from .agent_kinds import LEAD_KINDS
 from .errors import (
     BatError,
     ResourceReadOnly,
@@ -338,7 +339,7 @@ class TaskCoordinator:
             raise
         except Exception:  # noqa: BLE001 - unknown availability means Codex only
             found = None
-        return frozenset(a for a in (found or ()) if a in {"claude", "codex"}) | {"codex"}
+        return frozenset(a for a in (found or ()) if a in LEAD_KINDS) | {"codex"}
 
     @staticmethod
     def _pick_agent(role: str, task: dict, available: frozenset[str]) -> tuple[str, str]:

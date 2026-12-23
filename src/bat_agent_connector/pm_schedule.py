@@ -13,6 +13,7 @@ import re
 from datetime import datetime, timezone
 
 from . import pm_evidence, pm_read_cache, pm_roadmap, pm_source_lineage, work_items
+from .agent_kinds import LEAD_KINDS, SESSION_KINDS
 from .operations import STATES as OPERATION_STATES
 from .operations import TERMINAL as OPERATION_TERMINAL
 from .operations import OperationError
@@ -735,7 +736,7 @@ def _operation_attempt(work_id, operation_id, evidence, notes):
     refs = {"operation_id": operation_id}
     if recorded:
         refs["recorded_state"] = recorded
-    if op.get("actor") in {"codex", "claude"}:
+    if op.get("actor") in SESSION_KINDS:
         refs["agent"] = {"cli": op["actor"]}
     if waiting and waiting.get("since") is None:
         _note(notes, "waiting.since", "state_time_unrecorded")
@@ -774,7 +775,7 @@ def _task_attempt(work_id, task_id, evidence, notes):
         actual = {"start": start, "end": end, "open": False if terminal else end is None}
     status, waiting, recorded = _task_status(row, loaded.get("since"))
     refs = {"task_id": task_id}
-    if row["lead_agent"] in {"codex", "claude"}:
+    if row["lead_agent"] in LEAD_KINDS:
         refs["agent"] = {"cli": row["lead_agent"]}
     if recorded:
         refs["recorded_state"] = recorded

@@ -8,6 +8,7 @@ import re
 import uuid
 
 from . import bac, confinement, registry, resource_policy, service, task_control
+from .agent_kinds import PRESETS, SESSION_KINDS, UNLISTED_AGENT
 from .errlog import log_error
 from .errors import BatError, ResourceReadOnly
 from .operations import (
@@ -19,7 +20,7 @@ from .operations import (
     OperationError,
     StepFailed,
 )
-from .orchestrate import PRESETS, registry_permission_fields, tab_is_registered
+from .orchestrate import registry_permission_fields, tab_is_registered
 from .safety import Audit, audit_error_outcome, audit_reply_outcome
 
 FIELDS = frozenset({'agent', 'prompt', 'model', 'use_worktree', 'title'})
@@ -41,8 +42,8 @@ def admit(ops, principal, target, params, pre):
                for k in ('host', 'workspace')):
         raise OperationError('INVALID_TARGET', 'host and workspace must be non-empty strings', 422)
     agent = params.get('agent', 'claude')
-    if not isinstance(agent, str) or agent not in {'claude', 'codex'}:
-        raise OperationError('INVALID_PARAMS', 'agent must be claude or codex', 422)
+    if agent not in SESSION_KINDS:
+        raise OperationError('INVALID_PARAMS', UNLISTED_AGENT, 422)
     if 'use_worktree' in params and type(params['use_worktree']) is not bool:
         raise OperationError('INVALID_PARAMS', 'use_worktree must be boolean', 422)
     if params.get('use_worktree') is False:

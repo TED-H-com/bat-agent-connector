@@ -27,6 +27,7 @@ from . import (
     service,
     task_control,
 )
+from .agent_kinds import LEAD_KINDS, PRESETS
 from .errors import BatError, TaskControlRefused, TaskDispatchCancelled, TaskIdentityMismatch, WriteRefused
 from .fleet import Fleet
 from .operations import AMBIGUOUS, AmbiguousOutcome, StepFailed, _error_code
@@ -204,7 +205,7 @@ class BatTaskAdapter:
         if (not entry or entry.get("task_id") != previous["task_id"]
                 or entry.get("role") != "lead" or entry.get("status") != "active"
                 or task["workspace"] not in {entry.get("workspace_id"), entry.get("workspace_name")}
-                or entry.get("agent_preset") != orchestrate.PRESETS[(task["lead_agent"], True)]
+                or entry.get("agent_preset") != PRESETS[(task["lead_agent"], True)]
                 or not entry.get("worktree_path") or entry.get("cwd") != entry["worktree_path"]
                 or not entry.get("branch") or entry.get("origin_cwd") != await self._workspace_folder(task)):
             return None
@@ -314,7 +315,7 @@ class BatTaskAdapter:
         sid = session_id
         grant = await resource_policy.authorize_shared_session(self.fleet, host, sid,
                                                                service.registry_terminal(lead))
-        preset = orchestrate.PRESETS[(agent, False)]
+        preset = PRESETS[(agent, False)]
         entry = {"session_id": sid, "workspace_id": lead["workspace_id"],
                  "workspace_name": lead["workspace_name"], "agent_preset": preset,
                  "origin_cwd": lead["origin_cwd"], "cwd": lead["cwd"],
@@ -491,7 +492,7 @@ class BatTaskAdapter:
             raise ValueError("journal-owned BAT session has no verified folder")
         role = role or branch["role"]
         agent = agent or (branch["provider"] if branch else task["lead_agent"])
-        if agent not in {"codex", "claude"}:
+        if agent not in LEAD_KINDS:
             raise ValueError("journal-owned BAT session has an invalid agent")
         client = self.fleet.client(task["host"])
         workspace_doc = await service._workspace(client)
@@ -559,7 +560,7 @@ class BatTaskAdapter:
             raise
         if await client.invoke("git:getRoot", {"cwd": expected_cwd}, retry_on_disconnect=False) != expected_cwd:
             raise ValueError("BAT session folder does not match the journal-owned workspace")
-        preset = orchestrate.PRESETS[(agent, role == "lead" and not task.get("external_worktree_path"))]
+        preset = PRESETS[(agent, role == "lead" and not task.get("external_worktree_path"))]
         if existing and any(existing.get(key) not in {None, expected}
                             for key, expected in (
                                 ("workspace_id", workspace.get("id")),
@@ -653,7 +654,7 @@ class BatTaskAdapter:
 
     async def prepare_send(self, task: dict, session_id: str) -> dict:
         entry = registry.get(task["host"], session_id)
-        kind = "codex" if str((entry or {}).get("agent_preset") or "").startswith("codex") else "claude"
+        kind = "codex" if service.agent_kind((entry or {}).get("agent_preset")) == "codex" else "claude"
         snapshot = await service.session_read(self.fleet, task["host"], session_id, last_n=1)
         last = (snapshot.get("messages") or [])[-1:]
         cursor = last[0].get("ts") if last else None
@@ -722,7 +723,7 @@ class BatTaskAdapter:
                        handoff_message_id: str, handoff_command_id: str) -> dict:
         task_control.require_authority(task)
         entry = registry.get(task["host"], session_id)
-        if not entry or not str(entry.get("agent_preset") or "").startswith("claude"):
+        if not entry or service.agent_kind(entry.get("agent_preset")) != "claude":
             raise ValueError("only a quota-limited Claude session can fail over to Codex")
         expected_path, expected_branch = entry.get("worktree_path"), entry.get("branch")
         words = task["original_words"]

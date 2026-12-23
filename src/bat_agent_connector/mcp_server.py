@@ -36,6 +36,7 @@ from . import (
     service,
     triage,
 )
+from .agent_kinds import LeadAgent, SessionAgent
 from .config import Config, default_config_path, load_config, parse_config
 from .errors import BatError, ConfigNotFound, WriteRefused
 from .fleet import Fleet
@@ -245,7 +246,7 @@ def build_server(config: Config, *, read_only: bool = False, principal_only: boo
     async def sessions_list(
         host: str | None = None,
         workspace: str | None = None,
-        agent: Literal["claude", "codex"] | None = None,
+        agent: SessionAgent | None = None,
         only_loaded: bool = False,
         active_within_hours: float | None = None,
         check_pending: Literal["auto", "all", "none"] = "auto",
@@ -328,7 +329,7 @@ def build_server(config: Config, *, read_only: bool = False, principal_only: boo
     async def sessions_triage(
         host: str | None = None,
         workspace: str | None = None,
-        agent: Literal["claude", "codex"] | None = None,
+        agent: SessionAgent | None = None,
         states: list[
             Literal[
                 "quota_exhausted",
@@ -1385,7 +1386,7 @@ def build_server(config: Config, *, read_only: bool = False, principal_only: boo
     if not read_only:
         async def work_continue_from_repository(repository: str, host: str, workspace_id: str, source_ref: str,
                                                 source_sha: str, repository_id: int, binding_digest: str, prompt: str,
-                                                idempotency_key: str, agent: Literal["claude", "codex"] = "claude",
+                                                idempotency_key: str, agent: SessionAgent = "claude",
                                                 title: str | None = None, wait_s: float = 30, confirm: bool = False,
                                                 model: str | None = None, artifacts: list[dict] | None = None,
                                                 project_id: str | None = None, expected_project_version: int | None = None,
@@ -1424,7 +1425,7 @@ def build_server(config: Config, *, read_only: bool = False, principal_only: boo
             discord_thread_id: str | None = None, recipe: str = "feature-to-staging",
             acceptance: str = "", engine: Literal["rules", "goose"] = "rules",
             task_path: Literal["standard", "minimal"] | None = None,
-            interpretation: str | None = None, lead_agent: Literal["codex", "claude"] = "codex",
+            interpretation: str | None = None, lead_agent: LeadAgent = "codex",
             pm_provider: str | None = None, base_branch: str | None = None,
             parent_task_id: str | None = None, continuation: bool = False,
             context_refs: dict[str, Any] | None = None,
@@ -1650,7 +1651,7 @@ def build_server(config: Config, *, read_only: bool = False, principal_only: boo
                                           wait_s=wait_s)
 
         async def work_continue_from_checkpoint(checkpoint_id: str, instructions: str, idempotency_key: str,
-                                                agent: Literal["claude", "codex"] = "claude",
+                                                agent: SessionAgent = "claude",
                                                 wait_s: float = 30, confirm: bool = False,
                                                 artifacts: list[dict[str, Any]] | None = None,
                                                 expected_source_head_sha: str | None = None) -> dict[str, Any]:
@@ -1837,7 +1838,7 @@ def build_server(config: Config, *, read_only: bool = False, principal_only: boo
             return out
 
         async def fanout_from_plan(host: str, session_id: str, confirm: bool = False, dry_run: bool = False,
-            agent: Literal["claude", "codex"] = "codex", max_items: int | None = None,
+            agent: SessionAgent = "codex", max_items: int | None = None,
             idempotency_key: str | None = None) -> dict[str, Any]:
             """ORCHESTRATE. Fix the selected source reply's bat-fanout block, then start each exact item in
             a new managed worktree through central operations. Apply needs start+operate and confirm; dry-run
@@ -1899,7 +1900,7 @@ def build_server(config: Config, *, read_only: bool = False, principal_only: boo
                      annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False))
 
     if not read_only:
-        async def session_start(host: str, workspace: str, agent: Literal["claude", "codex"] = "claude",
+        async def session_start(host: str, workspace: str, agent: SessionAgent = "claude",
             confirm: bool = False, prompt: str | None = None, model: str | None = None,
             use_worktree: bool = True, title: str | None = None, idempotency_key: str | None = None) -> dict[str, Any]:
             """ORCHESTRATE. Central durable standalone start; requires confirm and caller start scope.

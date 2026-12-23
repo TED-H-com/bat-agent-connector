@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Literal
 
+from .agent_kinds import PRESETS
 from .errors import BacReplyError
 
 PROTOCOL = "bac/1"
@@ -30,7 +31,7 @@ CHANNEL_FEATURES = MappingProxyType({
 })
 REGISTRATION_KEYS = ("id", "workspaceId", "title", "type", "cwd", "agentPreset", "model",
                      "permissionMode", "agentParams", "worktreePath", "worktreeBranch")
-AGENT_PRESETS = ("claude-code", "claude-code-worktree", "codex-agent", "codex-agent-worktree")
+AGENT_PRESETS = tuple(PRESETS.values())
 REGISTRATION_BYTES = 16384
 AGENT_PARAMS_LIMIT = 32
 LOCATION_MATCHES = 100

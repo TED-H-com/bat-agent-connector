@@ -22,6 +22,7 @@ import uuid
 from typing import Any
 
 from . import confinement, registry, resource_policy, service, task_control, verification
+from .agent_kinds import SESSION_KINDS
 from .errors import (
     BatError,
     InvokeTimeout,
@@ -1598,7 +1599,7 @@ async def main_session(fleet: Fleet, host: str, workspace: str) -> dict | None:
         r for r in rows
         if r["session_id"] not in gone and r["session_id"] not in planners
         and r["session_id"] not in task_owned and not task_control.owner_task(fleet, host, r["session_id"])
-        and r.get("agent_kind") in ("claude", "codex")
+        and r.get("agent_kind") in SESSION_KINDS
         and r.get("api_access") == "managed"
     ]
     main = [r for r in rows if not r.get("worktree_branch")] or rows

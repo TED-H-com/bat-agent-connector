@@ -27,6 +27,7 @@ from . import (
     service,
     work_items,
 )
+from .agent_kinds import SESSION_KINDS
 from .api_auth import Principal
 from .errors import ResourceReadOnly
 from .operations import (
@@ -364,7 +365,7 @@ def _session_kind(
         ((ctx or {}).get("intent") or {}).get("agent"),
         ((ctx or {}).get("view") or {}).get("agent"),
     ):
-        if isinstance(cand, str) and cand in {"claude", "codex"}:
+        if cand in SESSION_KINDS:
             return cand
     return None
 

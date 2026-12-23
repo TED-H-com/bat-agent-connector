@@ -15,6 +15,7 @@ import time
 
 from . import orchestration_operations as relay
 from . import registry, resource_policy, service, task_control
+from .agent_kinds import SESSION_KINDS
 from .errors import ResourceReadOnly
 from .operations import (
     RERUN,
@@ -374,7 +375,7 @@ async def prepare(ctx):
         relay.require_record(host, other, plan['consumers'][other])
         terminal = plan['terminals'].get(other) or service.registry_terminal(registry.get(host, other) or {})
         cls = resource_policy.classify(hc, other, terminal=terminal, entries=_document()['sessions'])
-        if cls.code or service.agent_kind(terminal.get('agentPreset')) not in {'claude', 'codex'}:
+        if cls.code or service.agent_kind(terminal.get('agentPreset')) not in SESSION_KINDS:
             raise StepFailed('MERGE_CONSUMER_UNPROVEN', 'every carrier consumer needs a managed creation and runtime binding')
         plan['runtime'][other] = await _idle(client.invoke, other)
         if plan['runtime'][other]['loaded'] and plan['runtime'][other]['cwd'] != (terminal.get('worktreePath') or terminal.get('cwd')):

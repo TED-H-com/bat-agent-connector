@@ -19,6 +19,7 @@ import shlex
 import time
 
 from . import checkpoints, execution_sources, resource_policy
+from .agent_kinds import SESSION_KINDS, UNLISTED_AGENT
 from .api_auth import Principal
 from .checkpoints import _read_fleet, start_in_worktree
 from .config import GitHubRepo
@@ -1562,8 +1563,8 @@ def _admit_handoff(ops: OperationService, principal: Principal, target: dict, pa
         raise OperationError("INVALID_TARGET", "operation_id is malformed", 422)
     op, pv, src, rec = _conflict_of(ops, target["operation_id"])
     repo, _, _ = _admit_target(ops, op["target"])
-    if params.get("agent", "claude") not in {"claude", "codex"}:
-        raise OperationError("INVALID_PARAMS", "agent must be claude or codex", 422)
+    if params.get("agent", "claude") not in SESSION_KINDS:
+        raise OperationError("INVALID_PARAMS", UNLISTED_AGENT, 422)
     text = params.get("instructions", "")
     if not isinstance(text, str) or len(text) > MAX_HANDOFF_INSTRUCTIONS:
         raise OperationError("INVALID_PARAMS", f"instructions must be at most {MAX_HANDOFF_INSTRUCTIONS} characters",

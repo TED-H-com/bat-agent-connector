@@ -15,14 +15,13 @@ import re
 import time
 
 from . import catalog_sources, dashboard_sync
+from .agent_kinds import PRESETS, SESSION_KINDS
 from .iso_time import parse_datetime
 from .operations import ActionDef, OperationError
-from .orchestrate import PRESETS
 
 FIELDS = frozenset({"initial_agent", "initial_model", "last_agent", "last_model", "hidden", "order"})
 DEFAULTS = {"initial_agent": None, "initial_model": None, "last_agent": None, "last_model": None,
             "hidden": [], "order": []}
-ENGINES = frozenset({"claude", "codex"})
 
 
 def install(ops):
@@ -62,7 +61,7 @@ def _check(ops, target, params, pre):
     if set(params) - FIELDS or not params:
         raise OperationError("INVALID_PARAMS", "only model display preference fields are accepted", 422)
     for key in ("initial_agent", "last_agent"):
-        if key in params and params[key] is not None and (not isinstance(params[key], str) or params[key] not in ENGINES):
+        if key in params and params[key] is not None and params[key] not in SESSION_KINDS:
             raise OperationError("INVALID_PARAMS", "unsupported central agent", 422)
     for key in ("initial_model", "last_model"):
         if key in params and params[key] is not None and not _text(params[key]):
@@ -72,7 +71,7 @@ def _check(ops, target, params, pre):
             continue
         rows = params[key]
         if (not isinstance(rows, list) or len(rows) > 200 or any(not _text(value, 264)
-                or value.partition(":")[0] not in ENGINES or not value.partition(":")[2] for value in rows)
+                or value.partition(":")[0] not in SESSION_KINDS or not value.partition(":")[2] for value in rows)
                 or len(set(rows)) != len(rows)):
             raise OperationError("INVALID_PARAMS", "model ordering uses unique agent:model IDs", 422)
     if set(pre) != {"expected_revision"} or type(pre["expected_revision"]) is not int or pre["expected_revision"] < 0:
@@ -145,7 +144,7 @@ def normalize_usage(raw, now):
     if not isinstance(raw, dict):
         raise ValueError("invalid usage response")
     providers = []
-    for provider in sorted(ENGINES):
+    for provider in sorted(SESSION_KINDS):
         value = raw.get(provider)
         if not isinstance(value, dict) or value.get("provider", provider) != provider:
             continue
@@ -234,7 +233,7 @@ async def read(ops, principal, host, *, agent=None, session_id=None, refresh=Fal
     if not principal.allows("observe"):
         raise OperationError("FORBIDDEN", "host preferences require observe", 403)
     _host(ops, host)
-    if agent is not None and (not isinstance(agent, str) or agent not in ENGINES) or type(refresh) is not bool:
+    if agent is not None and agent not in SESSION_KINDS or type(refresh) is not bool:
         raise OperationError("INVALID_PARAMS", "invalid agent or refresh flag", 422)
     identity = dashboard_sync.identity(ops.journal, principal)
     saved = preferences(ops.db, identity["principal_id"], host)

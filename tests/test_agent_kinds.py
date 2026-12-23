@@ -10,6 +10,7 @@ import json
 import pytest
 
 from bat_agent_connector import (
+    agent_kinds,
     bac,
     confinement,
     fanout_operations,
@@ -34,10 +35,10 @@ PROFILE = {"version": 1, "binding": {"repository": "o/r", "host": "h1", "workspa
 
 
 def test_presets_of_a_managed_session():
-    assert orchestrate.PRESETS == {
+    assert agent_kinds.PRESETS == {
         ("claude", True): "claude-code-worktree", ("claude", False): "claude-code",
         ("codex", True): "codex-agent-worktree", ("codex", False): "codex-agent"}
-    assert sorted(bac.AGENT_PRESETS) == sorted(orchestrate.PRESETS.values())
+    assert sorted(bac.AGENT_PRESETS) == sorted(agent_kinds.PRESETS.values())
     assert confinement.CONFINED_OPTIONS == {
         "claude": {"permissionMode": "default"},
         "codex": {"codexSandboxMode": "workspace-write", "codexApprovalPolicy": "on-request"}}
@@ -55,7 +56,7 @@ def test_kind_of_a_preset(preset, kind):
 @pytest.mark.parametrize("agent", ["claude", "codex"])
 def test_registration_accepts_only_the_presets_of_a_managed_session(agent):
     terminal = {"id": "s-1", "workspaceId": "ws-1", "title": "t", "type": "terminal", "cwd": "/srv/demo"}
-    for preset in (orchestrate.PRESETS[(agent, True)], orchestrate.PRESETS[(agent, False)]):
+    for preset in (agent_kinds.PRESETS[(agent, True)], agent_kinds.PRESETS[(agent, False)]):
         assert bac._registration_shape_error({**terminal, "agentPreset": preset}) != "params.terminal.agentPreset"
     for preset in (agent, f"{agent}-cli", "gemini-cli", None, 7):
         assert bac._registration_shape_error({**terminal, "agentPreset": preset}) == "params.terminal.agentPreset"
@@ -189,3 +190,21 @@ async def test_mcp_tools_publish_the_listed_agents_in_one_order(mock, tmp_path, 
 
     assert len(agents) >= 6 and all(enum == ["claude", "codex"] for enums in agents.values() for enum in enums), agents
     assert leads and all(enum == ["codex", "claude"] for enums in leads.values() for enum in enums), leads
+
+
+def test_every_listed_kind_has_its_presets_and_confined_start_options():
+    kinds = set(agent_kinds.SESSION_KINDS)
+
+    assert {kind for kind, _ in agent_kinds.PRESETS} == kinds == set(confinement.CONFINED_OPTIONS)
+    assert set(agent_kinds.PRESETS) == {(kind, worktree) for kind in kinds for worktree in (True, False)}
+    assert len(set(agent_kinds.PRESETS.values())) == len(agent_kinds.PRESETS)
+    for (kind, _), preset in agent_kinds.PRESETS.items():
+        assert service.agent_kind(preset) == kind
+    # A task can only be led by an agent that a managed session can run.
+    assert set(agent_kinds.LEAD_KINDS) <= kinds
+
+
+@pytest.mark.parametrize("kinds,text", [
+    (("claude",), "claude"), (("claude", "codex"), "claude or codex"), (("a", "b", "c"), "a, b or c")])
+def test_refusal_names_the_listed_kinds(kinds, text):
+    assert agent_kinds.listed(kinds) == text

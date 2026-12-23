@@ -31,6 +31,7 @@ from . import (
 from . import (
     pm_work_start as start,
 )
+from .agent_kinds import SESSION_KINDS
 from .operations import ActionDef, NeedsAttention, OperationError, Wait
 
 ACTION = "work.adopt_and_start"
@@ -790,5 +791,5 @@ def capabilities(ops=None):
             "operations": "/api/v1/operations"},
         "required_scopes": sorted(start.REQUIRED_SCOPES), "preview_required_scopes": ["observe"],
         "max_selected_works": MAX_SELECTED_WORKS, "child_actions": [proposals.ADOPT, start.ACTION],
-        "delivery_goals": sorted(start.DELIVERY_GOALS), "agents": sorted(start.AGENTS),
+        "delivery_goals": sorted(start.DELIVERY_GOALS), "agents": sorted(SESSION_KINDS),
         "existing_sessions": "continue_under_original_authority"}

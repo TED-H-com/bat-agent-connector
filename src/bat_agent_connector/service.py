@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from . import confinement, registry, resource_policy, task_control
+from .agent_kinds import SESSION_KINDS
 from .client import BatClient, event_session_id
 from .errlog import log_error
 from .errors import BatError, ConnectionLost, InvokeError, InvokeTimeout, TaskControlRefused, WriteRefused
@@ -71,11 +72,7 @@ def agent_kind(preset: str | None) -> str | None:
     if not preset:
         return None
     p = preset.lower()
-    if p.startswith("codex"):
-        return "codex"
-    if p.startswith("claude"):
-        return "claude"
-    return p
+    return next((kind for kind in SESSION_KINDS if p.startswith(kind)), p)
 
 
 def _age(ms: int | None) -> str | None:

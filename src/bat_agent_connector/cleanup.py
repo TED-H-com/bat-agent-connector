@@ -33,6 +33,7 @@ from . import (
     task_cleanup,
     task_control,
 )
+from .agent_kinds import SESSION_KINDS
 from .api_auth import SCOPES
 from .cleanup_host import temporary_subset as _temporary_subset
 from .config import state_dir
@@ -832,8 +833,8 @@ async def _runtime(ops, item, deadline, *, terminal=None):
         if meta is not None and (not isinstance(meta.get("cwd"), str) or not meta["cwd"].startswith("/") or "\0" in meta["cwd"]):
             return {"error": "OBSERVATION_UNAVAILABLE"}
         state = None
-        preset = (item.get("registry") or {}).get("agent_preset", "claude")
-        kind = "codex" if "codex" in preset else "claude"
+        kind = service.agent_kind((item.get("registry") or {}).get("agent_preset"))
+        kind = kind if kind in SESSION_KINDS else "claude"  # an unknown runtime gets the stricter check
         if service._state_safe(kind, meta):
             state = await client.invoke("claude:get-session-state", {"sessionId": item["session_id"]})
         if isinstance(state, dict):
