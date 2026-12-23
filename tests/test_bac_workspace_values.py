@@ -684,4 +684,4 @@ def test_bac_read_channels_and_errors():
                     )
     assert all(feature in bac.FEATURES for feature in bac.CHANNEL_FEATURES.values())
     assert issubclass(BacUnavailable, BatError)
-    assert isinstance(BacUnavailable("unavailable"), BatError)
+    assert isinstance(BacUnavailable("unavailable", reason="contract"), BatError)

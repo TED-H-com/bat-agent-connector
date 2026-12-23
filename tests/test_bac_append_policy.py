@@ -44,7 +44,7 @@ def test_bac_outcome_unknown_ambiguity():
     for cls in (InvokeTimeout, ConnectionLost, asyncio.TimeoutError, operations.AmbiguousOutcome):
         assert cls in operations.AMBIGUOUS
     for err in (
-        BacUnavailable("x"),
+        BacUnavailable("x", reason="feature"),
         BacReplyError("WORKSPACE_NOT_FOUND", "m", False, {}),
         InvokeError("x"),
         ChannelNotAllowed("x"),
@@ -56,7 +56,7 @@ def test_audit_error_outcome_for_bac_outcome_unknown():
     for err in (BacOutcomeUnknown("x"), ConnectionLost("x"), InvokeTimeout("x")):
         assert safety.audit_error_outcome(err) == "unknown"
     for err in (
-        BacUnavailable("x"),
+        BacUnavailable("x", reason="feature"),
         BacReplyError("TERMINAL_EXISTS", "m", False, {}),
         InvokeError("x"),
     ):

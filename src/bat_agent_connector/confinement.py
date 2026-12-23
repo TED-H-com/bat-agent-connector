@@ -388,7 +388,8 @@ async def guard_start_agent(fleet, host: str, agent: str | None, preset: str | N
     try:
         catalog = await fleet.client(host).bac_agents()
     except (BatError, OSError, asyncio.TimeoutError) as exc:
-        if isinstance(exc, BacUnavailable) or (isinstance(exc, BacReplyError) and exc.code in {
+        if (isinstance(exc, BacUnavailable) and exc.reason in {"contract", "feature", "failed"}) or (
+                isinstance(exc, BacReplyError) and exc.code in {
                 "UNSUPPORTED_FEATURE", "UNKNOWN_CHANNEL", "CONTEXT_NOT_SUPPORTED"}):
             catalog = {"agents": []}
         elif operation:

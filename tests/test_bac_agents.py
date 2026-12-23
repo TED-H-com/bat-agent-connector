@@ -110,3 +110,40 @@ async def test_turn_ids_come_from_the_connection_that_answered(connection, monke
     monkeypatch.setattr(client, "_roundtrip", close_after_reply)
     assert (await client.bac_agents())["turn_ids"] is True
     assert client.bac is None
+
+
+@pytest.mark.parametrize("operation", [False, True])
+@pytest.mark.parametrize("reason", ["contract", "feature", "failed", "pending", "identifier"])
+async def test_start_discovery_failure(connection, monkeypatch, reason, operation):
+    from types import SimpleNamespace
+
+    from bat_agent_connector.confinement import ConfinementRefused, guard_start_agent
+    from bat_agent_connector.operations import StepFailed
+
+    mock, client = connection
+    fleet = SimpleNamespace(client=lambda host: client)
+    if reason == "contract":
+        mock.bac = None
+    elif reason == "failed":
+        mock.bac.storage_error = "STORAGE_UNAVAILABLE"
+    elif reason == "pending":
+        await client.connect()
+        client.bac = None
+    elif reason == "identifier":
+        async def invalid():
+            return await client.bac_session_locate("")
+
+        monkeypatch.setattr(client, "bac_agents", invalid)
+    missing = reason in {"contract", "feature", "failed"}
+    expected = ConfinementRefused if missing else StepFailed if operation else BacUnavailable
+    with pytest.raises(expected) as caught:
+        await guard_start_agent(fleet, "h1", "agy", "agy-agent", operation=operation)
+    if missing:
+        assert caught.value.code == "AGENT_NOT_OFFERED"
+        assert caught.value.sent is False
+    elif operation:
+        assert caught.value.code == "START_NOT_SENT"
+        assert caught.value.__cause__.reason == reason
+    else:
+        assert caught.value.reason == reason
+    assert "bac:agents" not in mock.channels()

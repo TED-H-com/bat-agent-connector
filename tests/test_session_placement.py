@@ -329,3 +329,41 @@ async def test_mcp_exact_caller(central, served, mock, monkeypatch, principal_on
         assert not local._clients and mock.channels().count(CHANNEL) == 1
     finally:
         await local.close()
+
+
+async def test_pending_hello_preserves_placement_reply(central):
+    client = central.inventory.fleet.client("h1")
+    await client.connect()
+    client.bac = None
+    assert await locate(central) == unavailable("unavailable", "negotiation_unavailable")
+
+
+@pytest.mark.parametrize("cause,status,reason", [
+    ("contract", "unsupported", "host_contract_unsupported"),
+    ("feature", "unsupported", "session_locate_unsupported"),
+    ("failed", "unavailable", "negotiation_unavailable"),
+    ("pending", "unavailable", "negotiation_unavailable"),
+    ("identifier", "unaddressable", "identifier_not_supported"),
+])
+async def test_placement_uses_state_at_failure(central, mock, monkeypatch, cause, status, reason):
+    client = central.inventory.fleet.client("h1")
+    if cause == "contract":
+        mock.bac = None
+    elif cause == "feature":
+        mock.bac.features["sessionLocate"] = False
+    elif cause == "failed":
+        mock.bac.storage_error = "STORAGE_UNAVAILABLE"
+    await client.connect()
+    saved = client.bac
+    if cause == "pending":
+        client.bac = None
+    read = client.bac_session_locate
+
+    async def reconnect(sid):
+        try:
+            return await read("" if cause == "identifier" else sid)
+        finally:
+            client.bac = saved if cause in {"pending", "identifier"} else None
+
+    monkeypatch.setattr(client, "bac_session_locate", reconnect)
+    assert await locate(central) == unavailable(status, reason)

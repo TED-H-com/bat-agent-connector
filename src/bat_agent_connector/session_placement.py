@@ -74,11 +74,12 @@ class Placement:
             return self.result("unaddressable", "identifier_not_supported")
         try:
             reply = await self.client.bac_session_locate(self.sid)
-        except BacUnavailable:
-            state = self.client.bac
-            if state and state.status in {"absent", "unsupported"}:
+        except BacUnavailable as exc:
+            if exc.reason == "identifier":
+                return self.result("unaddressable", "identifier_not_supported")
+            if exc.reason == "contract":
                 return self.result("unsupported", "host_contract_unsupported")
-            if state and state.status == "negotiated":
+            if exc.reason == "feature":
                 return self.result("unsupported", "session_locate_unsupported")
             return self.result("unavailable", "negotiation_unavailable")
         except BacInvalidReply:

@@ -686,8 +686,10 @@ class BatClient:
                         raise ConnectionLost(f"{self.host.name}: not connected")
                     state = self.bac
                     if state is not None:
-                        if state.status != "negotiated" or state.features.get(feature) is not True:
-                            raise BacUnavailable(unavailable)
+                        if state.status != "negotiated":
+                            raise BacUnavailable(unavailable, reason="failed" if state.status == "unavailable" else "contract")
+                        if state.features.get(feature) is not True:
+                            raise BacUnavailable(unavailable, reason="feature")
                         frame = {"type": "invoke", "id": f"batc-{next(self._ids)}",
                                  "channel": channel, "params": params}
                         if before_send:
@@ -699,7 +701,7 @@ class BatClient:
                     # returns after it. This connection is left open.
                     if attempt + 1 < attempts:
                         continue
-                    raise BacUnavailable(unavailable)
+                    raise BacUnavailable(unavailable, reason="pending")
                 self.last_used = time.monotonic()
                 if reply.get("type") == "invoke-error":
                     err = redact(reply.get("error"))
@@ -741,7 +743,7 @@ class BatClient:
         """Read one local profile's canonical workspace through the host contract."""
         if not bac.valid_profile_id(profile_id):
             raise BacUnavailable(
-                f"{self.host.name}: {bac.WORKSPACE_READ_CHANNEL} cannot address this profile")
+                f"{self.host.name}: {bac.WORKSPACE_READ_CHANNEL} cannot address this profile", reason="identifier")
         return await self._bac_call(
             bac.WORKSPACE_READ_CHANNEL, {"profileId": profile_id}, write=False,
             check=lambda value, state: bac.parse_workspace_read(
@@ -751,7 +753,7 @@ class BatClient:
         """Ask the host where a terminal with this ID is registered (sequential, not atomic)."""
         if not bac.valid_session_id(session_id):
             raise BacUnavailable(
-                f"{self.host.name}: {bac.SESSION_LOCATE_CHANNEL} cannot address this session")
+                f"{self.host.name}: {bac.SESSION_LOCATE_CHANNEL} cannot address this session", reason="identifier")
         return await self._bac_call(
             bac.SESSION_LOCATE_CHANNEL, {"sessionId": session_id}, write=False,
             check=lambda value, state: bac.parse_session_locate(

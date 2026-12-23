@@ -1,5 +1,7 @@
 """Exception types. Messages must never contain token values (see redact.py)."""
 
+from typing import Literal
+
 
 class BatError(Exception):
     """Base class for connector errors."""
@@ -37,8 +39,15 @@ class BacInvalidReply(InvokeError):
     """A BAC read returned a malformed envelope or value."""
 
 
+BacUnavailableReason = Literal["contract", "feature", "failed", "pending", "identifier"]
+
+
 class BacUnavailable(BatError):
     """The BAC feature this request needs cannot be used here. Nothing was sent."""
+
+    def __init__(self, message: str, *, reason: BacUnavailableReason) -> None:
+        self.reason = reason
+        super().__init__(message)
 
 
 class BacOutcomeUnknown(BatError):
