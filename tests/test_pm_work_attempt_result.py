@@ -126,7 +126,13 @@ async def _start_managed_attempt(
     delivery: str | None = "pull_request",
 ) -> dict:
     """Drive a real work.start to a started managed session on mock BAT."""
-    from bat_agent_connector.agent_kinds import PRESETS
+    # The packaged-upgrade fixture drives this helper against earlier published cores, which
+    # start Claude sessions and have no agent_kinds module: name that preset without it.
+    if agent == "claude":
+        preset = "claude-code"
+    else:
+        from bat_agent_connector.agent_kinds import PRESETS
+        preset = PRESETS[agent, False]
     mock.echo_sends = echo_send
     ops = w["d"].ops
     env = await _start_envelope(w, work_item_id=work_item_id, key=key, delivery=delivery, agent=agent)
@@ -156,7 +162,7 @@ async def _start_managed_attempt(
                 "cwd": wt,
                 "worktreePath": wt,
                 "worktreeBranch": hres["branch"],
-                "agentPreset": PRESETS[agent, False],
+                "agentPreset": preset,
                 "sdkSessionId": f"sdk-{sid[:8]}",
                 "model": "claude-sonnet-4-5" if agent == "claude" else "fixture-model",
             }
