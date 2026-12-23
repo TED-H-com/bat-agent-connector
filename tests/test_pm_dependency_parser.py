@@ -421,13 +421,35 @@ def test_regression_other_evidence_strings_are_uncapped():
     assert biggest <= 4096, biggest
 
 
-def test_regression_member_glob_backtracking_is_unbounded():
-    pattern = "/".join(["**"] * 15 + ["nomatch"])
-    start = time.perf_counter()
-    MemberMatcher().matches("a/b/c/d/e/f/g/h/i", [pattern])
-    elapsed = time.perf_counter() - start
-    print("one membership check", elapsed)
-    assert elapsed < 0.05, elapsed
+@pytest.mark.parametrize("unit", [["**"], ["**", "*"]])
+def test_regression_member_glob_backtracking_is_unbounded(unit):
+    # Recursive matching tried every way to split the path between `**` segments. Counted exactly
+    # against 40 path parts: 38,622,975 sub-matches for `**/*` seven times, about 8.7e12 for fifteen
+    # `**`. One set of reachable positions per segment needs at most one sub-match per segment and
+    # path part (600 and 640), so the count, not the clock, tells the two apart.
+    parts = [f"d{i}" for i in range(40)]
+
+    def submatches(repeat):
+        segments = unit * repeat + ["nomatch"]
+        pattern, limit, calls = "/".join(segments), len(segments) * len(parts), []
+        matcher = MemberMatcher()
+        matcher.matches("x", [pattern])  # compiles the pattern; count through the matcher's own segments
+
+        class Counted:
+            def __init__(self, segment):
+                self.segment = segment
+
+            def fullmatch(self, value):
+                calls.append(value)
+                assert len(calls) <= limit, f"{pattern}: more than {limit} sub-matches"
+                return self.segment.fullmatch(value)
+
+        matcher.compiled[pattern] = [None if s is None else Counted(s) for s in matcher.compiled[pattern]]
+        assert matcher.matches("/".join(parts), [pattern]) is False
+        return len(calls), len(segments)
+
+    (small, short), (large, long) = submatches(3), submatches(15 // len(unit))
+    assert 0 < small and large <= small * long / short  # at most linear in the pattern length
 
 
 def test_regression_lone_surrogate_script_name_breaks_capture_sizing():
