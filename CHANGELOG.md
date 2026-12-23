@@ -6,6 +6,18 @@
   that offer them. The Connector checks availability before creating a worktree and verifies
   the agent before sending a prompt. Confined starts need a verified host account because
   each program decides when to ask for approval.
+- The Dashboard that the local Connector serves can be shown in another program's window,
+  also when that window is a Tauri webview. A bundle served by a Connector now always signs in
+  through its browser session and never takes Connector Desktop's native path, whatever the
+  hosting program defines in the page; Connector Desktop's own window is unchanged. Outside
+  Connector Desktop, the Open in BAT panel no longer restores a stored launch.
+- `batc managed-runtime OPERATION [--data-dir DIR]` reaches the managed launcher from a
+  Connector installed as a Python package, with exactly the replies and exit codes of the
+  launcher inside Connector Desktop's packages. The new operation `describe` prints the runtime
+  version, its feature words (`embedded_dashboard`: the served Dashboard signs in through the
+  browser session in any webview) and the standard location of this user's managed installation
+  (the directory Connector Desktop uses), without touching that installation. The existing
+  operations, their replies and the required `--data-dir` are unchanged.
 - A host created from the BAT application's profile can follow that profile: with
   `follow_profile = true` (written by `batc import-bat --follow` or the `follow_profile` setup
   parameter) the Connector checks the profile before every connection and does not connect when

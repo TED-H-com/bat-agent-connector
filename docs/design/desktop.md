@@ -17,7 +17,7 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml
 npm run test:central
 ```
 
-`npm run build` generates packaged assets in `desktop/dist`. `npm run build:browser` generates the original four permitted `/dashboard/` files, including a compatibility `i18n.js` stub; translations are bundled from `desktop/src/i18n.js`. The Python server keeps its same-origin authorization, file allowlist and CSP. CI rebuilds browser assets and rejects drift. `package-lock.json` and `src-tauri/Cargo.lock` pin dependency resolution; the initial build uses Node 24.21.0 and Rust 1.98.1, Tauri 2.12.1, Vite 8.3.4, TypeScript 7.0.2.
+`npm run build` generates packaged assets in `desktop/dist`. `npm run build:browser` generates the original four permitted `/dashboard/` files, including a compatibility `i18n.js` stub; translations are bundled from `desktop/src/i18n.js`. The Python server keeps its same-origin authorization, file allowlist and CSP. The transport does not depend on the build mode: a bundle whose frontend identity slot a central stamped when serving it uses the browser transport even in a Tauri webview, and only an unstamped bundle (the packaged one) uses the native transport there. CI rebuilds browser assets and rejects drift. `package-lock.json` and `src-tauri/Cargo.lock` pin dependency resolution; the initial build uses Node 24.21.0 and Rust 1.98.1, Tauri 2.12.1, Vite 8.3.4, TypeScript 7.0.2.
 
 Pull requests run what the change can affect; workflows triggered on `main` run
 at full coverage. Desktop CI keeps its existing PR/push path filters. Its scope
