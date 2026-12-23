@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The central service starts faster: the tables of its modules are prepared in one journal
+  transaction instead of several hundred. In our measurement the first use of an existing journal
+  took 85 ms instead of 442 ms, and of a new one 427 ms instead of 1,166 ms. The stored content
+  is unchanged.
 - Continuing from a checkpoint and handing an integration conflict to an agent answer an
   `agent` value that is a list or an object with `INVALID_PARAMS` and the accepted agents, like the
   other requests that name an agent. Before, the answer was `INVALID_REQUEST` with a Python

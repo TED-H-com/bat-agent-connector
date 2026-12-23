@@ -131,8 +131,9 @@ def parse_wait(value) -> float:
 
 
 class ApiV1:
-    def __init__(self, daemon, *, allowed_origins: tuple[str, ...] = ()) -> None:
-        self.daemon = daemon
+    @staticmethod
+    def _install(daemon) -> None:
+        """Register the actions of every module and create the tables they use."""
         cleanup.install(daemon.ops, daemon._admin_token)
         artifact_capture.install(daemon.ops, daemon._admin_token)
         artifact_managed.install(daemon.ops)
@@ -245,6 +246,13 @@ class ApiV1:
         pm_attempt_results.install(daemon.ops)
         from . import pm_work_input_idea
         pm_work_input_idea.install(daemon.ops)
+
+    def __init__(self, daemon, *, allowed_origins: tuple[str, ...] = ()) -> None:
+        self.daemon = daemon
+        # One transaction for the whole pass. A module repeats the idempotent DDL of the modules it builds
+        # on, and committing each of those several hundred steps took most of the time to start.
+        with daemon.journal.tx():
+            self._install(daemon)
         from .session_observation import SessionObservation
         self.session_observation = SessionObservation(daemon)
         self.allowed_origins = allowed_origins
