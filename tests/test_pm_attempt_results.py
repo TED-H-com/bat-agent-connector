@@ -975,3 +975,26 @@ async def test_inventory_after_refresh_hook_lifecycle_error_budget_and_unreachab
         mock.handlers.pop("workspace:load", None)
     assert res3.get("reachable") is False
     assert called_on_unreachable is False
+
+
+async def test_receipt_digest_uses_entire_paged_turn(start_ready, mock):
+    att = await _start_managed_attempt(start_ready, mock, key="long-turn")
+    sid = att["session_id"]
+    mock.paged_sessions.add(sid)
+    items = [{"id": str(i), "role": "assistant", "content": f"reply {i}"} for i in range(245)]
+    _set_turn_messages(mock, sid, att["turn_marker"], extra_items=items)
+    collector = start_ready["d"].result_collector
+    assert len(await collector.collect_host("h1")) == 1
+    digested = json.loads(collector.last_digest_bytes)["turn_items"]
+    assert [m["id"] for m in digested] == [str(i) for i in range(245)] + ["m-asst-1"]
+
+
+async def test_unreadable_preview_never_becomes_a_fixed_digest(start_ready, mock):
+    att = await _start_managed_attempt(start_ready, mock, key="preview-turn")
+    sid = att["session_id"]
+    mock.paged_sessions.add(sid)
+    _set_turn_messages(mock, sid, att["turn_marker"], assistant_text="a" * 600000)
+    mock.unavailable_rows.add((sid, 1))
+    collector = start_ready["d"].result_collector
+    assert await collector.collect_host("h1") == []
+    assert collector.last_digest_bytes is None

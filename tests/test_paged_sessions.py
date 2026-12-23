@@ -1,0 +1,312 @@
+"""Live history coverage across host, archive and detail boundaries."""
+
+import json
+
+import pytest
+
+from bat_agent_connector import (
+    channels,
+    lifecycle,
+    service,
+    session_reading,
+    task_core,
+    triage,
+)
+from bat_agent_connector.errors import BatError, ChannelNotAllowed
+from bat_agent_connector.task_bat import BatTaskAdapter
+from tests.test_session_reading import READER
+
+SID = "sess-claude-0001"
+STATE = "claude:get-session-state"
+PAGE = "claude:remote-history"
+ARCHIVE = "claude:load-archived"
+BASE = 1_790_000_000_000
+MARKER = "batc-test"
+PLAN = '```bat-fanout\n[{"title":"part","prompt":"build"}]\n```'
+VERDICT = '{"verdict":"pass","candidate_commit":"abc","tree_hash":"def","findings":[]}'
+
+
+def rows(n):
+    return [{"id": f"r{i}", "timestamp": BASE + i, "role": "assistant", "content": f"reply {i}"}
+            for i in range(n)]
+
+
+def paged(mock, n=251):
+    mock.paged_sessions.add(SID)
+    mock.archives[SID] = []
+    mock.states[SID]["messages"] = messages = rows(n)
+    return messages
+
+
+def large(text):
+    return dict(rows(1)[0], content=text, attachment="x" * 530000)
+
+
+def read(fleet, **params):
+    return service.session_read(fleet, "h1", SID, **params)
+
+
+def test_history_is_read_only_and_no_other_history_channel_is_opened():
+    assert channels.check_allowed("agent:remote-history", allow_writes=False) == PAGE
+    assert PAGE in channels.READ_CHANNELS and not channels.is_write(PAGE)
+    with pytest.raises(ChannelNotAllowed):
+        channels.check_allowed("claude:history", allow_writes=True, allow_orchestrate=True)
+
+
+@pytest.mark.parametrize("index", [False, True])
+async def test_small_history_matches_legacy_bytes(mock, fleet_factory, index):
+    fleet = fleet_factory()
+    args = dict(last_n=4, offset=1, index_reading=index, include_tools=True, turn_slice=True)
+    old = await read(fleet, **args)
+    mock.paged_sessions.add(SID)
+    new = await read(fleet, **args)
+    assert json.dumps(old) == json.dumps(new)
+    assert PAGE not in mock.channels()
+    assert all(frame["params"] == {"sessionId": SID} for frame in mock.invokes if frame["channel"] == STATE)
+
+
+@pytest.mark.parametrize("index", [False, True])
+async def test_walk_host_then_archive_without_gaps(mock, fleet_factory, index):
+    fleet = fleet_factory()
+    live = paged(mock, 300)
+    live[83] = {"id": "tool", "toolName": "Read", "input": {}}
+    mock.archives[SID] = [{"id": "older", "content": "archived"}, live[0]]
+    expected = ["older"] + [m["id"] for m in live if "toolName" not in m]
+    seen, offset = [], 0
+    for _ in range(10):
+        page = await read(fleet, last_n=60, offset=offset, index_reading=index)
+        seen[:0] = [m["id"] for m in page["messages"]]
+        if page["next_offset"] is None:
+            break
+        assert page["next_offset"] > offset
+        offset = page["next_offset"]
+    assert seen == expected
+    assert mock.channels().index(PAGE) < mock.channels().index(ARCHIVE)
+
+
+async def test_exact_boundary_does_not_hide_archive(mock, fleet_factory):
+    paged(mock, 200)
+    mock.archives[SID] = [{"id": "older", "content": "archived"}]
+    page = await read(fleet_factory(), last_n=100, offset=100)
+    assert page["next_offset"] == 200
+
+
+@pytest.mark.parametrize("by_id", [False, True])
+async def test_full_turn_and_cursor_past_tail(mock, fleet_factory, by_id):
+    live = paged(mock)
+    live[1].update(id=MARKER, role="user")
+    result = await read(fleet_factory(), after=MARKER if by_id else BASE + 1, turn_slice=True)
+    assert result["turn_done"]
+    assert result["turn_attribution"] == ("correlated" if by_id else "timestamp_cursor")
+    assert result["_turn_slice"]["complete"]
+    assert [item["id"] for item in result["_turn_slice"]["items"]] == [m["id"] for m in live[2:]]
+    assert ARCHIVE not in mock.channels()
+
+
+async def test_wait_sees_earlier_echo(mock, fleet_factory):
+    paged(mock)[0].update(id=MARKER, role="user")
+    result = await service.session_wait(fleet_factory(), "h1", SID, after=MARKER, timeout_s=1)
+    assert result["turn_done"] and result["turn_attribution"] == "correlated"
+
+
+async def test_echo_readback_sees_original_prompt(mock, fleet_factory):
+    live = paged(mock)
+    live[0] = dict(large("request"), role="user", id=MARKER)
+    client = fleet_factory().client("h1")
+    state = await service._live_state(client, SID, "claude", mock.metas[SID])
+    assert state["messages"][0] == live[0]
+    marker = await service._find_turn_marker(client, SID, "claude", MARKER, None, tries=1)
+    assert marker["marker_source"] == "sent_message"
+    assert not any(channels.is_write(ch) for ch in mock.channels())
+
+
+async def test_budget_and_deep_offset(mock, fleet_factory):
+    live = paged(mock, 5000)
+    live[0].update(role="user", id=MARKER)
+    mock.archives[SID] = [{"id": "past", "content": "old"}]
+    fleet = fleet_factory()
+    page = await read(fleet, index_reading=True, turn_slice=True)
+    index = page["_reading_index"]
+    assert not index["complete"] and index["incomplete_reasons"] == ["archive_budget"]
+    assert len(index["messages"]) <= 3000 and not page["_turn_slice"]["complete"]
+    assert 0 < mock.channels().count(PAGE) <= 25
+    assert ARCHIVE not in mock.channels()
+    page = await read(fleet, offset=2999, index_reading=True)
+    assert [m["id"] for m in page["messages"]][:1] == ["r1981"] or len(page["messages"]) == 1
+    assert page["messages"][-1]["id"] == "r2000"
+    next_page = await read(fleet, offset=page["next_offset"], index_reading=True)
+    assert next_page["messages"][-1]["id"] == f'r{4999 - page["next_offset"]}'
+    last = await read(fleet, offset=4999, index_reading=True)
+    assert [m["id"] for m in last["messages"]] == ["past", MARKER]
+    assert last["next_offset"] is None and not last["_reading_index"]["complete"]
+
+
+@pytest.mark.parametrize("bad", [
+    {"before": True}, {"before": -1}, {"total": 5}, {"total": 251.0}, {"key": ""}, {"key": 1}, None,
+])
+async def test_bad_marker_never_confirms_history(mock, fleet_factory, bad):
+    paged(mock)
+    state = mock.history({"sessionId": SID}, state=True)
+    first = state["messages"][0]
+    first["remotePage"] = dict(first["remotePage"], **bad) if bad else None
+    mock.handlers[STATE] = lambda p: state
+    page = await read(fleet_factory(), index_reading=True, turn_slice=True)
+    assert page["_reading_index"]["incomplete_reasons"] == ["archive_unconfirmed"]
+    assert page["next_offset"] is not None and not page["_turn_slice"]["complete"]
+    assert PAGE not in mock.channels() and ARCHIVE not in mock.channels()
+
+
+@pytest.mark.parametrize("fault", ["start", "end", "hasMore", "count", "duplicate", "overlap", "missing"])
+async def test_bad_page_never_deactivates_unseen_rows(mock, fleet_factory, controller_context, fault):
+    live = paged(mock)
+    journal = controller_context[0]
+    old = session_reading.index_messages(live, complete=True)
+    session_reading.observe(journal, READER, {"host": "h1", "session_id": SID,
+                                             "messages": [], "_reading_index": old})
+
+    def broken(params):
+        page = mock.history(params)
+        if fault == "count":
+            page["messages"].pop()
+        elif fault in ("duplicate", "overlap"):
+            page["messages"][0]["id"] = "r250" if fault == "overlap" else page["messages"][1]["id"]
+        elif fault == "missing":
+            raise ValueError("Earlier history unavailable. Reopen the original transcript.")
+        else:
+            page[fault] = 0
+        return page
+
+    mock.handlers[PAGE] = broken
+    page = await read(fleet_factory(), index_reading=True)
+    reading = session_reading.observe(journal, READER, page)["reading"]
+    assert reading["known_count"] == len(live)
+    assert not reading["complete"] and reading["incomplete_reasons"] == ["archive_unconfirmed"]
+    assert ARCHIVE not in mock.channels()
+
+
+@pytest.mark.parametrize("twice", [False, True])
+async def test_stale_version_restarts_only_once(mock, fleet_factory, twice):
+    paged(mock)
+
+    def change(params):
+        if twice or mock.channels().count(PAGE) == 1:
+            paged(mock, 185)[-1]["id"] = "replacement"
+        return mock.history(params)
+
+    mock.handlers[PAGE] = change
+    page = await read(fleet_factory(), index_reading=True)
+    assert mock.channels().count(STATE) == 2
+    assert page["messages"][-1]["id"] == "replacement"
+    assert page["_reading_index"]["complete"] is not twice
+    if twice:
+        assert mock.channels().count(PAGE) == 2
+        assert page["_reading_index"]["incomplete_reasons"] == ["archive_unconfirmed"]
+        assert page["next_offset"] is not None
+    else:
+        assert len(page["_reading_index"]["messages"]) == 185
+
+
+async def test_reply_detail_restores_structured_verdict_and_tool(mock, fleet_factory):
+    live = paged(mock, 2)
+    live[0] = {"id": "tool", "toolName": "Read", "input": {}, "result": "a" * 9500}
+    live[1] = large("試💡" * 2400 + VERDICT)
+    result = await read(fleet_factory(), include_tools=True, max_chars=40000, max_message_chars=20000)
+    assert task_core.review_verdict(result, "abc", "def")["verdict"] == "pass"
+    assert result["messages"][0]["text"].endswith(live[0]["result"])
+    details = [f["params"] for f in mock.invokes if f["channel"] == PAGE]
+    assert details[0]["before"] == 2 and details[0]["detail"] == 0
+    assert details[1]["detail"] in range(65533, 65537)
+
+
+@pytest.mark.parametrize("fault", ["unavailable", "invalid", "id", "offset", "oversize", "stale", "index"])
+async def test_failed_detail_is_visibly_clipped_and_not_indexed(mock, fleet_factory, fault):
+    live = paged(mock, 1)
+    live[0] = large(VERDICT + "\nBAT-STATUS: MILESTONE\n" + "x" * 5000)
+    if fault == "unavailable":
+        mock.unavailable_rows.add((SID, 0))
+    elif fault == "oversize":
+        live[0]["attachment"] *= 5
+    elif fault == "stale":
+        def replaced(params):
+            raise ValueError("History changed. Reload the session.")
+        mock.handlers[PAGE] = replaced
+    elif fault == "index":
+        state = mock.history({"sessionId": SID}, state=True)
+        state["messages"][0]["remoteDetail"]["index"] = False
+        mock.handlers[STATE] = lambda p: state
+    else:
+        text = "{" if fault == "invalid" else json.dumps({"id": "other", "content": VERDICT})
+        mock.handlers[PAGE] = lambda p: {"text": text, "done": True, "next": 0 if fault == "offset" else len(text)}
+    result = await read(fleet_factory(), max_message_chars=10000, index_reading=True, turn_slice=True)
+    assert task_core.review_verdict(result, "abc", "def")["reason"] == "final_message_truncated"
+    assert task_core.classify_read(dict(result, turn_done=True)) == "continue"
+    assert not result["_turn_slice"]["complete"]
+    assert not result["_reading_index"]["complete"] and not result["_reading_index"]["messages"]
+    assert mock.channels().count(STATE) == (2 if fault == "stale" else 1)
+
+
+async def test_snapshot_and_first_prompt_across_windows(mock, fleet_factory):
+    live = paged(mock)
+    live[0].update(role="user", content="original")
+    live[-3].update(role="user", content="subsequent")
+    live[-1] = dict(large("a" * 5000 + "\nBAT-STATUS: NEED-HUMAN decide"), id="last")
+    c = fleet_factory().client("h1")
+    snap = await triage.session_snapshot(c, {"id": SID}, mock.metas[SID], tail=40)
+    assert triage.classify_messages(snap["messages"])["state"] == "waiting_question"
+    assert await lifecycle._first_user_prompt(c, SID, snap["messages"]) == "original"
+    mock.unavailable_rows.add((SID, 130))
+    assert await lifecycle._first_user_prompt(c, SID, snap["messages"]) is None
+
+
+async def test_byte_bound_does_not_hide_tail(mock, fleet_factory):
+    live = paged(mock, 8)
+    for row in live:
+        row["attachment"] = "a" * 380000
+    snap = await triage.session_snapshot(fleet_factory().client("h1"), {"id": SID}, mock.metas[SID], tail=5)
+    assert [m["id"] for m in snap["messages"]] == [m["id"] for m in live[-5:]]
+
+
+async def test_quota_and_plan_use_reconstructed_reply(mock, fleet_factory):
+    live = paged(mock, 1)
+    fleet = fleet_factory()
+    live[0] = large("a" * 5000 + "\n" + PLAN)
+    result = await lifecycle.fanout_from_plan(fleet, "h1", SID, dry_run=True)
+    assert result["plan"][0]["prompt"] == "build"
+    live[0] = large("quota exhausted")
+    assert await lifecycle._quota_stopped(fleet, "h1", SID)
+
+
+async def test_preview_cannot_supply_plan_status_or_quota(mock, fleet_factory):
+    live = paged(mock, 1)
+    fleet = fleet_factory()
+    mock.unavailable_rows.add((SID, 0))
+    live[0] = large(PLAN + "\n" + "a" * 3500 + "\nBAT-STATUS: MILESTONE\nquota exhausted")
+    with pytest.raises(BatError):
+        await lifecycle.fanout_from_plan(fleet, "h1", SID, dry_run=True)
+    snap = await triage.session_snapshot(fleet.client("h1"), {"id": SID}, mock.metas[SID])
+    cls = triage.classify_messages(snap["messages"])
+    assert cls["source"] != "marker" and cls["state"] != "quota_exhausted"
+    assert not await lifecycle._quota_stopped(fleet, "h1", SID)
+
+
+async def test_review_requires_actual_first_turn(mock, fleet_factory):
+    live = paged(mock)
+    live[0]["role"] = "user"
+    live[-2].update(role="user", content="REVIEW-CANDIDATE: abc def")
+    task = {"host": "h1", "reviewer_session_id": SID, "review_commit": "abc", "review_tree": "def"}
+    adapter = BatTaskAdapter(fleet_factory())
+    assert not (await adapter.read(task, SID, None))["first_turn_proven"]
+    live[0]["role"] = "assistant"
+    assert (await adapter.read(task, SID, None))["first_turn_proven"]
+    mock.unavailable_rows.add((SID, 130))
+    assert not (await adapter.read(task, SID, None))["first_turn_proven"]
+
+
+async def test_fallback_reaches_beginning_or_refuses_gap(mock, fleet_factory):
+    paged(mock)
+    adapter = BatTaskAdapter(fleet_factory())
+    history = await adapter._history_for_fallback({"host": "h1"}, SID)
+    assert history.splitlines() == [f"assistant: reply {i}" for i in range(251)]
+    mock.unavailable_rows.add((SID, 130))
+    with pytest.raises(RuntimeError, match="incomplete"):
+        await adapter._history_for_fallback({"host": "h1"}, SID)

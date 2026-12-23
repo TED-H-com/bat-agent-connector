@@ -321,3 +321,20 @@ def test_normalization_only_retains_public_text_and_skips_malformed_timestamps()
     ])
     assert [m['text'] for m in rows] == ['public response', 'safe']
     assert omitted == 1
+
+
+@pytest.mark.parametrize("missing", [True, False])
+async def test_capture_pages_live_rows_and_discloses_a_gap(ready, mock, missing):
+    mock.paged_sessions.add(SID)
+    mock.archives[SID] = []
+    mock.states[SID]["messages"] = [msg(i) for i in range(250)]
+    if missing:
+        mock.unavailable_rows.add((SID, 129))
+    await ready.session_archive.capture("h1", SID)
+    page = read(ready, offset=119, last_n=2)
+    assert page["coverage"]["source_end_observed"] is not missing
+    if missing:
+        assert page["coverage"]["reason"] == "archive_unconfirmed"
+        assert page["coverage"]["omitted_messages"] == 130
+    else:
+        assert [m["id"] for m in page["messages"]] == ["msg-129", "msg-130"]
