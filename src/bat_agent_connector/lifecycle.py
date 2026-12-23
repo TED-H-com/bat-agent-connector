@@ -322,7 +322,10 @@ async def _first_user_prompt(c, sid: str, fallback_msgs: list[dict]) -> str | No
         for role, t in _texts(msgs):
             if role == "user":
                 return t
-    for message in await live_history.beginning(c, sid, fallback_msgs, archive_checked=archive_checked):
+    first = await live_history.beginning(
+        c, sid, fallback_msgs, archive_checked=archive_checked,
+        found=lambda m: _role(m) == "user" and bool(_msg_text(m)))
+    for message in first:
         if _role(message) == "user" and (text := _msg_text(message)):
             return None if live_history.preview(message) else text
     return None

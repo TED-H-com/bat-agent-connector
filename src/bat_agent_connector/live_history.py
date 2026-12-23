@@ -376,12 +376,40 @@ async def read(
         return history
 
 
-async def beginning(client, sid, recent, *, archive_checked=True):
-    """Resolve a snapshot's first user turn only within its original version."""
+async def beginning(client, sid, recent, *, archive_checked=True, found=None):
+    """Resolve a snapshot's first user turn only within its original version.
+
+    Reads upward from the oldest page with the snapshot's page key, so a long session
+    needs only its first pages. Stops at the first row ``found`` accepts.
+    """
     if not recent or "remotePage" not in recent[0]:
         return recent
     marker = recent[0]["remotePage"]
-    if not archive_checked or not isinstance(marker, dict) or not marker.get("key"):
+    if not archive_checked or not _marker(marker):
         return []
-    history = await read(client, sid, details=lambda h: (m for m in h.rows if m.get("role") == "user"))
-    return history.rows if not history.incomplete and history.key == marker["key"] else []
+    found = found or (lambda row: row.get("role") == "user")
+    key, total = marker["key"], marker["total"]
+    budget, rows, ids = _Budget(), {}, {}
+    oldest: list[dict] = []
+    try:
+        for start in range(0, total, PAGE_ROWS):
+            end = min(total, start + PAGE_ROWS)
+            if not await _fill(client, sid, key, start, end, {}, rows, ids, budget):
+                return []
+            for index in range(start, end):
+                row = rows[index]
+                if row.get("role") == "user" and preview(row):
+                    row = await _detail(client, sid, key, index, row, budget) or row
+                oldest.append(row)
+                if found(row):
+                    return _clipped(oldest)
+    except (BatError, _Unconfirmed):
+        return []
+    return _clipped(oldest)
+
+
+def _clipped(rows):
+    for row in rows:
+        if preview(row):
+            _clip_preview(row)
+    return rows

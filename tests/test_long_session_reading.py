@@ -1,7 +1,9 @@
 """Long paged sessions: every page is reachable and the reading index grows per page key."""
 from __future__ import annotations
 
-from bat_agent_connector import session_reading
+import pytest
+
+from bat_agent_connector import lifecycle, session_reading, triage
 from tests import test_api_v1 as api
 from tests.operation_helpers import settle_operations
 
@@ -163,6 +165,20 @@ async def test_position_older_than_3000_rows_is_restored(served, mock):
     assert position["message_id"] == "r1000" and position["page_offset"] == ROWS - 1 - 1000
     restored = await reader.read(offset=position["page_offset"])
     assert restored["messages"][-1]["id"] == "r1000"
+
+
+@pytest.mark.parametrize("first", [0, 130])
+async def test_first_prompt_of_a_long_session_needs_few_requests(mock, fleet_factory, first):
+    live = paged(mock)
+    live[first].update(role="user", content="original request")
+    live[-5].update(role="user", content="later request")
+    client = fleet_factory().client("h1")
+    snap = await triage.session_snapshot(client, {"id": SID}, mock.metas[SID], tail=80)
+    mock.invokes.clear()
+    assert await lifecycle._first_user_prompt(client, SID, snap["messages"]) == "original request"
+    # One legacy archive probe, then the oldest page(s) only.
+    assert mock.channels().count(PAGE) == (1 if first < 120 else 2)
+    assert len(mock.channels()) <= 3
 
 
 async def test_index_offsets_stay_compatible_with_a_previous_release(served, mock):

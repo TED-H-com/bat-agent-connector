@@ -266,7 +266,8 @@ async def test_snapshot_and_first_prompt_across_windows(mock, fleet_factory):
     snap = await triage.session_snapshot(c, {"id": SID}, mock.metas[SID], tail=40)
     assert triage.classify_messages(snap["messages"])["state"] == "waiting_question"
     assert await lifecycle._first_user_prompt(c, SID, snap["messages"]) == "original"
-    mock.unavailable_rows.add((SID, 130))
+    # The first prompt is read from the oldest page; a row it cannot read there refuses an answer.
+    mock.unavailable_rows.add((SID, 60))
     assert await lifecycle._first_user_prompt(c, SID, snap["messages"]) is None
 
 
@@ -841,7 +842,10 @@ async def test_skipped_tail_preserves_the_version_for_beginning(mock, fleet_fact
     assert history.skipped and not history.before
     tail = history.tail(120)
     assert tail[0]["remotePage"]["key"] == history.key
-    assert not await live_history.beginning(client, SID, tail)
+    # The beginning is read from the oldest page of the same version.
+    mock.invokes.clear()
+    assert [m["id"] for m in await live_history.beginning(client, SID, tail)] == ["r0"]
+    assert mock.channels() == [PAGE]
 
 
 async def test_detail_cannot_supply_a_page_marker(mock, fleet_factory):
