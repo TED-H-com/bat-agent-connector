@@ -26,7 +26,7 @@ from bat_agent_connector import pm_workload as workload
 from bat_agent_connector import pm_workload_sources as workload_sources
 from bat_agent_connector.operations import OperationError
 from tests.operation_helpers import settle_operations
-from tests.test_checkpoints import snapshot
+from tests.test_checkpoints import bat_writes, snapshot
 from tests.test_pm_lifecycle import decide
 from tests.test_pm_package_handoff import fixed as fixed_fixture
 from tests.test_pm_package_handoff import pm, ready, revoke, world  # noqa: F401
@@ -223,3 +223,24 @@ async def test_repair_requires_native_turn_identity(repair_ready, agent):
     with pytest.raises(OperationError, match="agent must be claude or codex") as caught:
         rules.sources(ops, OWNER, w["workspace_id"], rule, baseline)
     assert (caught.value.code, caught.value.status) == ("INVALID_PARAMS", 422)
+
+
+async def assert_repair_refusal(w, mock, code):
+    ops, env = w['d'].ops, request(w)
+    parent = await advance(w, ops.create(OWNER, **env)[0])
+    current = view(w, parent)
+    assert (parent['status'], parent['result']['outcome']) == ('succeeded', 'no_runtime_started')
+    assert not current['capacity_held']
+    child = ops.get(current['child']['operation_id'])
+    assert (child['status'], child['error_code']) == ('failed', code)
+    assert [(s['name'], s['status']) for s in child['steps']] == [('source.resolve', 'failed')]
+    assert ops.create(OWNER, **env)[1] is False
+    with pytest.raises(OperationError) as caught:
+        ops.create(OWNER, **request(w))
+    assert caught.value.code == 'PM_REPAIR_ALREADY_RESERVED'
+    assert not bat_writes(mock) and not w['runner'].scripts
+
+
+async def test_repair_child_ref_changed_before_start(repair_ready, mock):
+    repair_ready['state']['sha'] = 'b' * 40
+    await assert_repair_refusal(repair_ready, mock, 'REPOSITORY_REF_CHANGED')

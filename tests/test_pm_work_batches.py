@@ -434,3 +434,28 @@ async def test_batch_requires_native_turn_identity(batch_ready, mock, agent):
         batch_ready["d"].ops.create(OWNER, **envelope(batch_ready, [entry]))
     assert (caught.value.code, caught.value.status) == ("INVALID_PARAMS", 422)
     assert not bat_writes(mock)
+
+
+async def assert_batch_refusal(w, mock, env, code):
+    ops = w['d'].ops
+    parent = await advance(w, ops.create(OWNER, **env)[0])
+    entry, = view(w, parent)['entries']
+    assert (parent['status'], parent['result']['outcome']) == ('succeeded', 'dispatch_settled')
+    assert (entry['state'], entry['reason']) == ('dispatch_failed', code)
+    child = ops.get(entry['operation_id'])
+    assert (child['status'], child['error_code']) == ('failed', code)
+    assert [(s['name'], s['status']) for s in child['steps']] == [('source.resolve', 'failed')]
+    assert batches._active(ops, OWNER, parent) == 0
+    assert ops.create(OWNER, **env)[1] is False
+    assert not bat_writes(mock) and not w['runner'].scripts
+    retry = ops.create(OWNER, **{**env, 'idempotency_key': uuid.uuid4().hex})[0]
+    assert retry['operation_id'] != parent['operation_id']
+    again, = view(w, await advance(w, retry))['entries']
+    assert again['operation_id'] != child['operation_id'] and again['reason'] == code
+
+
+async def test_batch_child_ref_changed_before_start(batch_ready, mock):
+    w = batch_ready
+    env = envelope(w, [await selected(w, 'one')])
+    w['state']['sha'] = 'b' * 40
+    await assert_batch_refusal(w, mock, env, 'REPOSITORY_REF_CHANGED')
