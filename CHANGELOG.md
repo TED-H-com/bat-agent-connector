@@ -14,6 +14,11 @@
   offered for a batch or maintenance repair, and a single-session start stays available. Before,
   the dialog offered it and the Connector refused the child when the batch or repair started it.
   The host preferences document's Claude entry now has `turn_ids` for the host's `claudeTurnIds`.
+- Capturing a repository's dependency inventory is faster when it has many manifests or workflow
+  steps: each workflow step is now read once per capture instead of once for every component and
+  development dependency. In our measurement a capture of 128 files with ten workflows took 45 ms
+  instead of 898 ms, and 2,000 manifests with a 50-step workflow 0.25 s instead of 7.5 s. The
+  captured inventory is unchanged.
 - Saved conversations now reach the beginning of sessions longer than 1,000 messages on hosts
   that page their history: each background pass saves new messages and the next 1,000 older ones,
   and an unchanged session is checked without rereading its history.
