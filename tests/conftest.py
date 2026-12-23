@@ -42,7 +42,24 @@ def isolated_dirs(tmp_path, monkeypatch):
         yield tmp_path
     finally:
         git_config.unlink(missing_ok=True)
+        shutil.rmtree(git_config.with_name(git_config.name + ".home"), ignore_errors=True)
         shutil.rmtree(tmp_path, ignore_errors=True)
+
+
+def git_home_argv() -> tuple[str, ...]:
+    """An ``env`` prefix whose HOME holds only this test's Git configuration.
+
+    Host scripts drop inherited ``GIT_*`` variables, so ``GIT_CONFIG_GLOBAL`` no longer reaches their Git;
+    the user's own Git configuration must not reach it either.
+    """
+    config = os.environ.get("GIT_CONFIG_GLOBAL")
+    if not config:
+        return ()
+    home = Path(config).with_name(Path(config).name + ".home")
+    if not home.is_dir():
+        (home / ".config").mkdir(parents=True)
+        (home / ".gitconfig").symlink_to(config)
+    return ("env", f"HOME={home}", f"XDG_CONFIG_HOME={home / '.config'}")
 
 
 @pytest.fixture

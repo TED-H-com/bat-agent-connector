@@ -30,7 +30,7 @@ from bat_agent_connector.channels import GUARDED_CHANNELS, ORCHESTRATE_CHANNELS,
 from bat_agent_connector.errors import ResourceReadOnly
 from bat_agent_connector.operations import OperationError
 from bat_agent_connector.task_daemon import TaskDaemon
-from tests.conftest import build_checkpoint_repo, make_config
+from tests.conftest import build_checkpoint_repo, git_home_argv, make_config
 from tests.operation_helpers import settle_operations
 
 MANUAL = "sess-claude-0001"
@@ -57,13 +57,13 @@ class LocalRunner:
         # runtime is distinguishable from the audit observer's launch overhead.
         observer = sys.modules.get("managed_upgrade_observer")
         if observer is None:
-            return await checkpoints._run(("sh", "-c", script), timeout_s)
+            return await checkpoints._run((*git_home_argv(), "sh", "-c", script), timeout_s)
         started = time.monotonic()
         call = {"call_id": time.monotonic_ns(), "script_chars": len(script),
                 "sha256": hashlib.sha256(script.encode()).hexdigest()}
         observer.record("host.call.start", **call)
         try:
-            return await checkpoints._run(("sh", "-c", script), timeout_s)
+            return await checkpoints._run((*git_home_argv(), "sh", "-c", script), timeout_s)
         finally:
             observer.record("host.call.end", duration_s=round(time.monotonic() - started, 6), **call)
 

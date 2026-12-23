@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Continuing from a checkpoint no longer lets Git variables inherited from the host's login
+  shell, such as `GIT_DIR`, send the new copy's writes into the person's repository. The clone's
+  lock file is no longer emptied when it is opened, and a lock path that is a symbolic link is
+  refused.
+- Creating a work package now records where each host's Git runs when it is accepted, as other
+  actions that read a host already do, so a later change of that host's Git setting stops it with
+  `GIT_EXECUTION_LOCATION_CHANGED` instead of reading from the new place. Work packages accepted by
+  an earlier release keep the rule that they read only over SSH.
+
 ## 0.2.21 / Desktop 0.1.17 (2026-12-23)
 
 - Every Python helper the Connector runs on a host now ignores the account's home directory and

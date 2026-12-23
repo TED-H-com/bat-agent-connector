@@ -18,6 +18,8 @@ from .config import git_transport
 from .operations import NeedsAttention, StepFailed, _canonical
 
 LOCAL_GIT_REASONS = frozenset({"local_git_not_enabled", "local_git_platform_unsupported", "local_git_tools_missing"})
+# Change when local execution changes its behavior: earlier local bindings then fail closed.
+LOCAL_RUNNER = "posix-1"
 _EXECUTION = contextvars.ContextVar("host_git_execution", default=None)
 
 
@@ -72,9 +74,12 @@ class HostGitRunner:
         relevant = {"transport": transport, "host_identity": identity,
                     "alias": self._ssh.aliases.get(host) if transport == "ssh" else None,
                     "managed_roots": list(configured.managed_roots)}
+        # SSH bindings stay byte-identical. A local binding names the runner that
+        # executes it, so one frozen before local execution existed never matches.
+        marker = {"runner": LOCAL_RUNNER} if transport == "local" else {}
         return {"transport": transport, "host_identity": identity,
                 "installation_id": self._installation_id, "server_id": self._server_id,
-                "config_digest": _digest(relevant)}
+                "config_digest": _digest({**relevant, **marker}), **marker}
 
     def execution_binding(self, host):
         # Use the frozen construction snapshot, rather than mutable Fleet objects.
@@ -192,6 +197,7 @@ HOST_EFFECT_ACTIONS = frozenset({
     "pm.session.quiescence.observe",
     "pm.spec.materialize",
     "pm.roadmap.report.materialize",
+    "pm.work_package.create",
     "repository.continue",
     "session.answer",
     "session.approve_pending",
@@ -287,7 +293,6 @@ JOURNAL_ONLY_ACTIONS = frozenset({
     "pm.work_batch.evidence.record",
     "pm.work_batch.start",
     "pm.work_input.defer",
-    "pm.work_package.create",
     "pm.work_profile.save",
     "pm.workload.capture",
     "pm.workspace.adapter.select",

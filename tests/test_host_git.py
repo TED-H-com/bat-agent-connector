@@ -633,3 +633,102 @@ async def test_pm_session_quiescence_observe_admission_matches_comparable_action
     await ops._execute(quiescence_op["operation_id"])
     assert ops.get(comparable_op["operation_id"])["status"] == ops.get(quiescence_op["operation_id"])["status"] == "needs_attention"
     assert ops.get(comparable_op["operation_id"])["error_code"] == ops.get(quiescence_op["operation_id"])["error_code"] == "GIT_EXECUTION_LOCATION_CHANGED"
+
+
+# Execution bindings as frozen before local bindings named their runner (same arguments as the tests below).
+IDENTITY = {"endpoint_digest": "1b0c0989b711a097ed5d93b1eba8c85b446851998bc8c4ac6b23a8cb783727d9",
+            "fingerprint": "A" * 64, "name": "fixture", "profile_id": "default"}
+FROZEN = {
+    "ssh": {"config_digest": "180a0b8f063b987de22f50174e89f3f6cbf4a12ffb2d81aea7e20bd63d1f95b8",
+            "host_identity": IDENTITY, "installation_id": "fixture-installation", "server_id": "fixture-server",
+            "transport": "ssh"},
+    "local": {"config_digest": "5fc36f541802cd853e81c91ca80a250daf9871343d1b4ad612bed306180e62ea",
+              "host_identity": IDENTITY, "installation_id": "fixture-installation", "server_id": "fixture-server",
+              "transport": "local"},
+}
+
+
+def frozen_runner(mode):
+    return host_git.HostGitRunner(config(mode), {"fixture": "fixture-bat"}, installation_id="fixture-installation",
+                                  server_id="fixture-server")
+
+
+def test_ssh_execution_binding_bytes_are_unchanged():
+    binding = frozen_runner("ssh").execution_binding("fixture")
+    assert json.dumps(binding, sort_keys=True) == json.dumps(FROZEN["ssh"], sort_keys=True)
+
+
+def test_local_execution_binding_names_its_runner():
+    binding = frozen_runner("local").execution_binding("fixture")
+    assert binding["runner"] == host_git.LOCAL_RUNNER == "posix-1"
+    relevant = {"transport": "local", "host_identity": IDENTITY, "alias": None, "managed_roots": [],
+                "runner": "posix-1"}
+    assert binding["config_digest"] == host_git._digest(relevant) != FROZEN["local"]["config_digest"]
+
+
+@pytest.mark.parametrize("mode", ["ssh", "local"])
+async def test_binding_frozen_before_local_runner_marker(operations, monkeypatch, mode):
+    """A local binding admitted before local execution existed never executes; an SSH one still does."""
+    ops = operations
+    calls = []
+    async def run(argv, timeout_s):
+        calls.append(argv)
+        return "fixed-evidence"
+    monkeypatch.setattr(checkpoints, "_run", run)
+    runner = frozen_runner(mode)
+    ops.context["git_runner"] = runner
+    async def handler(ctx):
+        async def effect():
+            return {"evidence": await ops.context["git_runner"].run("fixture", "fixed-script")}
+        return await ctx.step("git-effect", effect)
+    op = create(ops, handler)
+    refs = op["external_refs"]
+    refs["admission_binding"]["git_execution"] = {"fixture": FROZEN[mode]}
+    with ops.journal.tx():
+        ops.db.execute("UPDATE operations SET external_refs=? WHERE operation_id=?",
+                       (json.dumps(refs), op["operation_id"]))
+    with host_git.execution(ops, op["operation_id"]):
+        if mode == "local":
+            with pytest.raises(NeedsAttention) as refused:
+                host_git.require_execution("fixture")
+            assert refused.value.code == "GIT_EXECUTION_LOCATION_CHANGED"
+        else:
+            host_git.require_execution("fixture")
+    await ops._execute(op["operation_id"])
+    result = ops.get(op["operation_id"])
+    if mode == "local":
+        assert result["status"] == "needs_attention" and result["error_code"] == "GIT_EXECUTION_LOCATION_CHANGED"
+        assert calls == []
+    else:
+        assert result["status"] == "succeeded" and len(calls) == 1
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+async def test_work_package_creation_binds_its_host_reads(operations, legacy):
+    """Creating a work package reads the specification sources on the host, so admission freezes the location."""
+    ops = operations
+    runner = frozen_runner("local")
+    ops.context["git_runner"] = runner
+    allowed = []
+    async def handler(ctx):
+        async def read():
+            host_git.require_execution("fixture")
+            allowed.append("fixture")
+            return {"read": True}
+        return await ctx.step("pm.package.sources", read)
+    ops.register(ActionDef("pm.work_package.create", "manage", "Fixture work package", handler))
+    op, _ = ops.create(api_auth.Principal("fixture-operator", frozenset({"manage"})), action="pm.work_package.create",
+                       target={"host": "fixture"}, idempotency_key=f"package-{legacy}")
+    admitted = (op["external_refs"].get("admission_binding") or {}).get("git_execution")
+    if legacy:  # admitted by an earlier release without a binding: the SSH-only rule still applies
+        with ops.journal.tx():
+            ops.db.execute("UPDATE operations SET external_refs=NULL WHERE operation_id=?", (op["operation_id"],))
+    await ops._execute(op["operation_id"])
+    result = ops.get(op["operation_id"])
+    if legacy:
+        assert result["status"] == "needs_attention" and result["error_code"] == "GIT_EXECUTION_LOCATION_CHANGED"
+        assert "SSH location" in result["status_reason"] and allowed == []
+    else:
+        assert (result["status"], result["error_code"], allowed) == ("succeeded", None, ["fixture"]), result["status_reason"]
+    assert admitted == {"fixture": runner.execution_binding("fixture")}
+    assert host_git.action_class("pm.work_package.create") == "host_effect"

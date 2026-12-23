@@ -59,6 +59,10 @@ PREPARE_REFUSALS = {
         "Check the destination first, then start a new checkpoint.continue operation with a new idempotency key "
         "to use a new staging path."),
 }
+FILTER_REFUSAL = (
+    "The checkpoint's commit asks Git to run a content filter, such as Git LFS, in its .gitattributes. Git on this "
+    "computer never runs filters, so the new worktree would hold placeholder files instead of the content. "
+    "Continue this repository on an SSH host, or from a commit without content filters.")
 _SESSION_NS = uuid.UUID("6f1c9a52-3d4e-4b8a-9c1d-2e7f5a8b0c3d")
 _clone_locks: dict[tuple[str, str], asyncio.Lock] = {}
 _LOCKED_CHECK = contextvars.ContextVar("git_locked_check", default=None)
@@ -431,24 +435,51 @@ def target_clone(managed_roots, host: str, repo_root: str) -> tuple[str, bool]:
     return clone_path(managed_roots[0], host, root), False
 
 
+def local_transport(runner, host: str) -> bool:
+    """Whether the runner's frozen binding executes this host's Git on this computer."""
+    binding = getattr(runner, "execution_binding", None)
+    location = binding(host) if callable(binding) else None
+    return isinstance(location, dict) and location.get("transport") == "local"
+
+
+# Every inherited Git variable is dropped first: GIT_DIR, GIT_INDEX_FILE or GIT_CONFIG_PARAMETERS from a login
+# shell would otherwise send the clone's writes into the person's repository or add configured programs.
+_DROP_GIT_ENV = "for v in $(env | sed -n 's/^\\(GIT_[A-Za-z0-9_]*\\)=.*/\\1/p'); do unset \"$v\"; done"
+_LOCK = ('test ! -L "$dest.batc-lock" || { echo "lock path is a symbolic link: $dest.batc-lock" >&2; exit 3; }; '
+         'exec 9>>"$dest.batc-lock"; flock -w 600 9 || { echo "another prepare of $dest is still running" >&2; exit 75; }')
+# On this computer, Git reads no system or user configuration, runs no hook, filter, fsmonitor or lazy fetch,
+# and reaches only local paths. env(1) starts the Git executable, not this shell function, and the lock
+# descriptor stays with the script rather than with Git's children.
+_STRICT_GIT = ("git() { env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1 GIT_NO_LAZY_FETCH=1 "
+               "GIT_NO_REPLACE_OBJECTS=1 GIT_TERMINAL_PROMPT=0 git -c core.hooksPath=/dev/null -c core.fsmonitor=false "
+               "-c gc.auto=0 -c maintenance.auto=false -c protocol.allow=never -c protocol.file.allow=always "
+               '"$@" 9>&-; }')
+
+
 def prepare_script(src: str, dest: str, worktree: str, branch: str, commit: str, tmp: str,
-                   same_clone: bool = False) -> str:
+                   same_clone: bool = False, *, strict: bool = False) -> str:
     """Idempotent: clone (once), fetch the commit (if missing), add the worktree (once), print HEAD and dirt.
 
     The person's repository is only read: ``git clone`` and ``git fetch`` read it. The clone's origin becomes the
     source's own origin only when that is a network URL (credentials stripped); a local-path origin is removed, so
     nothing pushed from the clone can land in a person's folder. One script runs per clone at a time (``flock`` on
-    the host, when available): a re-run after a lost SSH reply waits for a first run that is still going.
+    the host, when available): a re-run after a lost SSH reply waits for a first run that is still going. The lock
+    file is opened for appending, never truncated, and a lock path that is a symbolic link is refused.
     Preparation never removes existing staging content. Cleanup separately reviews exact recorded temporary paths
     against creation markers and its other checks; half-built copies without markers remain unknown.
     A destination that appears during cloning also leaves the staged copy for inspection.
     ``same_clone``: the source is already inside this managed clone, so there is nothing to clone or fetch.
+    ``strict`` (Git on this computer): ``flock`` is required, Git runs isolated from configuration and programs,
+    and a checkpoint commit whose ``.gitattributes`` request a content filter is refused, because the filter would
+    not run and the worktree would hold its stored placeholder files instead of the content.
     """
     q = shlex.quote
+    clone = ('  git clone --quiet --origin origin --no-checkout --no-hardlinks --template= "$src" "$tmp"' if strict else
+             '  git clone --quiet --origin origin --no-checkout --no-hardlinks "$src" "$tmp"')
     clone_steps = [] if same_clone else [
         'if [ ! -e "$dest" ] && [ ! -L "$dest" ]; then',
         '  test ! -e "$tmp" && test ! -L "$tmp" || { echo "error CHECKPOINT_STAGING_RETAINED"; exit 0; }',
-        '  git clone --quiet --origin origin --no-checkout --no-hardlinks "$src" "$tmp"',
+        clone,
         '  url=$(git -C "$src" config --get remote.origin.url || true)',
         '  case "$url" in https://*|http://*|ssh://*|git@*) url=$(printf %s "$url" | sed -E "s#^(https?://)[^/@]*@#\\1#");; *) url="";; esac',
         '  if [ -n "$url" ]; then git -C "$tmp" remote set-url origin "$url"; else git -C "$tmp" remote remove origin; fi',
@@ -461,11 +492,20 @@ def prepare_script(src: str, dest: str, worktree: str, branch: str, commit: str,
     source_check = [] if same_clone else [
         'test "$(git -C "$dest" config --get batc.source)" = "$src" || { echo "clone belongs to another source" >&2; exit 3; }',
     ]
+    lock = ([_STRICT_GIT, 'command -v flock >/dev/null 2>&1 || { echo "flock is required" >&2; exit 3; }', _LOCK]
+            if strict else [f"if command -v flock >/dev/null 2>&1; then {_LOCK}; fi"])
+    filters = [
+        # Exit 1 is "no match"; anything else is a failed read, never a pass.
+        "set +e; git -C \"$dest\" grep -q -e 'filter=' \"$sha\" -- ':(glob)**/.gitattributes'; rc=$?; set -e",
+        'case $rc in 0) echo "error CHECKPOINT_FILTER_UNSUPPORTED"; exit 0;; 1) ;; '
+        '*) echo "cannot read the checkpoint attributes" >&2; exit 3;; esac',
+    ] if strict else []
     return "\n".join([
         "set -eu",
+        _DROP_GIT_ENV,
         f"src={q(src)}; dest={q(dest)}; wt={q(worktree)}; br={q(branch)}; sha={q(commit)}; tmp={q(tmp)}",
         'mkdir -p "$(dirname "$dest")"',
-        'if command -v flock >/dev/null 2>&1; then exec 9>"$dest.batc-lock"; flock -w 600 9 || { echo "another prepare of $dest is still running" >&2; exit 75; }; fi',
+        *lock,
         *clone_steps,
         'test "$(git -C "$dest" config --get batc.managed-clone)" = true || { echo "not a connector clone: $dest" >&2; exit 3; }',
         *source_check,
@@ -474,6 +514,7 @@ def prepare_script(src: str, dest: str, worktree: str, branch: str, commit: str,
         " || git -C \"$dest\" fetch --quiet --no-tags \"$src\" '+refs/heads/*:refs/batc/source/*'",
         "fi",
         'git -C "$dest" cat-file -e "$sha^{commit}"',
+        *filters,
         'if ! git -C "$dest" worktree list --porcelain | grep -Fxq "worktree $wt"; then',
         '  if git -C "$dest" show-ref --verify --quiet "refs/heads/$br"; then git -C "$dest" worktree add --quiet "$wt" "$br"',
         '  else git -C "$dest" worktree add --quiet -b "$br" "$wt" "$sha"; fi',
@@ -748,13 +789,16 @@ async def _run_continue(ctx: OpContext) -> dict:
         async with lock:
             ctx.require_controller()
             out = await runner.run(host, prepare_script(cp["repo_root"], dest, worktree, branch, cp["commit_sha"],
-                                                        staging, same_clone=same_clone))
+                                                        staging, same_clone=same_clone,
+                                                        strict=local_transport(runner, host)))
         lines = out.splitlines()
         for line in lines:
             if line.startswith("error "):
                 code, _, detail = line[6:].partition(" ")
                 if code in PREPARE_REFUSALS:
                     ctx.set_refs(retained_staging_path=staging)
+                if code == "CHECKPOINT_FILTER_UNSUPPORTED":
+                    raise StepFailed("CHECKPOINT_FILTER_UNSUPPORTED", FILTER_REFUSAL)
                 raise StepFailed(code, PREPARE_REFUSALS.get(code, f"{code} {detail}".strip()))
         if len(lines) < 2 or not SHA.fullmatch(lines[-2]):
             raise StepFailed("GIT_FAILED", "the worktree script did not report its HEAD")

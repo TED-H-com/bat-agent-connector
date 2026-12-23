@@ -26,7 +26,9 @@ The connection source makes no changes to Git helpers or platform enablement.
 
 The binding records the logical host's name, endpoint digest, pin and profile, transport,
 managed-root/SSH-alias configuration digest, central server ID, and installation
-ID when available. The central server ID is not a BAT incarnation ID; the upstream
+ID when available. A local binding also names its runner (`runner: "posix-1"`, inside the
+digest); SSH bindings stay byte-identical, so a local binding frozen before local execution
+existed needs attention instead of running. The central server ID is not a BAT incarnation ID; the upstream
 identity limitation below still applies. Final gates compare those frozen IDs
 with current central metadata as well as the current configuration. A changed binding needs attention and
 cannot redirect an old SSH intent to local execution. Completed step receipts
@@ -35,6 +37,9 @@ so an unavailable transport cannot terminalize an uncertain effect. Indirect
 workspace/repository operations that do not yet name
 a host conservatively freeze the configured host inventory at admission; changing
 one of those locations blocks new effects until the original binding is restored.
+`pm.work_package.create` reads specification sources on the host, so it is a host-effect
+action with this frozen binding; one admitted by an earlier release without a binding keeps
+the SSH-only rule.
 No operation key, existing payload or journal schema version is rewritten.
 Per-step locations live in an additive `git_execution_steps` table, keyed by
 operation ID and step name and recorded atomically with step admission. Its DDL
@@ -812,14 +817,18 @@ strings heuristically to decide whether a command writes.
 Before enabling local mutation, audit shared checkpoint scripts for symlink/temp
 replacement, config hooks/filters/fsmonitor, Git environment overrides, lazy
 fetch and source mutation. `source_state_script` currently supplies optional-lock
-suppression but no full config-program isolation. `prepare_script` uses inherited
-Git config and makes `flock` optional (`checkpoints.py:429,445`). Local support
+suppression but no full config-program isolation. `prepare_script` drops inherited
+`GIT_*` variables, opens its lock for appending and refuses a symbolic-link lock path on
+every host. For a local binding it requires `flock`, runs Git without system or user
+configuration, hooks, filters, fsmonitor or lazy fetch, and refuses a checkpoint commit
+whose `.gitattributes` request a filter (`CHECKPOINT_FILTER_UNSUPPORTED`). Local support
 must harden or refuse unsafe cases, including an existing unproven temp/clone.
 No source hook/filter/helper may execute, and no lockless fallback is accepted.
 Use a durable cross-process inode lock so restart/readback cannot race a surviving
-child; an in-process mutex alone is insufficient. Review these prerequisites
-before advertising local checkpoints, even though this design commit changes no
-script.
+child; an in-process mutex alone is insufficient. For a local binding, integration
+and publication scripts also take a per-area `flock` on `repo.git/batc-area.lock`; a
+read-back that finds the area busy reports the earlier script as still running. Review
+these prerequisites before advertising local checkpoints.
 
 Linux is the first acceptance target. macOS has POSIX shell/Python `fcntl`, but
 external `flock`, Git features, directory locking and utility flags cannot be
