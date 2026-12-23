@@ -45,6 +45,7 @@ import {parsePullRequest} from "./delivery-input.js";
 import {sessionLabelsPanel, validLabels} from "./session-labels.js";
 import {readArtifactContent} from "./transport/artifact-content.ts";
 import {conversationPanel, readingSummary} from "./conversation.js";
+import {sessionPlacementPanel} from './session-placement.js';
 import {sessionArchivePanel} from './session-archive.js';
 import {composerShortcut} from "./composer-shortcut.js";
 import {treeInteractions} from "./tree-interactions.js";
@@ -443,7 +444,7 @@ function dropKey(scope, namespace) { try { localStorage.removeItem(`batc.key.${n
 async function api(method, path, body, key, collectReceipt, renewalDeadline) {
   const revision=diagnosticRevision, epoch=state.epoch, readHealth=state.health, inventoryRevision=state.health?.inventoryRevision;
   try {
-    const data=await apiRequest(method,path,body,key,collectReceipt);
+    const data=await apiRequest(method, path, {body, key, collectReceipt});
     if(epoch===state.epoch && method==='GET') {
       if (state.health && state.health === readHealth && state.health.inventoryRevision === inventoryRevision) {
         rememberHealthRead(state.health, path, data, {renewalDeadline});
@@ -502,7 +503,7 @@ async function api(method, path, body, key, collectReceipt, renewalDeadline) {
     throw error;
   }
 }
-async function apiRequest(method, path, body, key, collectReceipt) {
+async function apiRequest(method, path, {body, key, collectReceipt, signal} = {}) {
   if (method === "POST") {
     const gate = clientActionGate(state, {post: true});
     if (!gate.allowed) throw clientActionError(gate.reason, t, state.token ? 0 : 401);
@@ -511,14 +512,15 @@ async function apiRequest(method, path, body, key, collectReceipt) {
   const epoch = state.epoch;
   // Source reads survive resume while a view is still loading, too. Readiness
   // gates writes; the shared event reader separately owns its next poll page.
-  const resumable = method === 'GET';
+  // An explicit one-shot read owns its cancellation and cannot replay on resume.
+  const resumable = method === 'GET' && !signal;
   const request = signal => connectorRequest(method, path, body, key, state.token, signal);
   let response;
   try {
     const guard = () => {
       if (epoch !== state.epoch) throw new ApiError(0, "CONNECTION_CHANGED", "Connection changed while the request was in flight");
     };
-    response = !resumable ? await request()
+    response = !resumable ? await request(signal)
       : /^\/events(?:\?|$)/.test(path) ? await retiredRead(request(foregroundReads.signal), foregroundReads.signal)
       : await readThroughResume(request, () => foregroundReads.signal, guard);
   }
@@ -2111,7 +2113,16 @@ async function viewSession(main, host, sid, context = null) {
   const details = disclosure({label: t("session_details_session"), body: metadata, key: `session-details:${connection.namespace}:${host}:${sid}`});
   details.classList.add("workspace-evidence");
   details.dataset.sessionDetails = "";
+  const placement = state.caps?.features?.session_placement?.version === 1 ? sessionPlacementPanel({
+    h, t, when, target: {host, session_id: sid},
+    request: signal => apiRequest("GET", path + "/placement", {signal}),
+    guard: () => {
+      assertView(connection);
+      if (disposed || withdrawn) throw new ApiError(410, 'VIEW_CHANGED', 'View retired');
+    }
+  }) : null;
   const results = inspector({title: t("session_results"), dock: true, overlay: isWorkbench,
+    onClose: () => placement?.clear(),
     historyNavigation: isWorkbench, canReopen: () => !disposed && !withdrawn && readReady, returnFocus: () => openResults});
   const openResults = isWorkbench ? button({variant: "secondary", icon: "panel-right", label: t("session_results"), onClick: () => results.open()})
     : iconButton({icon: "inbox", label: t("session_results"), onClick: () => results.open()});
@@ -2152,7 +2163,7 @@ async function viewSession(main, host, sid, context = null) {
     sessionSection("list-checks", t("checkpoints"), cps.box, cps.action),
     sessionSection("check", t("session_delivery"), result),
     sessionSection("inbox", t("session_sources"), sourcesBody),
-    batSlot, permissionsSlot, labels.box, instructions?.box, observations.box, details);
+    batSlot, permissionsSlot, labels.box, instructions?.box, observations.box, placement?.box, details);
   const supporting = h('div', {}, sessionTools);
   const toolsDisclosure = workResultTools ? disclosure({label: t('session_tools_history'),
     body: h('div'), key: `work-result-tools:${connection.namespace}:${workContext.workspaceId}:${selectedAttempt.attempt_id}`}) : null;
@@ -2624,6 +2635,7 @@ async function viewSession(main, host, sid, context = null) {
     const first = !withdrawn;
     withdrawn = kind;
     archive?.clear();
+    placement?.clear();
     followUp?.suspend();
     fixedResult?.withdraw();
     perspectives?.withdraw();
@@ -2726,7 +2738,7 @@ async function viewSession(main, host, sid, context = null) {
   const syncReady = () => {try {assertView(connection); if (!disposed) updateControls();} catch { /* the view already left */ }};
   const followSync = setTimeout(syncReady, 0);
   const offFollowOnline = onOnline(syncReady);
-  return () => {disposed = true; archive?.dispose(); clearTimeout(followSync); offFollowOnline(); followUp?.dispose(); fixedResult?.dispose(); perspectives?.dispose(); clearTimeout(retryTimer); off(); instructions?.dispose(); batHandoff?.dispose(); conversation.dispose(); mobileLayout?.dispose(); shortcut.dispose();
+  return () => {disposed = true; placement?.clear(); archive?.dispose(); clearTimeout(followSync); offFollowOnline(); followUp?.dispose(); fixedResult?.dispose(); perspectives?.dispose(); clearTimeout(retryTimer); off(); instructions?.dispose(); batHandoff?.dispose(); conversation.dispose(); mobileLayout?.dispose(); shortcut.dispose();
     cps.clear(); results.dispose(); overflow.dispose(); sourcesPanel?.dispose(); wide.removeEventListener("change", syncWide);};
 }
 

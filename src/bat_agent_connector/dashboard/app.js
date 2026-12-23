@@ -13030,6 +13030,30 @@ var init_i18n = __esmMin((() => {
 			load_more: "載入更多",
 			session_untitled: "未命名工作階段",
 			session_details_session: "工作階段詳細資料",
+			placement_title: "此連線設定中的註冊位置",
+			placement_check: "查詢註冊位置",
+			placement_checking: "正在查詢註冊位置…",
+			placement_help: "依序查詢註冊紀錄。結果無法確認視窗是否開啟或代理是否正在執行。",
+			placement_live: "記憶中的註冊",
+			placement_persisted: "已儲存的註冊",
+			placement_ambiguous: "找到多個註冊位置。尚未選定位置。",
+			placement_unregistered: "此連線設定中查無註冊",
+			placement_unsupported: "此主機不支援位置查詢",
+			placement_unaddressable: "此識別碼無法用於位置查詢",
+			placement_unavailable: "無法查詢註冊位置",
+			placement_profile: "連線設定",
+			placement_workspace: "工作區 ID",
+			placement_terminal: "終端機 ID",
+			placement_window: "視窗 ID",
+			placement_timeout: "查詢逾時。",
+			placement_connection_failed: "無法連線至主機。",
+			placement_invalid_reply: "主機回覆格式錯誤。",
+			placement_host_read_failed: "主機無法完成掃描。",
+			placement_negotiation_unavailable: "無法確認主機身分或支援的功能。",
+			placement_host_contract_unsupported: "主機未提供相容的協定。",
+			placement_session_locate_unsupported: "主機未啟用此功能。",
+			placement_changed: "連線或工作階段已變更，請重新確認目標。",
+			placement_access: "目前無法存取此工作階段。",
 			session_tools_history: "更多工具與歷史",
 			session_send_details: "傳送紀錄",
 			session_label_details: "標籤詳細資料",
@@ -14865,6 +14889,30 @@ var init_i18n = __esmMin((() => {
 			load_more: "Load more",
 			session_untitled: "Untitled session",
 			session_details_session: "Session details",
+			placement_title: "Registration locations in this profile",
+			placement_check: "Check registration locations",
+			placement_checking: "Checking registrations…",
+			placement_help: "Registrations are read sequentially. This cannot confirm whether a window is open or an agent is running.",
+			placement_live: "In-memory registration",
+			placement_persisted: "Saved registration",
+			placement_ambiguous: "Multiple registrations. No location selected.",
+			placement_unregistered: "No registration found in this profile",
+			placement_unsupported: "This host does not support location lookup",
+			placement_unaddressable: "This identifier cannot be used for location lookup",
+			placement_unavailable: "Locations could not be checked",
+			placement_profile: "Profile",
+			placement_workspace: "Workspace ID",
+			placement_terminal: "Terminal ID",
+			placement_window: "Window ID",
+			placement_timeout: "The check timed out.",
+			placement_connection_failed: "Could not connect to the host.",
+			placement_invalid_reply: "The host returned an invalid reply.",
+			placement_host_read_failed: "The host could not complete the scan.",
+			placement_negotiation_unavailable: "Could not verify the host identity or features.",
+			placement_host_contract_unsupported: "The host has no compatible protocol.",
+			placement_session_locate_unsupported: "The host has this feature disabled.",
+			placement_changed: "The connection or session changed. Check the target again.",
+			placement_access: "This session is no longer accessible.",
 			session_tools_history: "More tools and history",
 			session_send_details: "Send record",
 			session_label_details: "Label details",
@@ -66064,6 +66112,114 @@ function conversationPanel({ h, t, when, guard, readingActions = null, memory = 
 		}
 	};
 }
+// src/session-placement.js
+function placementMessage(data, target) {
+	if (data?.version !== 1 || data.scope !== "configured_profile" || data.host !== target.host || data.session_id !== target.session_id || typeof data.profile_id !== "string") throw Error();
+	if ([
+		"unsupported",
+		"unaddressable",
+		"unavailable"
+	].includes(data.status)) return "placement_" + data.status;
+	const rows = data.locations;
+	if (data.status !== "available" || data.consistency !== "sequential" || data.atomic !== false || typeof data.observed_at !== "string" || !Number.isFinite(Date.parse(data.observed_at)) || !Array.isArray(rows) || rows.some((row) => row?.profile_id !== data.profile_id || row.terminal_id !== target.session_id || !["persisted", "live"].includes(row.source) || typeof row.workspace_id !== "string" || !(row.window_id === null || typeof row.window_id === "string")) || data.disposition !== (rows.length === 0 ? "unregistered" : rows.length === 1 ? "located" : "ambiguous")) throw Error();
+	return data.disposition === "located" ? null : "placement_" + data.disposition;
+}
+function sessionPlacementPanel({ h, t, when, request, guard, target }) {
+	let generation = 0, pending = null;
+	const output = h("div", {
+		role: "status",
+		"aria-live": "polite"
+	});
+	const check = h("button", {
+		type: "button",
+		class: "ui-button secondary",
+		onclick: lookup
+	}, t("placement_check"));
+	const box = disclosure({
+		label: t("placement_title"),
+		body: h("div", {}, h("p", { class: "ui-meta" }, t("placement_help")), check, output)
+	});
+	box.dataset.sessionPlacement = "";
+	box.classList.add("workspace-evidence");
+	function clear() {
+		++generation;
+		pending?.abort();
+		pending = null;
+		check.disabled = false;
+		output.replaceChildren();
+		box.open = false;
+	}
+	box.addEventListener("toggle", () => {
+		if (!box.open) clear();
+	});
+	const field = (label, value) => [h("dt", {}, t(label)), h("dd", {}, value)];
+	function render(data) {
+		const key = placementMessage(data, target);
+		const available = data.status === "available";
+		const reason = !available && [
+			"timeout",
+			"connection_failed",
+			"invalid_reply",
+			"host_read_failed",
+			"negotiation_unavailable",
+			"host_contract_unsupported",
+			"session_locate_unsupported"
+		].includes(data.reason) ? t("placement_" + data.reason) : null;
+		const rows = available ? data.locations.map((row) => h("li", { "data-registration": "" }, h("strong", {}, t("placement_" + row.source)), h("dl", {}, field("placement_workspace", row.workspace_id), field("placement_terminal", row.terminal_id), field("placement_window", row.window_id ?? "—")))) : [];
+		output.replaceChildren(h("dl", {}, field("placement_profile", data.profile_id), available ? field("observed", when(data.observed_at)) : null));
+		if (key) output.append(h("p", {}, t(key)));
+		if (reason) output.append(h("p", { class: "ui-meta" }, reason));
+		if (rows.length) output.append(h("ul", {}, rows));
+	}
+	async function lookup() {
+		if (pending || !box.open) return;
+		try {
+			guard();
+		} catch {
+			clear();
+			return;
+		}
+		const ticket = ++generation;
+		const controller = new AbortController();
+		pending = controller;
+		check.disabled = true;
+		output.replaceChildren(h("p", {}, t("placement_checking")));
+		const current = () => {
+			if (!box.open || ticket !== generation) return false;
+			try {
+				guard();
+				return true;
+			} catch {
+				clear();
+				return false;
+			}
+		};
+		const timer = setTimeout(() => controller.abort(), 35e3);
+		try {
+			const data = await request(controller.signal);
+			if (current()) render(data);
+		} catch (error) {
+			if (current()) {
+				const key = error.code === "TIMEOUT" ? "placement_timeout" : error.code === "PLACEMENT_TARGET_CHANGED" ? "placement_changed" : [
+					401,
+					403,
+					404
+				].includes(error.status) ? "placement_access" : "placement_unavailable";
+				output.replaceChildren(h("p", {}, t(key)));
+			}
+		} finally {
+			clearTimeout(timer);
+			if (ticket === generation) {
+				pending = null;
+				check.disabled = false;
+			}
+		}
+	}
+	return {
+		box,
+		clear
+	};
+}
 // src/session-archive.js
 function sessionArchivePanel({ h, t, api, guard, host, sessionId, when }) {
 	let serial = 0, disposed = false, selected = null, next = null, offset = 0, timer = null;
@@ -76391,7 +76547,11 @@ function dropKey(scope, namespace) {
 async function api(method, path, body, key, collectReceipt, renewalDeadline) {
 	const revision = diagnosticRevision, epoch = state.epoch, readHealth = state.health, inventoryRevision = state.health?.inventoryRevision;
 	try {
-		const data = await apiRequest(method, path, body, key, collectReceipt);
+		const data = await apiRequest(method, path, {
+			body,
+			key,
+			collectReceipt
+		});
 		if (epoch === state.epoch && method === "GET") {
 			if (state.health && state.health === readHealth && state.health.inventoryRevision === inventoryRevision) {
 				rememberHealthRead(state.health, path, data, { renewalDeadline });
@@ -76469,21 +76629,21 @@ async function api(method, path, body, key, collectReceipt, renewalDeadline) {
 		throw error;
 	}
 }
-async function apiRequest(method, path, body, key, collectReceipt) {
+async function apiRequest(method, path, { body, key, collectReceipt, signal } = {}) {
 	if (method === "POST") {
 		const gate = clientActionGate(state, { post: true });
 		if (!gate.allowed) throw clientActionError(gate.reason, t, state.token ? 0 : 401);
 	}
 	if (!state.token) throw new ApiError(401, "UNAUTHORIZED", t("need_token"), { localized: true });
 	const epoch = state.epoch;
-	const resumable = method === "GET";
+	const resumable = method === "GET" && !signal;
 	const request = (signal) => connectorRequest(method, path, body, key, state.token, signal);
 	let response;
 	try {
 		const guard = () => {
 			if (epoch !== state.epoch) throw new ApiError(0, "CONNECTION_CHANGED", "Connection changed while the request was in flight");
 		};
-		response = !resumable ? await request() : /^\/events(?:\?|$)/.test(path) ? await retiredRead(request(foregroundReads.signal), foregroundReads.signal) : await readThroughResume(request, () => foregroundReads.signal, guard);
+		response = !resumable ? await request(signal) : /^\/events(?:\?|$)/.test(path) ? await retiredRead(request(foregroundReads.signal), foregroundReads.signal) : await readThroughResume(request, () => foregroundReads.signal, guard);
 	} catch (cause) {
 		if (["FOREGROUND_READ_RETIRED", "CONNECTION_CHANGED"].includes(cause?.code)) throw cause;
 		if (cause?.credentialRefused) throw Object.assign(new ApiError(cause.status, cause.code, cause.message, { localized: cause.localized === true }), { credentialRefused: true });
@@ -78934,10 +79094,25 @@ async function viewSession(main, host, sid, context = null) {
 	});
 	details.classList.add("workspace-evidence");
 	details.dataset.sessionDetails = "";
+	const placement = state.caps?.features?.session_placement?.version === 1 ? sessionPlacementPanel({
+		h,
+		t,
+		when,
+		target: {
+			host,
+			session_id: sid
+		},
+		request: (signal) => apiRequest("GET", path + "/placement", { signal }),
+		guard: () => {
+			assertView(connection);
+			if (disposed || withdrawn) throw new ApiError(410, "VIEW_CHANGED", "View retired");
+		}
+	}) : null;
 	const results = inspector({
 		title: t("session_results"),
 		dock: true,
 		overlay: isWorkbench,
+		onClose: () => placement?.clear(),
 		historyNavigation: isWorkbench,
 		canReopen: () => !disposed && !withdrawn && readReady,
 		returnFocus: () => openResults
@@ -79041,7 +79216,7 @@ async function viewSession(main, host, sid, context = null) {
 		canSend: () => state.online && !state.nativeBusy && state.viewReady
 	});
 	const workResultTools = isWorkbench && Boolean(workContext);
-	const sessionTools = h("div", {}, workResultTools ? context?.itemBox : null, sessionSection("list-checks", t("checkpoints"), cps.box, cps.action), sessionSection("check", t("session_delivery"), result), sessionSection("inbox", t("session_sources"), sourcesBody), batSlot, permissionsSlot, labels.box, instructions?.box, observations.box, details);
+	const sessionTools = h("div", {}, workResultTools ? context?.itemBox : null, sessionSection("list-checks", t("checkpoints"), cps.box, cps.action), sessionSection("check", t("session_delivery"), result), sessionSection("inbox", t("session_sources"), sourcesBody), batSlot, permissionsSlot, labels.box, instructions?.box, observations.box, placement?.box, details);
 	const supporting = h("div", {}, sessionTools);
 	const toolsDisclosure = workResultTools ? disclosure({
 		label: t("session_tools_history"),
@@ -79781,6 +79956,7 @@ async function viewSession(main, host, sid, context = null) {
 		const first = !withdrawn;
 		withdrawn = kind;
 		archive?.clear();
+		placement?.clear();
 		followUp?.suspend();
 		fixedResult?.withdraw();
 		perspectives?.withdraw();
@@ -79942,6 +80118,7 @@ async function viewSession(main, host, sid, context = null) {
 	const offFollowOnline = onOnline(syncReady);
 	return () => {
 		disposed = true;
+		placement?.clear();
 		archive?.dispose();
 		clearTimeout(followSync);
 		offFollowOnline();

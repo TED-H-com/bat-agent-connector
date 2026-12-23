@@ -9,6 +9,9 @@ async function setup(page:Page, native=true, options:any={}) {
   Object.defineProperty(navigator, 'clipboard', {value:{writeText:async(text:string)=>env.copies.push(text)}});
   const read=(path:string)=> {
    const p=new URL(path,'http://fixture').pathname;
+   if(options.placement && p===`/sessions/demo/${sid}/placement`)return {version:1,scope:'configured_profile',
+    host:'demo',session_id:sid,profile_id:'different',status:'available',reason:null,observed_at:'2026-11-21T12:00:00Z',
+    consistency:'sequential',atomic:false,disposition:'unregistered',locations:[]};
    if(p==='/events'){
     const after=Number(new URL(path,'http://fixture').searchParams.get('after')||0);
     const event=env.event;
@@ -19,6 +22,7 @@ async function setup(page:Page, native=true, options:any={}) {
     :p===`/sessions/demo/${sid}`?{session:{host:'demo',session_id:sid,title:env.sessionTitle||title,provenance:'manual',api_access:'read_only',workspace:'/not/a/profile/mapping',agent_kind:'claude'}}
     :{messages:[],checkpoints:[],operations:[],hosts:[],sessions:[],work_items:[],links:[],history:[]};
   };
+  if (options.placement) Object.assign(caps.features, {session_placement:{version:1,scope:'configured_profile',focus:false}});
   env.read=read;
   sessionStorage.setItem('batc.dashboard.token','fixture-token');
   if(native) Object.assign(window,{isTauri:true,__TAURI_INTERNALS__:{invoke:async(command:string,args:any)=>{
@@ -279,4 +283,21 @@ for (const stored of ['saved', 'damaged']) test(`outside Connector Desktop a ${s
  await openMore(page);
  await expect(page.getByRole('menuitem', {name: 'Open in BAT', exact: true})).toBeDisabled();
  expect(await page.evaluate(() => (window as any).__nativeCalls)).toEqual([]);
+});
+
+test('a registration check leaves the reviewed BAT profile and launch intent intact',async({page})=>{
+ await setup(page,true,{placement:true});
+ await review(page);
+ const intent=()=>page.evaluate(()=>Object.entries(localStorage).find(([key])=>key.startsWith('batc.session-bat.'))?.[1]);
+ await expect(page.getByRole('button',{name:'Open selected profile',exact:true})).toBeVisible();
+ const before=await intent();
+ expect(JSON.parse(before!).profile_id).toBe('profile-1');
+ const panel=page.locator('[data-session-placement]');
+ await panel.locator('summary').click();
+ await panel.getByRole('button').click();
+ await expect(panel).toContainText('No registration found in this profile');
+ await expect(panel).toContainText('different');
+ expect(await intent()).toBe(before);
+ expect(await calls(page,'preview_profile')).toHaveLength(1);
+ expect(await calls(page,'launch')).toHaveLength(0);
 });
