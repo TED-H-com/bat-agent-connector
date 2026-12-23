@@ -105,3 +105,16 @@ def test_unavailable_and_stale_history():
     for extra in ({}, {"key": current, "before": 2}, {"key": current, "before": 0, "detail": 0}):
         with pytest.raises(ValueError, match=r"History changed\. Reload the session\."):
             mock.dispatch(PAGE, dict(params, **extra))
+
+
+def test_short_live_tail_keeps_absolute_positions():
+    mock = MockBat()
+    mock.paged_sessions.add(SID)
+    mock.states[SID]["messages"] = rows = [{"id": str(i)} for i in range(200)]
+    mock.history_tail_sizes[SID] = 10
+    tail = mock.dispatch(STATE, {"sessionId": SID})["messages"]
+    marker = tail[0].pop("remotePage")
+    assert tail == rows[-10:]
+    assert (marker["before"], marker["total"]) == (190, 200)
+    page = mock.dispatch(PAGE, {"sessionId": SID, "key": marker["key"], "before": 190})
+    assert page["messages"] == rows[70:190]

@@ -696,6 +696,7 @@ class MockBat:
             "sess-unload-0003": None,
         }
         self.paged_sessions: set[str] = set()
+        self.history_tail_sizes: dict[str, int] = {}
         self.unavailable_rows: set[tuple[str, int]] = set()
         self._histories: dict[str, tuple[list, str]] = {}
         self.states: dict[str, dict] = {
@@ -871,6 +872,7 @@ class MockBat:
         key = self._histories[sid][1]
         end, limit = len(rows), 120
         if state:
+            limit = min(limit, self.history_tail_sizes.get(sid, limit))
             if params.get("probeOnly") is True:
                 return {"sessionId": sid}
         else:

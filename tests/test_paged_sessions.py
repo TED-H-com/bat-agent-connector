@@ -131,14 +131,16 @@ async def test_budget_and_deep_offset(mock, fleet_factory):
     assert len(index["messages"]) <= 3000 and not page["_turn_slice"]["complete"]
     assert 0 < mock.channels().count(PAGE) <= 25
     assert ARCHIVE not in mock.channels()
-    page = await read(fleet, offset=2999, index_reading=True)
+    page = await read(fleet, offset=2999)
     assert [m["id"] for m in page["messages"]][:1] == ["r1981"] or len(page["messages"]) == 1
     assert page["messages"][-1]["id"] == "r2000"
-    next_page = await read(fleet, offset=page["next_offset"], index_reading=True)
+    next_page = await read(fleet, offset=page["next_offset"])
     assert next_page["messages"][-1]["id"] == f'r{4999 - page["next_offset"]}'
-    last = await read(fleet, offset=4999, index_reading=True)
+    last = await read(fleet, offset=4999)
     assert [m["id"] for m in last["messages"]] == ["past", MARKER]
-    assert last["next_offset"] is None and not last["_reading_index"]["complete"]
+    assert last["next_offset"] is None
+    indexed = await read(fleet, offset=4999, index_reading=True)
+    assert indexed["_reading_index"] == index and indexed["history_issue"] == "archive_budget"
 
 
 @pytest.mark.parametrize("bad", [
@@ -325,9 +327,11 @@ async def test_archive_continues_beyond_scan_budget(mock, fleet_factory):
     paged(mock, 150)
     mock.archives[SID] = [dict(m, id="old" + m["id"]) for m in rows(3100)]
     fleet = fleet_factory()
-    page = await read(fleet, offset=3149, last_n=4, index_reading=True)
+    page = await read(fleet, offset=3149, last_n=4)
     assert [m["id"] for m in page["messages"]] == ["oldr97", "oldr98", "oldr99", "oldr100"]
-    assert not page["_reading_index"]["complete"]
+    indexed = await read(fleet, offset=3149, last_n=4, index_reading=True)
+    assert indexed["history_issue"] == "archive_budget"
+    assert not indexed["_reading_index"]["complete"]
 
 
 async def test_cursor_does_not_repeat_after_last_reply(mock, fleet_factory):
@@ -406,8 +410,10 @@ async def test_live_and_archive_share_the_raw_scan_limit(mock, fleet_factory):
     page = await read(fleet, index_reading=True, offset=2998)
     assert len(page["_reading_index"]["messages"]) <= 3000
     assert page["_reading_index"]["incomplete_reasons"] == ["archive_budget"]
+    assert page["_reading_index"] == full["_reading_index"]
+    page = await read(fleet, offset=2998)
     assert page["next_offset"] == 3018
-    earlier = await read(fleet, index_reading=True, offset=page["next_offset"])
+    earlier = await read(fleet, offset=page["next_offset"])
     assert earlier["messages"][-1]["id"] == "oldr581"
 
 
@@ -655,3 +661,47 @@ async def test_new_send_without_baseline_ignores_older_pages(mock, fleet_factory
     marker = await service._find_turn_marker(client, SID, "claude", MARKER, None, tries=1)
     assert marker["marker_source"] == "pending_echo"
     assert PAGE not in mock.channels()
+
+
+async def test_plain_deep_offset_seeks_once(mock, fleet_factory):
+    paged(mock, 5000)
+    result = await read(fleet_factory(), offset=4500)
+    assert result["messages"][-1]["id"] == "r499"
+    assert mock.channels().count(PAGE) == 1
+
+
+@pytest.mark.parametrize("mode", ["index_reading", "review_users", "turn_slice"])
+@pytest.mark.parametrize("short_tail", [True, False])
+async def test_whole_read_preserves_rows_before_offset(mock, fleet_factory, controller_context, mode, short_tail):
+    fleet = fleet_factory()
+    journal = controller_context[0]
+    live = paged(mock, 250 if short_tail else 125)
+    if short_tail:
+        mock.history_tail_sizes[SID] = 15
+        mock.archives[SID] = [{"id": "earlier", "content": "past"}]
+        live[-1].update(role="user")
+        offset = 20
+    else:
+        mock.archives[SID] = [dict(m, id="old" + m["id"]) for m in rows(80)]
+        mock.archives[SID][-1].update(role="user")
+        offset = 150
+    params = {mode: True, "offset": offset}
+    mock.paged_sessions.remove(SID)
+    expected = await read(fleet, **params)
+    mock.paged_sessions.add(SID)
+    if mode == "index_reading":
+        initial = await read(fleet, index_reading=True)
+        assert session_reading.observe(journal, READER, initial)["reading"]["complete"]
+    page = await read(fleet, **params)
+    assert page["messages"] == expected["messages"]
+    if mode == "index_reading":
+        reading = session_reading.observe(journal, READER, page.copy())["reading"]
+        assert journal.db.execute("SELECT complete FROM session_reading_status").fetchone()[0] == 1
+        assert journal.db.execute("SELECT min(page_offset) FROM session_message_index").fetchone()[0] == 0
+        assert reading["complete"] and page["_reading_index"]["complete"]
+        assert reading["known_count"] == len(live) + len(mock.archives[SID])
+    elif mode == "review_users":
+        assert [m["id"] for m in page["_review_users"]] == ["r249" if short_tail else "oldr79"]
+    else:
+        assert page["_turn_slice"]["complete"]
+        assert len(page["_turn_slice"]["items"]) == len(live) + len(mock.archives[SID])

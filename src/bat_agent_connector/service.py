@@ -685,6 +685,7 @@ async def session_read(
     exact = isinstance(after, str) and (after.startswith("batc-") or turn is not None)
     after_ms = None if exact else marker_ms(after)
     has_cursor = after not in (None, "")
+    seek = not (has_cursor or index_reading or review_users or turn_slice)
     kind = agent_kind(t.get("agentPreset"))
     meta = await _meta(c, sid)
 
@@ -729,7 +730,7 @@ async def session_read(
 
     history = live_history.History()
     if _state_safe(kind, meta):
-        history = await live_history.read(c, sid, need=need_live, details=details, offset=0 if has_cursor else offset)
+        history = await live_history.read(c, sid, need=need_live, details=details, offset=offset if seek else 0)
     state, live = history.state, history.rows
     live_ids = {m.get("id") for m in live if isinstance(m.get("id"), (str, int, float, type(None)))}
     page_offset = offset - history.skipped
@@ -737,7 +738,7 @@ async def session_read(
     newest_first = list(reversed(live))
     want = page_offset + last_n
     archive_total = None
-    arch_start = max(0, page_offset - len(live)) if history.windowed and not has_cursor else 0
+    arch_start = max(0, page_offset - len(live)) if history.windowed and seek else 0
     arch_off = arch_start
     # Read cursors on multi-page hosts address source positions. A hidden
     # tool or an overlapping archive ID must still occupy its source slot.
@@ -756,7 +757,7 @@ async def session_read(
     def need_archive() -> bool:
         if history.issue or history.before:
             return False
-        if index_reading or (review_users and history.key):
+        if index_reading or (review_users and history.key) or (turn_slice and history.windowed and not has_cursor):
             return not archive_complete
         if exact or (history.key and has_cursor):
             return not newest_first or not reached_cursor(newest_first, -1)

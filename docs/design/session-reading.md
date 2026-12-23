@@ -21,9 +21,10 @@ effective principal（actor／scopes／admin digest）、完整 host／session I
   缺少唯一字串 ID 的可見訊息數 `unindexed_count`（`> 0` 時附帶）。列表／詳情／project work／bootstrap
   也讀取同一狀態。沒有觀察過的 session 回傳 null 未讀數，不冒稱為零。
 - 數字是**上次觀察的訊息版本**，不是 BAT 即時精確總數。每次觀察保留原有 deadline 與
-  3,000 筆原始列掃描上限。多頁 live 訊息與 archive 共用此上限。若主機分頁不連續、
+  3,000 筆原始列掃描上限。翻頁時仍從最新列開始建立索引，顯示位置不縮小索引範圍。
+  多頁 live 訊息與 archive 共用此上限。若主機分頁不連續、
   內容預覽無法還原、BAT 省略 `hasMore`、回傳非物件或方法不可用，記為
-  `archive_unconfirmed`。超過列數或請求上限、跳過較新區段，記為 `archive_budget`。
+  `archive_unconfirmed`。超過列數或請求上限，記為 `archive_budget`。
   觀察不完整時保留未讀到的索引列，預覽不建立文字 revision。一般訊息缺 ID 或有重複 ID
   記為 `message_ids` 並附 `unindexed_count`。完整讀取的 `incomplete_reasons` 為 `[]`。
   對話列與工作階段詳情依原因安靜提示（僅 `message_ids` 且 archive 完整時顯示 `N+` 未讀下界並在詳情說明
