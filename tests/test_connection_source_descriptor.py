@@ -40,3 +40,10 @@ def test_every_source_binding_changes_digest(field):
 def test_descriptor_rejects_unbounded_or_untyped_inputs(patch):
     with pytest.raises(ValueError):
         build_source_descriptor(**{**inputs(), **patch})
+
+
+def test_existing_source_digests_are_stable():
+    assert source_digest(**inputs()) == "1a9995dae65dd5461c31b7fe667e3ae7bd9e3e4de93e6ae9f72dc75fe3d387aa"
+    staged = {**inputs(), "kind": "staged_secret", "profile_reference": None,
+              "source_state": {"reference": "b" * 64, "metadata": "c" * 64, "credential": "d" * 64}}
+    assert source_digest(**staged) == "e028ace3d4d87acbd4a0e77bea9643c15b471f694e65d8654b277b1900418c11"

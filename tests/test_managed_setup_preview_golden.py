@@ -8,6 +8,7 @@ from pathlib import Path
 from bat_agent_connector import managed_setup as setup
 from bat_agent_connector import platform_files
 from tests import test_managed_setup as producer
+from tests.test_local_host import publish
 
 installed = producer.installed
 GOLDEN = Path(__file__).parent / "fixtures/managed-setup-preview.json"
@@ -28,10 +29,12 @@ async def test_setup_preview_matches_shared_golden(installed):
     document["bat"] = {"profiles_dir": str(directory)}
     platform_files.atomic_write(path, setup._encode(document))
     revision = setup._configuration(daemon)[3]
+    publish(root / "bac")
     result = {}
     for kind, connection in {"staged": {"url": "wss://host-a.example.invalid:9876", "fingerprint": "A" * 64,
-            "profile_id": "default", "secret_ref": ref}, "profile": {"import_profile_id": "profile-demo"}}.items():
-        request = {"action": "setup.host", "target": {"host": "bat"}, "params": {**connection,
+            "profile_id": "default", "secret_ref": ref}, "profile": {"import_profile_id": "profile-demo"},
+            "local": {"import_local_host": True}}.items():
+        request = {"action": "setup.host", "target": {"host": "local" if kind == "local" else "bat"}, "params": {**connection,
             "writes": False, "orchestrate": False, "shared_clone_worktrees": False, "managed_roots": []},
             "preconditions": {"config_revision": revision}}
         response = setup.preview(daemon, principal, request)

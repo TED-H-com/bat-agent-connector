@@ -11,7 +11,7 @@ from .connection_sources import BAT_SOURCE_POLICY
 
 def source_digest(*, kind, profile_reference, association, availability_reason, source_state):
     """Bind source inputs, excluding discovered server lists and setup choices."""
-    if kind not in {"bat_profile", "staged_secret"}:
+    if kind not in {"bat_profile", "staged_secret", "bat_local_host"}:
         raise ValueError("Invalid source kind")
     if profile_reference is not None and (not isinstance(profile_reference, str) or not 1 <= len(profile_reference) <= 256
             or profile_reference != profile_reference.strip() or any(ord(c) < 32 for c in profile_reference)):

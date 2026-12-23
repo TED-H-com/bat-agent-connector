@@ -36,6 +36,8 @@ def _document(ops):
 def _source_params(source):
     if not isinstance(source, dict):
         raise OperationError("INVALID_PARAMS", "Choose a typed source selector", 422)
+    if source == {"kind": "bat_local_host"}:
+        return {"import_local_host": True}
     if "source_digest" in source and source.get("kind") == "bat_profile":
         descriptor = _public_descriptor(source)
         source = {key: descriptor[key] for key in ("kind", "profile_reference")}
@@ -54,7 +56,7 @@ def source_descriptor(ops, principal, source, *, expected_digest=None):
     params = _source_params(source)
     document = _document(ops)
     if expected_digest is not None:
-        return discovery.validate_source(daemon, document, {**params, "source_digest": expected_digest}, return_source=True)
+        return discovery.validate_source(daemon, document, {**params, "source_digest": expected_digest})[0]
     return discovery.resolve_source(daemon, document, params)[0]
 
 
@@ -192,6 +194,8 @@ def _plan(ops, principal, action, target, params, pre):
                         "fingerprint": setup.normalize_fingerprint(setup._text(offered["fingerprint"], "fingerprint", 200))}
                 except setup.ConfigError:
                     raise OperationError("INVALID_PARAMS", "Use a bounded fingerprint", 422) from None
+            elif offered == {"kind": "bat_local_host"}:
+                association = descriptor["association"]
             elif offered.get("kind") == "bat_profile" and set(offered) == {"kind", "profile_reference"}:
                 setup._text(offered["profile_reference"], "profile reference")
                 association = descriptor["association"]  # A selector is not a request to re-resolve/rebind.
@@ -223,6 +227,7 @@ def _plan(ops, principal, action, target, params, pre):
         configured = candidate.host(configuration["target"]["host"])
         if ({"url": setup._url(configured.url), "fingerprint": configured.fingerprint} != descriptor["association"]
                 or configured.profile_id != changes["remote_profile_id"]
+                or descriptor["kind"] == "bat_local_host" and configuration["params"].get("import_local_host") is not True
                 or descriptor["kind"] == "bat_profile" and configuration["params"].get("import_profile_id") != descriptor["profile_reference"]
                 or descriptor["kind"] == "staged_secret" and configuration["params"].get("secret_ref") != params["source"]["secret_ref"]):
             _changed("Server configuration must use the selected source and profile")

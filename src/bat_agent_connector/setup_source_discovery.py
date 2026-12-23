@@ -49,11 +49,25 @@ def _profile_snapshot(daemon, directory):
         "credential": _secret_digest(daemon, store_bytes)}
 
 
+def _check_local_selector(params):
+    if (params["import_local_host"] is not True or params.get("follow_profile") is True
+            or set(params) & {"import_profile_id", "url", "fingerprint", "secret_ref"}):
+        raise OperationError("INVALID_PARAMS", "Choose exactly one connection source", 422)
+
+
 def resolve_source(daemon, document, params):
     """Re-select D3 each time and bind the complete source, including expiry."""
     from . import managed_setup as setup
     selected = params.get("import_profile_id")
-    if selected is not None:
+    if "import_local_host" in params:
+        _check_local_selector(params)
+        local = setup._local_host(document, credential_digest=lambda value: _secret_digest(daemon, value))
+        if local.code:
+            raise setup._error(local.code, "Check the connection shared by Better Agent Terminal", 409)
+        url, fingerprint = setup._url(local.url), local.fingerprint
+        token_ref, snapshot = local.token_ref, local.snapshot
+        directory, profile_id, kind = "", "default", "bat_local_host"
+    elif selected is not None:
         if set(params) & {"url", "fingerprint", "secret_ref"}:
             raise setup._error("INVALID_PARAMS", "Choose exactly one connection source")
         setup._text(selected, "profile reference")
@@ -96,7 +110,7 @@ def resolve_source(daemon, document, params):
     return descriptor, host
 
 
-def validate_source(daemon, document, params, *, return_source=False):
+def validate_source(daemon, document, params):
     """The same refusal at preview, admission, execution and final publication."""
     from . import managed_setup as setup
     digest = params.get("source_digest")
@@ -104,11 +118,11 @@ def validate_source(daemon, document, params, *, return_source=False):
         raise setup._error("INVALID_PARAMS", "Supply a source digest from discovery")
     if "profile_id" in params:
         setup._text(params["profile_id"], "profile ID")
-    if "import_profile_id" in params:
+    if "import_profile_id" in params and "import_local_host" not in params:
         setup._text(params["import_profile_id"], "profile reference")
         if set(params) & {"url", "fingerprint", "secret_ref"}:
             raise setup._error("INVALID_PARAMS", "Choose exactly one connection source")
-    else:
+    elif "import_local_host" not in params:
         if not {"url", "fingerprint", "secret_ref"} <= params.keys():
             raise setup._error("INVALID_PARAMS", "Supply the complete discovered source")
         if not isinstance(params["secret_ref"], str) or not setup.SECRET_REF.fullmatch(params["secret_ref"]):
@@ -119,19 +133,23 @@ def validate_source(daemon, document, params, *, return_source=False):
         except ConfigError:
             raise setup._error("INVALID_PARAMS", "Supply a valid fingerprint") from None
     try:
-        current, _ = resolve_source(daemon, document, params)
-        if not isinstance(digest, str) or not secrets.compare_digest(digest, current["source_digest"]):
+        current, host = resolve_source(daemon, document, params)
+        if not secrets.compare_digest(digest, current["source_digest"]):
             raise ValueError
-    except (OperationError, ConfigError, OSError, ValueError, TypeError):
+    except (OperationError, ConfigError, OSError, ValueError, TypeError) as error:
+        if "import_local_host" in params and isinstance(error, OperationError):
+            raise
         raise setup._error("SETUP_REVIEW_CHANGED", "Settings changed; review again", 409) from None
 
-    return current if return_source else None
+    return current, host
 
 
 async def discover(daemon, principal, body):
     from . import managed_setup as setup
     setup._installation(daemon, principal)
-    if not isinstance(body, dict) or set(body) - {"revision", "import_profile_id", "url", "fingerprint", "secret_ref", "profile_id"}:
+    if isinstance(body, dict) and "import_local_host" in body:
+        _check_local_selector(body)
+    if not isinstance(body, dict) or set(body) - {"revision", "import_local_host", "import_profile_id", "url", "fingerprint", "secret_ref", "profile_id"}:
         raise setup._error("INVALID_PARAMS", "Discovery accepts only a source, revision and optional profile ID")
     _, _, document, revision = setup._configuration(daemon)
     if body.get("revision") != revision:

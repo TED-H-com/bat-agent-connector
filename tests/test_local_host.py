@@ -55,7 +55,7 @@ def test_data_directory(tmp_path, platform, variables, old, identifier_exists):
 
 
 def publish(directory, descriptor=DESCRIPTOR, token=b"test-credential"):
-    directory.mkdir(parents=True, exist_ok=True)
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     for name, data in (("local-host.json", json.dumps(descriptor).encode()), ("local-host.token", token)):
         temporary = directory / (name + ".new")
         temporary.write_bytes(data)

@@ -178,6 +178,94 @@
       }
     }
   },
+  "local": {
+    "request": {
+      "action": "setup.host",
+      "target": {
+        "host": "local"
+      },
+      "params": {
+        "import_local_host": true,
+        "writes": false,
+        "orchestrate": false,
+        "shared_clone_worktrees": false,
+        "managed_roots": []
+      },
+      "preconditions": {
+        "config_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    "preview": {
+      "contract_version": 1,
+      "action": "setup.host",
+      "target": {
+        "host": "local"
+      },
+      "config_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "after_revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "review_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "changes": [
+        {
+          "field": "url",
+          "before": null,
+          "after": "wss://127.0.0.1:9876/"
+        },
+        {
+          "field": "fingerprint",
+          "before": null,
+          "after": "ABCDEF01ABCDEF01ABCDEF01ABCDEF01ABCDEF01ABCDEF01ABCDEF01ABCDEF01"
+        },
+        {
+          "field": "profile_id",
+          "before": null,
+          "after": "default"
+        },
+        {
+          "field": "git",
+          "before": null,
+          "after": "ssh"
+        },
+        {
+          "field": "writes",
+          "before": null,
+          "after": false
+        },
+        {
+          "field": "orchestrate",
+          "before": null,
+          "after": false
+        },
+        {
+          "field": "shared_clone_worktrees",
+          "before": null,
+          "after": false
+        },
+        {
+          "field": "managed_roots",
+          "before": null,
+          "after": []
+        }
+      ],
+      "source": {
+        "kind": "bat_local_host",
+        "reference": "local-host",
+        "available": true
+      },
+      "warnings": [
+        "READ_ONLY_VERIFICATION_ON_APPLY"
+      ],
+      "effects": {
+        "configuration_written": false,
+        "operation_created": false,
+        "probe_started": false,
+        "credential_staged": false,
+        "on_apply": [
+          "read_only_verification",
+          "save_configuration"
+        ]
+      }
+    }
+  },
   "existing": {
     "request": {
       "action": "setup.host",

@@ -42,6 +42,7 @@ from .connection_sources import (
 from .errors import ConfigError, TokenUnavailable
 from .github import GitHubClient
 from .inventory import _observation_reason
+from .local_host import read_local_host, select_data_directory
 from .operations import RERUN, TERMINAL, ActionDef, NeedsAttention, OperationError, Uncertain
 from .redact import redact, redact_secrets, register_secret
 from .task_verifier import parse_settings
@@ -224,11 +225,18 @@ def _connection_observation(daemon, name, host):
     return {"version": 1, "facets": facets}
 
 
+def _local_host(document, *, credential_digest=None):
+    directory = select_data_directory(document.get("bat", {}).get("profiles_dir"),
+        platform=sys.platform, environment=os.environ, home=Path.home())
+    return read_local_host(directory, credential_digest=credential_digest)
+
+
 def state(daemon, principal):
     _installation(daemon, principal)
     _, _, document, revision = _configuration(daemon)
     catalogs = {}
     profiles, profiles_error = _profiles(document, catalogs=catalogs, hosts=daemon.fleet.config.hosts)
+    local = _local_host(document)
     hosts = []
     for name, host in daemon.fleet.config.hosts.items():
         hosts.append({"name": name, "url": host.url, "fingerprint": host.fingerprint,
@@ -246,6 +254,10 @@ def state(daemon, principal):
         for repo in daemon.fleet.config.github.repos.values()]
     verification = _verification(document)
     return {"revision": revision, "preview_contract_version": 1, "discovery_contract_version": 1, "connection_contract_version": CONNECTION_VERSION,
+            "local_host_contract_version": 1,
+            "local_host": {"code": local.code, "url": local.url, "fingerprint": local.fingerprint,
+                           "hosts": [name for name, host in daemon.fleet.config.hosts.items()
+                                     if local.token_ref and host.token_ref == local.token_ref]},
             "profile_follow_contract_version": PROFILE_FOLLOW_VERSION, "hosts": hosts, "repositories": repos, "profiles": profiles,
             "verification": {"commands": {name: list(argv) for name, argv in verification.commands.items()},
                              "timeout_s": verification.timeout_s},
@@ -307,22 +319,28 @@ def _secret(daemon, ref, kind, *, expired=False):
     return "file:" + str(directory / (ref + ".token"))
 
 
-def _candidate(daemon, action, target, params, *, expired=False):
+def _candidate(daemon, action, target, params, *, expired=False, source_binding=None):
     path, _, source, revision = _configuration(daemon)
     document = copy.deepcopy(source)
     if action == "setup.host":
         name = target.get("host")
         if set(target) != {"host"} or not isinstance(name, str) or not HOST.fullmatch(name):
             raise _error("INVALID_TARGET", "Choose a stable logical host name")
-        allowed = {"url", "fingerprint", "profile_id", "secret_ref", "import_profile_id", "writes", "orchestrate", "managed_roots", "ssh_alias", "shared_clone_worktrees", "git", "local_confirmation", "source_digest", "follow_profile"}
+        allowed = {"url", "fingerprint", "profile_id", "secret_ref", "import_profile_id", "import_local_host", "writes", "orchestrate", "managed_roots", "ssh_alias", "shared_clone_worktrees", "git", "local_confirmation", "source_digest", "follow_profile"}
         if set(params) - allowed:
             raise _error("INVALID_PARAMS", "Only reviewed host connection and permission fields are accepted")
         follow = params.get("follow_profile")
         if "follow_profile" in params and type(follow) is not bool:
             raise _error("INVALID_PARAMS", "follow_profile must be a boolean")
+        from .setup_source_discovery import resolve_source, validate_source
         if "source_digest" in params:
-            from .setup_source_discovery import validate_source
-            validate_source(daemon, source, params)
+            descriptor, local = validate_source(daemon, source, params)
+        elif "import_local_host" in params:
+            # Direct previews without discovery must bind the same bytes on Apply.
+            descriptor, local = resolve_source(daemon, source, params)
+            params = {**params, "source_digest": descriptor["source_digest"]}
+        if "import_local_host" in params and source_binding is not None:
+            source_binding["source_digest"] = descriptor["source_digest"]
         existing = document.setdefault("hosts", {}).get(name, {})
         host = copy.deepcopy(existing)
         try:
@@ -339,7 +357,10 @@ def _candidate(daemon, action, target, params, *, expired=False):
         if "git" in params or mode == "local":
             host["git"] = mode
         selected = params.get("import_profile_id")
-        if selected is not None:
+        if "import_local_host" in params:
+            host.update(url=local.url, fingerprint=local.fingerprint, token_ref=local.token_ref,
+                        profile_id=local.profile_id if "profile_id" in params else host.get("profile_id", "default"))
+        elif selected is not None:
             profiles, _ = _profiles(document)
             profile = next((item for item in profiles if item["id"] == selected), None)
             if not profile or not profile["token_available"] or set(params) & {"url", "fingerprint", "secret_ref"} or "profile_id" in params and "source_digest" not in params:
@@ -464,12 +485,13 @@ def _review_candidate(daemon, principal, action, target, params, pre, *, reviewe
     if _busy(daemon):
         raise _error("SETUP_BUSY", "Wait for Connector operations and tasks to settle before changing connections", 409)
     try:
-        candidate = _candidate(daemon, action, target, params)
+        source_binding = {}
+        candidate = _candidate(daemon, action, target, params, source_binding=source_binding)
     except ConfigError:
         raise _error("INVALID_CONFIGURATION", "Check the selected host trust, roots and connection settings") from None
     if candidate[3] != pre["config_revision"]:
         raise _error("CONFIGURATION_CHANGED", "Configuration changed; review setup again", 409)
-    return candidate
+    return (*candidate, source_binding)
 
 
 def _review_digest(daemon, principal, action, target, params, before, after):
@@ -486,7 +508,7 @@ def preview(daemon, principal, body):
             or body["action"] != "setup.host"):
         raise _error("INVALID_PARAMS", "Preview accepts only a typed setup.host request")
     action, target, params = body["action"], body["target"], body["params"]
-    config, document, _, before, after = _review_candidate(daemon, principal, action, target, params, body["preconditions"])
+    config, document, _, before, after, source_binding = _review_candidate(daemon, principal, action, target, params, body["preconditions"])
     _, _, original, revision = _configuration(daemon)
     if revision != before:
         raise _error("CONFIGURATION_CHANGED", "Configuration changed; review setup again", 409)
@@ -503,7 +525,9 @@ def preview(daemon, principal, body):
                    for key in fields if key != "ssh_alias"},
                 "ssh_alias": doc.get("managed_setup", {}).get("ssh_hosts", {}).get(name)}
     old, new = projection(original), projection(document)
-    if params.get("import_profile_id"):
+    if params.get("import_local_host"):
+        source = {"kind": "bat_local_host", "reference": "local-host", "available": True}
+    elif params.get("import_profile_id"):
         source = {"kind": "bat_profile", "reference": params["import_profile_id"], "available": True,
                   **({"follow": params["follow_profile"]} if "follow_profile" in params else {})}
     elif params.get("secret_ref"):
@@ -513,7 +537,7 @@ def preview(daemon, principal, body):
                   "available": config.host(name).token_available()}
     return {"preview": {"contract_version": 1, "action": action, "target": target,
         "config_revision": before, "after_revision": after,
-        "review_digest": _review_digest(daemon, principal, action, target, params, before, after),
+        "review_digest": _review_digest(daemon, principal, action, target, {**params, **source_binding}, before, after),
         "changes": [{"field": key, "before": old[key], "after": new[key]} for key in fields if old[key] != new[key]],
         "source": source, "warnings": ["READ_ONLY_VERIFICATION_ON_APPLY"],
         "effects": {"configuration_written": False, "operation_created": False, "probe_started": False,
@@ -524,10 +548,10 @@ def preview(daemon, principal, body):
 def _admit(action):
     def admit(ops, principal, target, params, pre):
         daemon = ops.context["daemon"]
-        config, document, _, before, after = _review_candidate(daemon, principal, action, target, params, pre, reviewed=True)
-        binding = {**dashboard_sync.identity(ops.journal, principal), "before_revision": before, "after_revision": after}
+        config, document, _, before, after, source_binding = _review_candidate(daemon, principal, action, target, params, pre, reviewed=True)
+        binding = {**dashboard_sync.identity(ops.journal, principal), **source_binding, "before_revision": before, "after_revision": after}
         if "review_digest" in pre:
-            digest = _review_digest(daemon, principal, action, target, params, before, after)
+            digest = _review_digest(daemon, principal, action, target, {**params, **source_binding}, before, after)
             if not secrets.compare_digest(digest, pre["review_digest"]):
                 raise _error("SETUP_REVIEW_CHANGED", "Settings changed; review again", 409)
             binding["review_digest"] = digest
@@ -720,6 +744,8 @@ async def _run(ctx, *, action=None, target=None, params=None, source_guard=None)
     daemon = ctx.service.context["daemon"]
     root = _installation(daemon)
     binding = ctx.admission_binding or {}
+    if "import_local_host" in params:
+        params = {**params, "source_digest": binding["source_digest"]}
     _require_setup_identity(daemon, binding)
     lock = ctx.service.context.setdefault("managed_setup_lock", asyncio.Lock())
     async with lock:
@@ -769,9 +795,9 @@ async def _run(ctx, *, action=None, target=None, params=None, source_guard=None)
                 source_guard()
             if _busy(daemon, ctx.operation_id) or _configuration(daemon)[3] != before:
                 raise _error("CONFIGURATION_CHANGED", "Work or configuration changed during verification; review again", 409)
-            if "source_digest" in ctx.params:
+            if "source_digest" in params:
                 from .setup_source_discovery import validate_source
-                validate_source(daemon, document, ctx.params)
+                validate_source(daemon, document, params)
             # Equal revisions mean these exact bytes are already on disk.
             if before != after:
                 platform_files.atomic_write(path, encoded)
