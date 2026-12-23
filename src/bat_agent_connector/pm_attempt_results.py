@@ -30,7 +30,7 @@ from .inventory import COLLECT_PASS_BUDGET_S
 from .operations import OperationError
 from .redact import redact_secrets
 from .service import DIGEST_TEXT_MAX_CHARS, TURN_SLICE_MAX_ITEMS  # noqa: F401
-from .summarize import clip, is_tool, iso_local, summarize_message, ts_to_ms
+from .summarize import clip, is_tool, iso_local, ts_to_ms
 from .triage import _msg_text, _role
 
 ACTOR = "connector"
@@ -146,16 +146,6 @@ def parse_source_position(raw: str | dict) -> dict[str, str]:
         "last_message_id": str(parsed.get("last_message_id") or ""),
         "turn_marker": str(parsed.get("turn_marker") or ""),
     }
-
-
-def summarize_turn_messages(messages: list[dict]) -> list[dict]:
-    """Summarize raw BAT messages with ``include_tools=True, max_chars=DIGEST_TEXT_MAX_CHARS``."""
-    return [
-        s
-        for m in messages
-        if isinstance(m, dict)
-        and (s := summarize_message(m, include_tools=True, max_chars=DIGEST_TEXT_MAX_CHARS)) is not None
-    ]
 
 
 def canonical_turn_item(item: dict) -> dict[str, str]:

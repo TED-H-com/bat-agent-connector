@@ -1398,25 +1398,6 @@ class Journal:
                               (task_id, step)).fetchone()
         return dict(row) if row else None
 
-    def record_jev_prescreen(self, task_id: str, *, commit: str, tree: str, verdict: str,
-                             confidence: float, tests_ok: float,
-                             jev_backend: str | None = None) -> None:
-        if verdict not in {"safe_complete", "incomplete", "unsafe", "unsure"}:
-            raise ValueError("invalid Jev pre-screen verdict")
-        with self.tx():
-            if self.jev_prescreen_for_candidate(task_id, commit, tree):
-                return
-            self._event(task_id, "jev_prescreen", {"candidate_commit": commit, "tree_hash": tree,
-                                                  "verdict": verdict, "confidence": confidence,
-                                                  "tests_ok": tests_ok, "jev_backend": jev_backend,
-                                                  "advisory_only": True})
-
-    def jev_prescreen_for_candidate(self, task_id: str, commit: str, tree: str) -> bool:
-        rows = self.db.execute("SELECT body FROM events WHERE task_id=? AND kind='jev_prescreen'",
-                               (task_id,))
-        return any((body.get("candidate_commit"), body.get("tree_hash")) == (commit, tree)
-                   for body in (json.loads(row[0]) for row in rows))
-
     def provider_use(self, provider: str, outcome: str):
         if outcome not in {"success", "quota_error", "rate_limited", "auth_error"}:
             raise ValueError("invalid provider outcome")

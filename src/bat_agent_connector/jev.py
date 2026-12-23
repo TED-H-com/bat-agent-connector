@@ -22,7 +22,7 @@ from contextvars import ContextVar
 from typing import Any
 
 from .config import JevConfig
-from .redact import redact, redact_secrets, register_secret
+from .redact import redact_secrets, register_secret
 
 STATE_CLASSES = {
     "quota_exhausted": "The agent cannot continue because its account quota / usage limit / spend limit / credit "
@@ -241,7 +241,3 @@ class Jev:
             "tests_ok": round(float(a["tests_ok"]["noul"]), 3),
             "jev_backend": self.backend,
         }
-
-
-def safe_error(e: BaseException) -> str:
-    return redact(f"{type(e).__name__}: {e}")

@@ -314,9 +314,6 @@ def require_latest_attempt_settled(db, workspace_id: str, work_item_id: str) -> 
             )
 
 
-require_no_active_attempt = require_latest_attempt_settled
-
-
 def require_expected_latest_attempt(
     db, workspace_id: str, work_item_id: str, expected_attempt_id: str | None
 ) -> None:

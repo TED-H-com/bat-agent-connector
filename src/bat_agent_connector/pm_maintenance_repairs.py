@@ -585,11 +585,6 @@ def require_delivery_child(ops, operation):
     return delivery.require_child(ops, operation)
 
 
-def delivery_child_timeout(ops, operation, maximum):
-    from . import pm_maintenance_repair_delivery as delivery
-    return delivery.child_timeout(ops, operation, maximum)
-
-
 def require_new_effect(ops, operation):
     if _local_record_or_stop(operation):
         return  # Existing local records/stop still pass the shared original-source gate.

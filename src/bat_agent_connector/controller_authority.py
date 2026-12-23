@@ -101,10 +101,6 @@ def operation_binding(op) -> dict | None:
     return _validated(value) if value is not None else None
 
 
-def resource_binding() -> dict:
-    return require()
-
-
 def same_controller(left, right) -> bool:
     try:
         left, right = _validated(left), _validated(right)

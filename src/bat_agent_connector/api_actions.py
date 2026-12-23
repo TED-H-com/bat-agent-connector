@@ -401,10 +401,6 @@ async def legacy_session_control(ops: OperationService, principal: Principal, me
             "idempotency_enabled": op["idempotency_enabled"]}
 
 
-async def legacy_interrupt(ops: OperationService, principal: Principal, request: dict, *, entry: str) -> dict:
-    return await legacy_session_control(ops, principal, "session_interrupt", request, entry=entry)
-
-
 SESSION_TARGET = ("host", "session_id")
 ACTIONS = [
     ActionDef("session.permissions", "operate", "Set managed session permission configuration",

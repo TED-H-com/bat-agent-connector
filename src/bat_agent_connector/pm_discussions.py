@@ -15,7 +15,6 @@ from .operations import TERMINAL, ActionDef, OperationError
 
 THREAD_ID = re.compile(r"pmt_[0-9a-f]{32}")
 INPUT_ID = re.compile(r"pmi_[0-9a-f]{32}")
-MESSAGE_ID = re.compile(r"pmm_[0-9a-f]{32}")
 DRAFT_ID = re.compile(r"pmd_[0-9a-f]{32}")
 SLOT = re.compile(r"[a-z][a-z0-9_.-]{0,79}")
 ACTIONS = ("pm.thread.create", "pm.thread.rename", "pm.message.append", "pm.input.record", "pm.input.confirm", "pm.thread.plan", "pm.thread.plan.revise")
