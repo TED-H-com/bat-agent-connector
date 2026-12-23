@@ -477,7 +477,7 @@ async def _run(ctx):
         await _preflight(ctx, head=False)
         area = original_area()
         lines = await host.run(area, host.push(area, ctx.operation_id, intent, digest), guard=lambda: _guard(ctx, publication=True),
-            timeout=lambda: _timeout(ctx, min(120, area.repo.integrate.fetch_timeout_s)))
+            timeout=lambda: _timeout(ctx, min(120, area.repo.integrate.fetch_timeout_s)), effect="git:push")
         if f"created {digest} {intent['candidate_sha']} {host.branch(ctx.operation_id)}" not in lines:
             raise GitHubAmbiguous("The original create-only branch receipt is unavailable")
         return {"created": True, "branch_ref": host.branch(ctx.operation_id), "candidate_sha": intent["candidate_sha"]}

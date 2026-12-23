@@ -201,7 +201,7 @@ class OpContext:
     op: dict
     replayed: list[str] = field(default_factory=list)
     entered: set[str] = field(default_factory=set)  # the external steps this run reached
-    unrecorded: dict[str, tuple[dict, dict]] = field(default_factory=dict)  # step -> (reply, audit warnings)
+    unrecorded: dict[str, tuple[dict, dict, list]] = field(default_factory=dict)  # step -> (reply, warnings, effects)
 
     def unsettled(self) -> str | None:
         """Why this run cannot end as failed: an external step it reached still has no recorded outcome."""
@@ -314,12 +314,13 @@ class OpContext:
         from .safety import result_audit_sink
 
         warnings = {}
+        effects = []  # reports of the outside effects that completed while this step ran
         def collect(identity, warning):
             effect_id = hashlib.sha256(_canonical([name, identity]).encode()).hexdigest()
             warnings.setdefault(effect_id, warning)
-        token = _audit_warnings.set((self.service, self.operation_id, warnings))
+        token = _audit_warnings.set((self.service, self.operation_id, warnings, name, effects))
         try:
-            with result_audit_sink(collect):
+            with result_audit_sink(collect, effects=effects):
                 yield
         finally:
             _audit_warnings.reset(token)
@@ -363,8 +364,9 @@ class OpContext:
                 raise StepFailed(err.get("code", "STEP_FAILED"), err.get("message", "step failed earlier"))
             kept = self.service._unrecorded.get((self.operation_id, name))
             if kept is not None:
-                response, warnings = kept
+                response, warnings, effects = kept
                 _audit_warnings.get()[2].update(warnings)  # they commit with the receipt, as they would have
+                _audit_warnings.get()[4].extend(effects)
                 self.service._step_done(self.operation_id, name, response)
                 return response
             try:
@@ -442,7 +444,8 @@ class OpContext:
         except Exception:
             # The call returned and only its receipt is missing: note the reply, with the audit warnings
             # that belong to the same transaction. The action's handler may still settle this error itself.
-            self.unrecorded[name] = (response, dict(_audit_warnings.get()[2]))
+            pending = _audit_warnings.get()
+            self.unrecorded[name] = (response, dict(pending[2]), [list(report) for report in pending[4]])
             raise
         return response
 
@@ -453,9 +456,10 @@ class OperationService:
         self.db = journal.db
         self.actions: dict[str, ActionDef] = {}
         self._active: dict[str, asyncio.Task] = {}
-        # (operation, step) -> (reply, audit warnings) of a call whose receipt could not be written and whose
-        # error no handler settled. In this process only; after a restart the step is read back as usual.
-        self._unrecorded: dict[tuple[str, str], tuple[dict, dict]] = {}
+        # (operation, step) -> (reply, audit warnings, effect reports) of a call whose receipt could not be
+        # written and whose error no handler settled. In this process only; after a restart the step is read
+        # back as usual.
+        self._unrecorded: dict[tuple[str, str], tuple[dict, dict, list]] = {}
         self._wake: asyncio.Event | None = None
         self.context: dict[str, Any] = {}  # handlers' shared dependencies (fleet, inventory, ...)
         from .host_git import install as install_git_bindings
@@ -661,9 +665,10 @@ class OperationService:
     def _step_done(self, operation_id: str, name: str, response: dict, *, reconciled: bool = False) -> None:
         with self.journal.tx():
             self.db.execute("""UPDATE operation_steps SET status='succeeded',response=?,finished_at=?,
-                external_ref=COALESCE(?,external_ref) WHERE operation_id=? AND name=?""",
+                external_ref=COALESCE(?,external_ref),effects=COALESCE(?,effects) WHERE operation_id=? AND name=?""",
                             (_canonical({**response, **({"reconciled": True} if reconciled else {})}),
-                             time.time(), response.get("external_ref"), operation_id, name))
+                             time.time(), response.get("external_ref"),
+                             self._step_effects(operation_id, name, reconciled=reconciled), operation_id, name))
             self._observation_event(operation_id, "operation.step.succeeded", {"step": name, "response": response, "reconciled": reconciled})
             self._record_audit_warnings(operation_id)
         self._unrecorded.pop((operation_id, name), None)
@@ -671,11 +676,33 @@ class OperationService:
     def _step_status(self, operation_id: str, name: str, status: str, *, error: dict | None = None) -> None:
         with self.journal.tx():
             self.db.execute("""UPDATE operation_steps SET status=?,error=COALESCE(?,error),
-                finished_at=CASE WHEN ?='failed' THEN ? ELSE finished_at END WHERE operation_id=? AND name=?""",
-                            (status, _canonical(error) if error else None, status, time.time(), operation_id,
-                             name))
+                finished_at=CASE WHEN ?='failed' THEN ? ELSE finished_at END,effects=COALESCE(?,effects)
+                WHERE operation_id=? AND name=?""",
+                            (status, _canonical(error) if error else None, status, time.time(),
+                             self._step_effects(operation_id, name), operation_id, name))
             self._observation_event(operation_id, "operation.step." + status, {"step": name, "status": status, "error_code": (error or {}).get("code")})
             self._record_audit_warnings(operation_id)
+
+    def _step_effects(self, operation_id: str, name: str, *, reconciled: bool = False) -> str | None:
+        """The effects this step observed, merged with those already on its row; None when nothing was observed.
+
+        Only the binding of this very step counts: a local effect or a nested step settles under its own name.
+        A step settled by its read-back records ``reconciled``. Read inside the settling transaction.
+        """
+        from .safety import EFFECT_LIMIT, effect_names
+
+        pending = _audit_warnings.get()
+        own = pending is not None and pending[0] is self and pending[1] == operation_id and pending[3] == name
+        names = effect_names(pending[4]) if own else []
+        if reconciled and "reconciled" not in names:
+            names.append("reconciled")
+        if not names:
+            return None
+        row = self.db.execute("SELECT effects FROM operation_steps WHERE operation_id=? AND name=?",
+                              (operation_id, name)).fetchone()
+        merged = json.loads(row["effects"]) if row is not None and row["effects"] else []
+        merged += [effect for effect in names if effect not in merged]
+        return _canonical(merged[:EFFECT_LIMIT])
 
     def _record_audit_warnings(self, operation_id: str) -> None:
         pending = _audit_warnings.get()

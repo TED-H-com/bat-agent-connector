@@ -50,6 +50,7 @@ from .errors import (
 )
 from .redact import redact
 from .resource_policy import WriteGrant, check_grant
+from .safety import report_effect
 
 log = logging.getLogger("bat_agent_connector.client")
 
@@ -623,12 +624,16 @@ class BatClient:
                 if reply.get("type") == "invoke-error":
                     err = redact(reply.get("error"))
                     _record_invoke_error(canonical, err)
+                    if write:
+                        report_effect(canonical, completed=False)
                     if BUSY_TEXT in err and attempt + 1 < attempts:
                         await _retry_pause(0.5 * (attempt + 1))
                         continue
                     raise InvokeError(f"{self.host.name}: {canonical}: {err}")
                 if canonical == "claude:get-session-meta" and (reply.get("type") != "invoke-result" or "result" not in reply):
                     raise InvokeError("session metadata reply does not prove presence or absence")
+                if write:
+                    report_effect(canonical)
                 return reply.get("result")
             # ProfileOutOfStep escaping a client call proves this call sent nothing.
             except ProfileOutOfStep as refusal:
@@ -699,6 +704,8 @@ class BatClient:
                 if reply.get("type") == "invoke-error":
                     err = redact(reply.get("error"))
                     _record_invoke_error(channel, err)
+                    if write:
+                        report_effect(channel, completed=False)
                     if BUSY_TEXT in err and attempt + 1 < attempts:
                         await _retry_pause(0.5 * (attempt + 1))
                         continue
@@ -706,7 +713,10 @@ class BatClient:
                 try:
                     if reply.get("type") != "invoke-result":
                         raise ValueError("invalid_reply")
-                    return check(bac.parse_envelope(reply.get("result")), state)
+                    result = check(bac.parse_envelope(reply.get("result")), state)
+                    if write:
+                        report_effect(channel)
+                    return result
                 except ValueError:
                     _record_invoke_error(channel, "invalid BAC reply")
                     if write:

@@ -424,7 +424,8 @@ def admit_restart(ops, operation_id, step_name, request):
         raise _bad('PM_REPAIR_RETRY_UNPROVEN', 'Only the same unresolved original request may reserve a proven-unsent retry')
     event = ops.db.execute("SELECT MAX(seq) FROM api_events WHERE resource_type='operation' AND resource_id=? "
         "AND kind LIKE 'operation.step.%' AND json_extract(body,'$.step')=?", (operation_id, step_name)).fetchone()[0]
-    transition = checks._digest({'step': dict(step), 'original_step_event': event})
+    # Saved transition digests predate the completed-effects fact; it stays outside them.
+    transition = checks._digest({'step': {k: step[k] for k in step.keys() if k != 'effects'}, 'original_step_event': event})
     for parent in parents:
         if ops.db.execute('SELECT 1 FROM pm_maintenance_repair_retries WHERE parent_id=? AND operation_id=? AND transition_digest=?',
                           (parent['operation_id'], operation_id, transition)).fetchone():

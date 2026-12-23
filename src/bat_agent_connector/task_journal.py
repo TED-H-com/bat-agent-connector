@@ -377,6 +377,9 @@ class Journal:
                 self.db.execute(f"ALTER TABLE integration_receipts ADD COLUMN {name} TEXT")  # noqa: S608 - fixed names
         if "uncertain_tries" not in {r[1] for r in self.db.execute("PRAGMA table_info(operations)")}:
             self.db.execute("ALTER TABLE operations ADD COLUMN uncertain_tries INTEGER NOT NULL DEFAULT 0")
+        if "effects" not in {r[1] for r in self.db.execute("PRAGMA table_info(operation_steps)")}:
+            # The outside effects a step observed to complete; NULL when none were observed (and on older rows).
+            self.db.execute("ALTER TABLE operation_steps ADD COLUMN effects TEXT")
         cap_columns = {r[1] for r in self.db.execute("PRAGMA table_info(capabilities)")}
         if "controller_authority" not in {r[1] for r in self.db.execute("PRAGMA table_info(commands)")}:
             self.db.execute("ALTER TABLE commands ADD COLUMN controller_authority TEXT")

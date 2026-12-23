@@ -240,7 +240,8 @@ def _read(ops, principal, installation_ref, connection_id, offset, limit):
         if kind in {"operation", "operation_history"}:
             # Requests/responses bind original publication and launch receipts,
             # including changes that do not increment the operation's version.
-            row["steps"] = [dict(step) for step in ops.db.execute(
+            # The completed-effects fact is written with each step's status; it adds nothing to compare.
+            row["steps"] = [{k: step[k] for k in step.keys() if k != "effects"} for step in ops.db.execute(
                 "SELECT * FROM operation_steps WHERE operation_id=? ORDER BY seq", (ref,))]
         add(kind, ref, row, domain, disposition)
     rows = [value[0] for _, value in sorted(impacts.items())]

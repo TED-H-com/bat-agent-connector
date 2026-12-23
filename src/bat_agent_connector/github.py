@@ -25,6 +25,7 @@ from .config import GitHubConfig
 from .errors import TokenUnavailable
 from .operations import AmbiguousOutcome
 from .redact import redact
+from .safety import report_effect
 
 
 class GitHubAmbiguous(AmbiguousOutcome):
@@ -250,6 +251,14 @@ class GitHubClient:
                 raise GitHubAmbiguous('Original delivery transport deadline expired') from None
         return await asyncio.to_thread(self._request, method, path, body, query)
 
+    async def _write(self, effect: str, method: str, path: str, body: dict):
+        """A write whose 2xx answer proves it took effect reports itself; nothing else changes."""
+        result = await self.call(method, path, body)
+        status = result[0] if isinstance(result, tuple) and result else None
+        if type(status) is int and 200 <= status < 300:
+            report_effect(effect)
+        return result
+
     @staticmethod
     def _repo(repository: str) -> str:
         owner, name = repository.split("/", 1)
@@ -323,13 +332,16 @@ class GitHubClient:
         task = asyncio.create_task(asyncio.to_thread(send))
         task.add_done_callback(lambda done: None if done.cancelled() else done.exception())
         try:
-            return await asyncio.wait_for(asyncio.shield(task), timeout_s)
+            status, created = await asyncio.wait_for(asyncio.shield(task), timeout_s)
         except asyncio.TimeoutError:
             abandoned.set()
             raise GitHubAmbiguous('PR creation exceeded its total time limit') from None
         except asyncio.CancelledError:
             abandoned.set()
             raise
+        if status == 201:
+            report_effect('github:create-pull')
+        return status, created
 
     # Issue publication only creates objects; it never overwrites another
     # author's mutable title/body or treats an ETag GET as a PATCH precondition.
@@ -341,20 +353,22 @@ class GitHubClient:
                                query={"state": "all", "sort": "created", "direction": "asc", "per_page": 100, "page": page})
 
     async def create_issue(self, repository: str, *, title: str, body: str):
-        return await self.call("POST", f"{self._repo(repository)}/issues", {"title": title, "body": body})
+        return await self._write("github:create-issue", "POST", f"{self._repo(repository)}/issues",
+                                 {"title": title, "body": body})
 
     async def issue_comments(self, repository: str, number: int, *, page: int = 1):
         return await self.call("GET", f"{self._repo(repository)}/issues/{int(number)}/comments",
                                query={"per_page": 100, "page": page})
 
     async def create_issue_comment(self, repository: str, number: int, *, body: str):
-        return await self.call("POST", f"{self._repo(repository)}/issues/{int(number)}/comments", {"body": body})
+        return await self._write("github:create-comment", "POST",
+                                 f"{self._repo(repository)}/issues/{int(number)}/comments", {"body": body})
 
     async def branch_ref(self, repository: str, branch: str):
         return await self.call("GET", f"{self._repo(repository)}/git/ref/heads/{quote(branch, safe='')}")
 
     async def update_pull(self, repository: str, number: int, fields: dict):
-        return await self.call("PATCH", f"{self._repo(repository)}/pulls/{int(number)}", fields)
+        return await self._write("github:update-pull", "PATCH", f"{self._repo(repository)}/pulls/{int(number)}", fields)
 
     async def pulls(self, repository: str, *, page: int = 1, state: str = "open",
                     sort: str | None = None, direction: str | None = None):
@@ -374,8 +388,8 @@ class GitHubClient:
                                f"{quote(head, safe='')}", query={"per_page": 100, "page": page})
 
     async def merge_async(self, repository: str, number: int, sha: str, method: str):
-        return await self.call("PUT", f"{self._repo(repository)}/pulls/{int(number)}/merge-async",
-                               {"sha": sha, "merge_method": method, "merge_action": "default"})
+        return await self._write("github:merge-pull", "PUT", f"{self._repo(repository)}/pulls/{int(number)}/merge-async",
+                                 {"sha": sha, "merge_method": method, "merge_action": "default"})
 
     async def merge_async_result(self, repository: str, number: int, uuid: str):
         return await self.call("GET", f"{self._repo(repository)}/pulls/{int(number)}/merge-async/{quote(uuid)}")
@@ -389,8 +403,9 @@ class GitHubClient:
 
     # ------------------------------------------------------------------ actions
     async def dispatch(self, repository: str, workflow: str, ref: str, inputs: dict):
-        return await self.call("POST", f"{self._repo(repository)}/actions/workflows/{quote(workflow)}/dispatches",
-                               {"ref": ref, "inputs": inputs})
+        return await self._write("github:dispatch-workflow", "POST",
+                                 f"{self._repo(repository)}/actions/workflows/{quote(workflow)}/dispatches",
+                                 {"ref": ref, "inputs": inputs})
 
     async def runs(self, repository: str, workflow: str, **filters):
         return await self.call("GET", f"{self._repo(repository)}/actions/workflows/{quote(workflow)}/runs",

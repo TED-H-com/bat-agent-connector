@@ -285,3 +285,38 @@ async def test_source_tip_movement_refuses_publication_of_stale_candidate(pub):
     done = await settle(w, op)
     assert done["status"] == "failed" and done["error_code"] == "PR_SOURCE_MOVED", done
     assert w["runner"].ran["publication-push"] == 0 and w["posts"] == []
+
+
+def _step_effects(ops, operation_id):
+    rows = ops.db.execute("SELECT name,effects FROM operation_steps WHERE operation_id=? ORDER BY seq",
+                          (operation_id,)).fetchall()
+    return {row["name"]: json.loads(row["effects"]) for row in rows if row["effects"] is not None}
+
+
+async def test_pushed_branch_then_refused_pull_request_records_the_push(pub, monkeypatch):
+    w, ops = pub, pub["d"].ops
+    posts = []
+
+    async def refused(repository, **body):
+        posts.append(body)
+        return 422, {"message": "Validation Failed"}
+
+    monkeypatch.setattr(ops.context["github"], "create_pull", refused)
+    done = await settle(w, create(w))
+    assert (done["status"], done["error_code"]) == ("failed", "PR_CREATE_REFUSED"), done
+    assert w["runner"].ran["publication-push"] == 1 and len(posts) == 1
+    assert _step_effects(ops, done["operation_id"]) == {"pr.publication.push": ["git:push"]}
+
+
+async def test_push_settled_by_its_read_back_records_reconciled(pub, monkeypatch):
+    w, ops = pub, pub["d"].ops
+    w["runner"].lose_after.add("publication-push")
+
+    async def refused(repository, **body):
+        return 422, {"message": "Validation Failed"}
+
+    monkeypatch.setattr(ops.context["github"], "create_pull", refused)
+    done = await settle(w, create(w))
+    assert (done["status"], done["error_code"]) == ("failed", "PR_CREATE_REFUSED"), done
+    assert w["runner"].ran["publication-push"] == 1
+    assert _step_effects(ops, done["operation_id"]) == {"pr.publication.push": ["reconciled"]}

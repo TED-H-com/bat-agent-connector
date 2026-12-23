@@ -26,6 +26,7 @@ OPERATION_CHANGES = {
 }
 STEP_CHANGES = {
     'operation_id': 'other', 'seq': 2, 'name': 'pm.github.page.2.001',
+    'effects': '["reconciled"]',
     'request': '{"changed":true}', 'external_ref': 'changed', 'error': 'changed', 'started_at': 2,
 }
 

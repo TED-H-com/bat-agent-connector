@@ -463,7 +463,8 @@ class Collector:
             self.record('operation', oid, dict(row))
             steps = self.rows('SELECT * FROM operation_steps WHERE operation_id=? ORDER BY seq', (oid,), 'steps')
             for step in steps:
-                self.record('step', f'{oid}/{step["seq"]}', dict(step))
+                # The completed-effects fact is written with the step's status; it adds nothing to compare.
+                self.record('step', f'{oid}/{step["seq"]}', {k: step[k] for k in step.keys() if k != 'effects'})
             unknown = any(step['status'] in {'started', 'uncertain'} for step in steps)
             if unknown or row['status'] not in {'succeeded', 'failed', 'cancelled'}:
                 self.reason('operation_unknown' if unknown or row['status'] == 'uncertain' else 'operation_committed',

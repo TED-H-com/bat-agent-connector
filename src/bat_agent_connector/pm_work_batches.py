@@ -482,7 +482,8 @@ def admit_restart(ops, operation_id, step_name):
     # later proved-unsent retry a different bounded transition even if clocks tie.
     previous = ops.db.execute("SELECT MAX(seq) FROM api_events WHERE resource_type='operation' AND resource_id=? "
         "AND kind LIKE 'operation.step.%' AND json_extract(body,'$.step')=?", (operation_id, step_name)).fetchone()[0]
-    transition = evidence.digest({'step': dict(step), 'original_step_event': previous})
+    # Saved transition digests predate the completed-effects fact; it stays outside them.
+    transition = evidence.digest({'step': {k: step[k] for k in step.keys() if k != 'effects'}, 'original_step_event': previous})
     if ops.db.execute('SELECT 1 FROM pm_work_batch_retries WHERE operation_id=? AND transition_digest=?', (operation_id, transition)).fetchone():
         return
     if ops.db.execute('SELECT COUNT(*) FROM pm_work_batch_retries WHERE operation_id=?', (operation_id,)).fetchone()[0] >= limit:

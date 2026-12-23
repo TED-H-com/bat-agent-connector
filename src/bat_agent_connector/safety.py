@@ -23,25 +23,63 @@ POST_EFFECT_PHASES = frozenset({"result", "append-terminal", "rollback", "record
 AUDIT_FAILURE_STAGES = frozenset({"mkdir", "open", "write", "flush", "close"})
 AUDIT_EFFECT_OUTCOMES = frozenset({"accepted", "error", "unknown"})
 _result_sink = ContextVar("audit_result_sink", default=None)
+EFFECT_LIMIT = 32
 
 
 class _ResultAuditSink:
-    def __init__(self, collect):
+    def __init__(self, collect, effects=None):
         self.collect = collect
+        self.effects = effects
         self.active = True
         self.thread = current_thread()
 
 
 @contextmanager
-def result_audit_sink(sink):
-    """Bind an execution-local sink; it buffers warnings, never performs an external effect."""
-    binding = _ResultAuditSink(sink)
+def result_audit_sink(sink, *, effects: list | None = None):
+    """Bind an execution-local sink; it buffers warnings, never performs an external effect.
+
+    ``effects`` receives the reports of ``report_effect`` while the binding is active."""
+    binding = _ResultAuditSink(sink, effects)
     token = _result_sink.set(binding)
     try:
         yield
     finally:
         binding.active = False
         _result_sink.reset(token)
+
+
+def report_effect(name: str, *, completed: bool = True) -> None:
+    """Note that an outside effect completed while the bound operation step runs.
+
+    Called after the effect's own success by the lowest function that performs it. Tasks and threads
+    started inside the step carry its binding; a nested step binds its own. Without an active binding
+    nothing happens. It never raises and performs no I/O: the step writes the names in the transaction
+    that settles it. ``completed=False`` notes a host frame answered with an error, so a later refusal
+    of that channel cannot withdraw an earlier completed frame of the same channel.
+    """
+    binding = _result_sink.get()
+    if binding is not None and binding.active and isinstance(binding.effects, list):
+        binding.effects.append([name, completed is True])
+
+
+def _withdraw_effect(name: str) -> None:
+    """A reviewed site classified the latest frame of this channel as refused inside a normal reply."""
+    binding = _result_sink.get()
+    if binding is None or not binding.active or not isinstance(binding.effects, list):
+        return
+    for report in reversed(binding.effects):
+        if report[0] == name:
+            report[1] = False
+            return
+
+
+def effect_names(reports: list) -> list[str]:
+    """Completed effect names in the order observed, without duplicates, at most ``EFFECT_LIMIT``."""
+    names: list[str] = []
+    for name, completed in reports:
+        if completed and name not in names:
+            names.append(name)
+    return names[:EFFECT_LIMIT]
 
 
 def audit_error_outcome(error: BaseException) -> str:
@@ -149,6 +187,8 @@ class Audit:
         """
         if fields.get("phase") not in POST_EFFECT_PHASES or effect_outcome not in AUDIT_EFFECT_OUTCOMES:
             raise ValueError("invalid post-effect audit classification")
+        if effect_outcome == "error" and effect_sent is True and isinstance(fields.get("channel"), str):
+            _withdraw_effect(fields["channel"])
         binding = _result_sink.get()
         sink = (binding.collect if effect_sent and binding is not None and binding.active
                 and binding.thread is current_thread() else None)
