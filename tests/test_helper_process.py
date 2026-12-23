@@ -296,6 +296,7 @@ async def test_exchange_deadline_stops_group(relay, exit_parent):
 async def test_exchange_surviving_pipe_holder(relay):
     pid_file = relay(detached=True)
     before = asyncio.all_tasks()
+    handles = len(os.listdir("/proc/self/fd"))
     loop = asyncio.get_running_loop()
     start = loop.time()
     with pytest.raises(asyncio.TimeoutError):
@@ -304,6 +305,12 @@ async def test_exchange_surviving_pipe_holder(relay):
     assert .5 <= elapsed < .5 + _bounded.CLEANUP_GRACE_S + 3
     assert os.waitpid(int(pid_file.read_text()), os.WNOHANG) == (0, 0)
     assert not asyncio.all_tasks() - before
+    # The holder keeps its ends of the pipes open; this process must not keep its own.
+    for _ in range(100):
+        if len(os.listdir("/proc/self/fd")) <= handles:
+            break
+        await asyncio.sleep(.01)
+    assert len(os.listdir("/proc/self/fd")) <= handles
 
 
 @pytest.mark.parametrize("site", [*SITES, "metadata", "terminate"])
