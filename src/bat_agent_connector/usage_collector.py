@@ -46,10 +46,12 @@ def read_page(source, cursor, parser, *, decoder=None):
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     if os.open in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW"):
         # Resolve each parent without following symlinks, including a concurrent swap.
-        directory = os.open(source.path.anchor, os.O_RDONLY | os.O_DIRECTORY)
+        search = getattr(os, "O_PATH", getattr(os, "O_SEARCH", os.O_RDONLY))
+        directory_flags = search | os.O_DIRECTORY | os.O_NOFOLLOW
+        directory = os.open(source.path.anchor, directory_flags)
         try:
             for part in source.path.parts[1:-1]:
-                child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
+                child = os.open(part, directory_flags, dir_fd=directory)
                 os.close(directory)
                 directory = child
             fd = os.open(source.path.name, flags, dir_fd=directory)
