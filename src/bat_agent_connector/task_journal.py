@@ -356,38 +356,7 @@ class Journal:
             if self.db.in_transaction:
                 self.db.execute("ROLLBACK")
             raise
-        columns = {r[1] for r in self.db.execute("PRAGMA table_info(tasks)")}
-        for name, sql_type in (("verification_tree", "TEXT"), ("review_commit", "TEXT"),
-                               ("review_tree", "TEXT"), ("review_marker", "TEXT"),
-                               ("lead_agent", "TEXT NOT NULL DEFAULT 'codex'"),
-                               ("pm_provider", "TEXT"), ("base_branch", "TEXT"), ("base_commit", "TEXT"),
-                               ("external_worktree_path", "TEXT"), ("external_branch", "TEXT"),
-                               ("session_replacements", "INTEGER NOT NULL DEFAULT 0"),
-                               ("verification_failures", "INTEGER NOT NULL DEFAULT 0"),
-                               ("verifying_started_at", "REAL"), ("progress_at", "REAL"),
-                               ("parent_task_id", "TEXT"), ("continuation", "INTEGER NOT NULL DEFAULT 0"),
-                               ("context_refs", "TEXT"), ("controller_authority", "TEXT"),
-                               ("task_path", "TEXT NOT NULL DEFAULT 'standard'")):
-            if name not in columns:
-                self.db.execute(f"ALTER TABLE tasks ADD COLUMN {name} {sql_type}")  # noqa: S608 - fixed local identifiers
-        receipt_columns = {r[1] for r in self.db.execute("PRAGMA table_info(integration_receipts)")}
-        for name in ("remerge_stat", "resolver_operation_id", "resolver_session_id", "repair_worktree",
-                     "repair_branch"):
-            if name not in receipt_columns:
-                self.db.execute(f"ALTER TABLE integration_receipts ADD COLUMN {name} TEXT")  # noqa: S608 - fixed names
-        if "uncertain_tries" not in {r[1] for r in self.db.execute("PRAGMA table_info(operations)")}:
-            self.db.execute("ALTER TABLE operations ADD COLUMN uncertain_tries INTEGER NOT NULL DEFAULT 0")
-        if "effects" not in {r[1] for r in self.db.execute("PRAGMA table_info(operation_steps)")}:
-            # The outside effects a step observed to complete; NULL when none were observed (and on older rows).
-            self.db.execute("ALTER TABLE operation_steps ADD COLUMN effects TEXT")
-        cap_columns = {r[1] for r in self.db.execute("PRAGMA table_info(capabilities)")}
-        if "controller_authority" not in {r[1] for r in self.db.execute("PRAGMA table_info(commands)")}:
-            self.db.execute("ALTER TABLE commands ADD COLUMN controller_authority TEXT")
-        if "command_id" not in cap_columns:
-            self.db.execute("ALTER TABLE capabilities ADD COLUMN command_id TEXT")
-        route_columns = {r[1] for r in self.db.execute("PRAGMA table_info(routing)")}
-        if "jev_backend" not in route_columns:
-            self.db.execute("ALTER TABLE routing ADD COLUMN jev_backend TEXT")
+        self._add_missing_columns()
         self._drop_legacy_outbox()
         if self.db.execute("PRAGMA user_version").fetchone()[0] < 1:
             # One-time projection of older task events into the /api/v1 cursor.
@@ -432,6 +401,43 @@ class Journal:
         work_item_reads_schema(self)
         from .session_reading import schema as session_reading_schema
         session_reading_schema(self)
+
+    def _add_missing_columns(self):
+        # Check and add under the write lock: another process opening the same older journal may have
+        # added a column since this one last looked, and adding it again would fail the open.
+        with self.tx():
+            columns = {r[1] for r in self.db.execute("PRAGMA table_info(tasks)")}
+            for name, sql_type in (("verification_tree", "TEXT"), ("review_commit", "TEXT"),
+                                   ("review_tree", "TEXT"), ("review_marker", "TEXT"),
+                                   ("lead_agent", "TEXT NOT NULL DEFAULT 'codex'"),
+                                   ("pm_provider", "TEXT"), ("base_branch", "TEXT"), ("base_commit", "TEXT"),
+                                   ("external_worktree_path", "TEXT"), ("external_branch", "TEXT"),
+                                   ("session_replacements", "INTEGER NOT NULL DEFAULT 0"),
+                                   ("verification_failures", "INTEGER NOT NULL DEFAULT 0"),
+                                   ("verifying_started_at", "REAL"), ("progress_at", "REAL"),
+                                   ("parent_task_id", "TEXT"), ("continuation", "INTEGER NOT NULL DEFAULT 0"),
+                                   ("context_refs", "TEXT"), ("controller_authority", "TEXT"),
+                                   ("task_path", "TEXT NOT NULL DEFAULT 'standard'")):
+                if name not in columns:
+                    self.db.execute(f"ALTER TABLE tasks ADD COLUMN {name} {sql_type}")  # noqa: S608 - fixed local identifiers
+            receipt_columns = {r[1] for r in self.db.execute("PRAGMA table_info(integration_receipts)")}
+            for name in ("remerge_stat", "resolver_operation_id", "resolver_session_id", "repair_worktree",
+                         "repair_branch"):
+                if name not in receipt_columns:
+                    self.db.execute(f"ALTER TABLE integration_receipts ADD COLUMN {name} TEXT")  # noqa: S608 - fixed names
+            if "uncertain_tries" not in {r[1] for r in self.db.execute("PRAGMA table_info(operations)")}:
+                self.db.execute("ALTER TABLE operations ADD COLUMN uncertain_tries INTEGER NOT NULL DEFAULT 0")
+            if "effects" not in {r[1] for r in self.db.execute("PRAGMA table_info(operation_steps)")}:
+                # The outside effects a step observed to complete; NULL when none were observed (and on older rows).
+                self.db.execute("ALTER TABLE operation_steps ADD COLUMN effects TEXT")
+            cap_columns = {r[1] for r in self.db.execute("PRAGMA table_info(capabilities)")}
+            if "controller_authority" not in {r[1] for r in self.db.execute("PRAGMA table_info(commands)")}:
+                self.db.execute("ALTER TABLE commands ADD COLUMN controller_authority TEXT")
+            if "command_id" not in cap_columns:
+                self.db.execute("ALTER TABLE capabilities ADD COLUMN command_id TEXT")
+            route_columns = {r[1] for r in self.db.execute("PRAGMA table_info(routing)")}
+            if "jev_backend" not in route_columns:
+                self.db.execute("ALTER TABLE routing ADD COLUMN jev_backend TEXT")
 
     def _migrate_artifacts(self):
         # Additive DDL runs after numbered data migrations without claiming their versions.
@@ -486,13 +492,9 @@ class Journal:
         Older journals carried per-event delivery columns and a board table.
         Delivery now belongs to whichever caller reads ``milestones``.
         """
-        event_columns = {r[1] for r in self.db.execute("PRAGMA table_info(events)")}
-        legacy = [c for c in ("discord_status", "discord_message_id") if c in event_columns]
-        has_board = self.db.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='board'").fetchone()
-        if not legacy and not has_board:
-            return
-        with self.tx():
+        with self.tx():  # checked under the write lock, like the column additions
+            event_columns = {r[1] for r in self.db.execute("PRAGMA table_info(events)")}
+            legacy = [c for c in ("discord_status", "discord_message_id") if c in event_columns]
             for column in legacy:
                 self.db.execute(f"ALTER TABLE events DROP COLUMN {column}")  # noqa: S608 - fixed local identifiers
             self.db.execute("DROP TABLE IF EXISTS board")
