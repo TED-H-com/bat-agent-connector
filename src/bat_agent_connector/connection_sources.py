@@ -21,7 +21,8 @@ from typing import Literal
 from ._private_files import read_private
 
 BAT_SOURCE_POLICY = 1
-DEFAULT_BAT_PROFILES_DIR = "~/.local/share/org.tonyq.better-agent-terminal/profiles"
+BAT_IDENTIFIER = "org.tonyq.better-agent-terminal"
+DEFAULT_BAT_PROFILES_DIR = f"~/.local/share/{BAT_IDENTIFIER}/profiles"
 STORE_BOUND = 1024 * 1024
 TOKEN_BOUND = 64 * 1024
 PROFILE_BOUND = 200
@@ -74,12 +75,12 @@ def select_profiles_directory(
             raise SourceUnavailable("DATA_DIRECTORY_UNAVAILABLE")
         root = Path(roaming) / "BetterAgentTerminal"
         if not _directory(root):
-            legacy = Path(roaming) / "org.tonyq.better-agent-terminal"
+            legacy = Path(roaming) / BAT_IDENTIFIER
             if _directory(legacy):
                 root = legacy
         path = root / "profiles"
     elif platform == "darwin":
-        path = home / "Library/Application Support/org.tonyq.better-agent-terminal/profiles"
+        path = home / "Library/Application Support" / BAT_IDENTIFIER / "profiles"
     else:
         path = home / DEFAULT_BAT_PROFILES_DIR[2:]
     _directory(path)
