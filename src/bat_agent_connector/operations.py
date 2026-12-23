@@ -440,6 +440,16 @@ class OpContext:
             fresh = self.service._row(self.operation_id) or {}
             return (fresh.get("external_refs") or {}).get(f"{name}_sent")
 
+        def frame_unproven():
+            """A write frame of this very step has no valid reply, or its reply did not establish the outcome."""
+            from .safety import FrameReport
+
+            pending = _audit_warnings.get()
+            own = (pending is not None and pending[0] is self.service and pending[1] == self.operation_id
+                   and pending[3] == name)
+            return own and any(isinstance(report, FrameReport) and report.state in {"unanswered", "unknown"}
+                               for report in pending[4])
+
         def unproven(exc: BaseException) -> Uncertain:
             self.service._step_status(self.operation_id, name, "uncertain",
                                       error={"code": "UNCERTAIN", "message": redact(f"{type(exc).__name__}: {exc}")})
@@ -470,8 +480,9 @@ class OpContext:
             raise
         except Exception as exc:  # noqa: BLE001 - classify and record the step outcome
             if isinstance(exc, ProfileOutOfStep):
-                # This call never dialled. An earlier frame of this step may still be outstanding.
-                if step_sent() is True:
+                # This call never dialled; that proves nothing about an earlier frame of this step. The step stays
+                # unproven when it recorded a sent fact or one of its frames has no valid reply or an unknown one.
+                if step_sent() is True or frame_unproven():
                     raise unproven(exc) from None
             elif isinstance(exc, (*AMBIGUOUS, OSError, sqlite3.Error)):  # bookkeeping may fail after the call
                 raise unproven(exc) from None

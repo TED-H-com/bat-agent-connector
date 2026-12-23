@@ -625,6 +625,8 @@ class BatClient:
                         report.on_transport(on_transport) if report else on_transport))
                 self.last_used = time.monotonic()
                 if reply.get("type") == "invoke-error":
+                    if report:
+                        report.state = "error"  # a valid reply: the host refused this attempt
                     err = redact(reply.get("error"))
                     _record_invoke_error(canonical, err)
                     if BUSY_TEXT in err and attempt + 1 < attempts:
@@ -706,6 +708,8 @@ class BatClient:
                     raise BacUnavailable(unavailable, reason="pending")
                 self.last_used = time.monotonic()
                 if reply.get("type") == "invoke-error":
+                    if report:
+                        report.state = "error"  # a valid reply: the host refused this attempt
                     err = redact(reply.get("error"))
                     _record_invoke_error(channel, err)
                     if BUSY_TEXT in err and attempt + 1 < attempts:

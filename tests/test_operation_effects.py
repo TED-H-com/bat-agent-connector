@@ -555,6 +555,57 @@ async def test_profile_refusal_respects_only_this_steps_sent_fact(tmp_path, mock
         journal.close()
 
 
+@pytest.mark.parametrize("reply, status, code", [
+    pytest.param("lost", "uncertain", "UNCERTAIN", id="lost"),
+    pytest.param("unknown", "uncertain", "UNCERTAIN", id="unknown"),
+    pytest.param("invoke-error", "failed", "PROFILE_DRIFT", id="invoke-error"),
+])
+async def test_profile_refusal_after_a_handled_write_keeps_its_unproven_outcome(
+        tmp_path, mock, profile_host, daemon, monkeypatch, reply, status, code):
+    """The handler deals with its write's reply itself and calls again; that refusal proves only its own call."""
+    from bat_agent_connector import safety
+    from bat_agent_connector.errors import ConnectionLost, InvokeError
+
+    dispatch = mock.dispatch
+
+    async def answer(channel, params):
+        if channel != "claude:send-message":
+            return dispatch(channel, params)
+        profile_host("PROFILE_DRIFT")
+        if reply == "lost":
+            await mock.drop_all()
+            return None
+        if reply == "invoke-error":
+            raise RuntimeError("the session refused the message")
+        return {"queued": True}  # a valid reply that does not say whether the message was accepted
+
+    monkeypatch.setattr(mock, "dispatch", answer)
+    client = daemon.fleet.client("h1")
+
+    async def run(ctx):
+        async def send():
+            try:  # the frame path below the grant check, as in test_frame_effects
+                result = await client._invoke_checked("claude:send-message",
+                                                      {"sessionId": api.MANUAL, "prompt": "fixture"}, None)
+                safety.settle_frame("claude:send-message", safety.audit_reply_outcome(result))
+            except (ConnectionLost, InvokeError):
+                pass
+            await client.close()
+            return await client.invoke("app:get-version")
+
+        return await ctx.step("send", send)
+
+    journal, ops = synthetic_service(tmp_path / "profile.db", run)
+    try:
+        op, _ = ops.create(SYNTHETIC, action="fixture", idempotency_key="profile-after-write")
+        await settle_operations(ops)
+        assert_send_outcome(ops.get(op["operation_id"]), status, code)
+        assert [frame["channel"] for frame in api.write_frames(mock)] == ["claude:send-message"]
+        assert mock.connections == 1
+    finally:
+        journal.close()
+
+
 async def test_cancelled_after_worktree_keeps_its_original_shape(daemon, mock, monkeypatch):
     client = daemon.fleet.client("h1")
     invoke = client.invoke
