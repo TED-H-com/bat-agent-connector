@@ -95,8 +95,9 @@ async def test_review_near_limit_legacy_requests_fit_every_phase(fixed, kind):
     for selected in [phase, 'read.' + phase]:
         script = pm_worktree.host_script(OP, fixed['plan'], selected, **payload)
         assert len(script.encode()) <= LIMIT
-        # Request bytes and argument position remain identical, including readback.
-        assert shlex.split(script)[3] == shlex.split(legacy_script(OP, fixed['plan'], selected, **payload))[3]
+        argv, legacy = shlex.split(script), shlex.split(legacy_script(OP, fixed['plan'], selected, **payload))
+        # Request bytes and argument position after the source remain identical, including readback.
+        assert argv[-1] == legacy[-1] and argv[-3] == legacy[-3] == '-c'
 
 
 async def test_original_old_helper_readback_at_legacy_limit(fixed):
@@ -116,9 +117,11 @@ def test_plain_helper_overhead_never_consumes_legacy_capacity():
     plan = {'config': {'managed_root': '/synthetic', 'remote_url': 'https://example.invalid/o/r'}}
     command = pm_worktree.host_script(OP, plan, 'read.pm-revision')
     argv = shlex.split(command)
-    assert argv[:2] == ['python3', '-c'] and len(argv) == 4
-    # Plain source plus shell quoting must fit the historical overhead budget.
-    assert len(shlex.quote(argv[2]).encode()) <= OLD_OVERHEAD
+    assert argv[:5] == ['python3', '-I', '-S', '-B', '-c'] and len(argv) == 7
+    # Plain source plus shell quoting, together with the isolation flags in front of it, must fit
+    # the historical overhead budget.
+    overhead = len(command.encode()) - len(shlex.quote(argv[6]).encode())
+    assert overhead <= len('python3 -c ') + OLD_OVERHEAD + len(' ')
     assert len(shlex.quote(OLD.read_text()).encode()) == OLD_OVERHEAD
 
 

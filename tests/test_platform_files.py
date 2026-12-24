@@ -6,6 +6,7 @@ import ast
 import errno
 import multiprocessing
 import os
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -542,6 +543,24 @@ def test_symlink_ancestor_cannot_redirect_private_creation(tmp_path):
     assert not (target / "state").exists()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows junction and ACL cases have native fixtures")
+def test_linked_folder_refusal_names_the_folder_and_keeps_errno(tmp_path):
+    target = tmp_path / "real"
+    target.mkdir(mode=0o700)
+    link = tmp_path / "linked"
+    link.symlink_to(target, target_is_directory=True)
+    with pytest.raises(OSError) as bare:
+        os.open(link, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    for attempt in (lambda: files.atomic_write(link / "state" / "value.json", b"{}"),
+                    lambda: files.read_private(link / "state" / "value.json")):
+        with pytest.raises(OSError) as refused:
+            attempt()
+        assert str(link) in str(refused.value) and "BATC_STATE_DIR" in str(refused.value)
+        assert refused.value.errno == bare.value.errno
+        assert isinstance(refused.value, files.PrivatePathLinkError)
+    assert not list(target.iterdir())
+
+
 @pytest.mark.skipif(os.name == "nt", reason="Windows privacy uses DACLs, not permission bits")
 def test_existing_public_directory_is_not_adopted(tmp_path):
     path = tmp_path / "foreign"
@@ -549,3 +568,29 @@ def test_existing_public_directory_is_not_adopted(tmp_path):
     with pytest.raises(ValueError, match="private"):
         files.ensure_private_directory(path)
     assert path.stat().st_mode & 0o777 == 0o755
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX named pipe")
+def test_private_read_refuses_fifo_without_waiting(tmp_path):
+    root = tmp_path / "private"
+    files.ensure_private_directory(root)
+    path = root / "state"
+    os.mkfifo(path, 0o600)
+    outcome = []
+
+    def read():
+        try:
+            files.read_private(path)
+        except Exception as exc:
+            outcome.append(exc)
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    try:
+        reader.join(5)
+        assert not reader.is_alive(), "reading a FIFO waited for a writer"
+        assert len(outcome) == 1 and isinstance(outcome[0], ValueError)
+    finally:
+        if reader.is_alive():
+            os.close(os.open(path, os.O_WRONLY | os.O_NONBLOCK))
+            reader.join(5)

@@ -70,7 +70,10 @@ export async function bootSpec(page:Page,locale='en'){
   await page.evaluate(async({locale,workspaceId,packageId})=>{
     const {workspaceSpecMaterialization}=await import('/__spec_src/pm-spec-materialization.js'),{workspacePackageHandoff}=await import('/__spec_src/pm-package-handoff.js'),{durableForm}=await import('/__spec_src/pm-workspace.js');
     const {pmSpecMaterializationStrings}=await import('/__spec_src/pm-spec-materialization-strings.js'),{pmPackageHandoffStrings}=await import('/__spec_src/pm-package-handoff-strings.js'),{pmStrings}=await import('/__spec_src/pm-strings.js');
-    const strings={...pmStrings[locale],...pmPackageHandoffStrings[locale],...pmSpecMaterializationStrings[locale]},t=(key:string)=>strings[key]||key;
+    const strings={...pmStrings[locale],...pmPackageHandoffStrings[locale],...pmSpecMaterializationStrings[locale],
+      // The agent picker names preview agents as the Dashboard does.
+      agent_preview_label:locale==='zh-TW'?'{label}（試演模式）':'{label} (preview)'},
+      t=(key:string,vars:any={})=>(strings[key]||key).replace(/\{(\w+)\}/g,(text:string,name:string)=>name in vars?String(vars[name]):text);
     const h=(tag:string,attrs:any={},...children:any[])=>{const el=document.createElement(tag);for(const[key,value]of Object.entries(attrs||{})){
       if(value===null||value===undefined||value===false)continue;if(key.startsWith('on'))el.addEventListener(key.slice(2),value as any);else el.setAttribute(key,value===true?'':String(value));
     }for(const child of children.flat()){if(child===null||child===undefined||child===false)continue;el.append(child instanceof Node?child:document.createTextNode(String(child)));}return el;};

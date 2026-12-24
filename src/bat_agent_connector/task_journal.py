@@ -11,7 +11,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import math
 import os
 import re
 import secrets
@@ -19,12 +18,17 @@ import sqlite3
 import time
 import uuid
 from contextlib import closing, contextmanager
+from contextvars import ContextVar
+from functools import cache
 from pathlib import Path
 
 from . import platform_files, pm_source_history
+from .agent_kinds import LEAD_KINDS, listed
 
 # Latest allocated data step; individual backfills retain their own version gates.
 LATEST_DATA_STEP = 3
+# A caller that sets a list here is told which errors rolled back a write transaction in its context.
+rolled_back: ContextVar[list[str] | None] = ContextVar("journal_rolled_back", default=None)
 
 
 class JournalNewerDataStep(ValueError):
@@ -91,6 +95,21 @@ def _context_refs(refs: dict | None) -> dict | None:
         out["commit"] = commit.lower()
     return out or None
 
+
+@cache  # the script is a constant; split it once
+def _statements(script: str) -> tuple[str, ...]:
+    """The statements of a schema script, one per execute(): executescript() can commit a transaction."""
+    statements, statement = [], ""
+    for line in script.splitlines(keepends=True):
+        statement += line
+        if sqlite3.complete_statement(statement):
+            statements.append(statement)
+            statement = ""
+    if statement.strip():
+        raise ValueError("incomplete schema statement")
+    return tuple(statements)
+
+
 class Journal:
     def __init__(self, path: str | Path):
         self.path = Path(path)
@@ -127,9 +146,16 @@ class Journal:
         # Intent must survive a host crash before the network dispatch begins.
         self.db.execute("PRAGMA synchronous=FULL")
         self.db.execute("PRAGMA foreign_keys=ON")
-        try:
-            self.db.executescript("""
-            BEGIN IMMEDIATE;
+        # journal_mode and foreign_keys cannot change inside a transaction. Everything else an open does
+        # runs in one write transaction: each check sees what the previous holder of the lock committed,
+        # and the schema of a new journal is written with one durable commit. Every step is idempotent
+        # or gated by user_version, so a failed open leaves the journal as it was and the next open
+        # repeats it.
+        with self.tx():
+            self._install()
+
+    def _install(self):
+        for statement in _statements("""
             CREATE TABLE IF NOT EXISTS confinement_host_checks (
                 host TEXT PRIMARY KEY, evidence TEXT NOT NULL
             );
@@ -345,42 +371,9 @@ class Journal:
             CREATE TABLE IF NOT EXISTS management_applied (
                 operation_id TEXT PRIMARY KEY, result TEXT NOT NULL, applied_at REAL NOT NULL
             );
-            COMMIT;
-            """)
-        except BaseException:
-            # executescript leaves its explicit BEGIN open if schema SQL fails.
-            if self.db.in_transaction:
-                self.db.execute("ROLLBACK")
-            raise
-        columns = {r[1] for r in self.db.execute("PRAGMA table_info(tasks)")}
-        for name, sql_type in (("verification_tree", "TEXT"), ("review_commit", "TEXT"),
-                               ("review_tree", "TEXT"), ("review_marker", "TEXT"),
-                               ("lead_agent", "TEXT NOT NULL DEFAULT 'codex'"),
-                               ("pm_provider", "TEXT"), ("base_branch", "TEXT"), ("base_commit", "TEXT"),
-                               ("external_worktree_path", "TEXT"), ("external_branch", "TEXT"),
-                               ("session_replacements", "INTEGER NOT NULL DEFAULT 0"),
-                               ("verification_failures", "INTEGER NOT NULL DEFAULT 0"),
-                               ("verifying_started_at", "REAL"), ("progress_at", "REAL"),
-                               ("parent_task_id", "TEXT"), ("continuation", "INTEGER NOT NULL DEFAULT 0"),
-                               ("context_refs", "TEXT"), ("controller_authority", "TEXT"),
-                               ("task_path", "TEXT NOT NULL DEFAULT 'standard'")):
-            if name not in columns:
-                self.db.execute(f"ALTER TABLE tasks ADD COLUMN {name} {sql_type}")  # noqa: S608 - fixed local identifiers
-        receipt_columns = {r[1] for r in self.db.execute("PRAGMA table_info(integration_receipts)")}
-        for name in ("remerge_stat", "resolver_operation_id", "resolver_session_id", "repair_worktree",
-                     "repair_branch"):
-            if name not in receipt_columns:
-                self.db.execute(f"ALTER TABLE integration_receipts ADD COLUMN {name} TEXT")  # noqa: S608 - fixed names
-        if "uncertain_tries" not in {r[1] for r in self.db.execute("PRAGMA table_info(operations)")}:
-            self.db.execute("ALTER TABLE operations ADD COLUMN uncertain_tries INTEGER NOT NULL DEFAULT 0")
-        cap_columns = {r[1] for r in self.db.execute("PRAGMA table_info(capabilities)")}
-        if "controller_authority" not in {r[1] for r in self.db.execute("PRAGMA table_info(commands)")}:
-            self.db.execute("ALTER TABLE commands ADD COLUMN controller_authority TEXT")
-        if "command_id" not in cap_columns:
-            self.db.execute("ALTER TABLE capabilities ADD COLUMN command_id TEXT")
-        route_columns = {r[1] for r in self.db.execute("PRAGMA table_info(routing)")}
-        if "jev_backend" not in route_columns:
-            self.db.execute("ALTER TABLE routing ADD COLUMN jev_backend TEXT")
+            """):
+            self.db.execute(statement)
+        self._add_missing_columns()
         self._drop_legacy_outbox()
         if self.db.execute("PRAGMA user_version").fetchone()[0] < 1:
             # One-time projection of older task events into the /api/v1 cursor.
@@ -425,6 +418,43 @@ class Journal:
         work_item_reads_schema(self)
         from .session_reading import schema as session_reading_schema
         session_reading_schema(self)
+
+    def _add_missing_columns(self):
+        # Check and add under the write lock: another process opening the same older journal may have
+        # added a column since this one last looked, and adding it again would fail the open.
+        with self.tx():
+            columns = {r[1] for r in self.db.execute("PRAGMA table_info(tasks)")}
+            for name, sql_type in (("verification_tree", "TEXT"), ("review_commit", "TEXT"),
+                                   ("review_tree", "TEXT"), ("review_marker", "TEXT"),
+                                   ("lead_agent", "TEXT NOT NULL DEFAULT 'codex'"),
+                                   ("pm_provider", "TEXT"), ("base_branch", "TEXT"), ("base_commit", "TEXT"),
+                                   ("external_worktree_path", "TEXT"), ("external_branch", "TEXT"),
+                                   ("session_replacements", "INTEGER NOT NULL DEFAULT 0"),
+                                   ("verification_failures", "INTEGER NOT NULL DEFAULT 0"),
+                                   ("verifying_started_at", "REAL"), ("progress_at", "REAL"),
+                                   ("parent_task_id", "TEXT"), ("continuation", "INTEGER NOT NULL DEFAULT 0"),
+                                   ("context_refs", "TEXT"), ("controller_authority", "TEXT"),
+                                   ("task_path", "TEXT NOT NULL DEFAULT 'standard'")):
+                if name not in columns:
+                    self.db.execute(f"ALTER TABLE tasks ADD COLUMN {name} {sql_type}")  # noqa: S608 - fixed local identifiers
+            receipt_columns = {r[1] for r in self.db.execute("PRAGMA table_info(integration_receipts)")}
+            for name in ("remerge_stat", "resolver_operation_id", "resolver_session_id", "repair_worktree",
+                         "repair_branch"):
+                if name not in receipt_columns:
+                    self.db.execute(f"ALTER TABLE integration_receipts ADD COLUMN {name} TEXT")  # noqa: S608 - fixed names
+            if "uncertain_tries" not in {r[1] for r in self.db.execute("PRAGMA table_info(operations)")}:
+                self.db.execute("ALTER TABLE operations ADD COLUMN uncertain_tries INTEGER NOT NULL DEFAULT 0")
+            if "effects" not in {r[1] for r in self.db.execute("PRAGMA table_info(operation_steps)")}:
+                # The outside effects a step observed to complete; NULL when none were observed (and on older rows).
+                self.db.execute("ALTER TABLE operation_steps ADD COLUMN effects TEXT")
+            cap_columns = {r[1] for r in self.db.execute("PRAGMA table_info(capabilities)")}
+            if "controller_authority" not in {r[1] for r in self.db.execute("PRAGMA table_info(commands)")}:
+                self.db.execute("ALTER TABLE commands ADD COLUMN controller_authority TEXT")
+            if "command_id" not in cap_columns:
+                self.db.execute("ALTER TABLE capabilities ADD COLUMN command_id TEXT")
+            route_columns = {r[1] for r in self.db.execute("PRAGMA table_info(routing)")}
+            if "jev_backend" not in route_columns:
+                self.db.execute("ALTER TABLE routing ADD COLUMN jev_backend TEXT")
 
     def _migrate_artifacts(self):
         # Additive DDL runs after numbered data migrations without claiming their versions.
@@ -479,13 +509,9 @@ class Journal:
         Older journals carried per-event delivery columns and a board table.
         Delivery now belongs to whichever caller reads ``milestones``.
         """
-        event_columns = {r[1] for r in self.db.execute("PRAGMA table_info(events)")}
-        legacy = [c for c in ("discord_status", "discord_message_id") if c in event_columns]
-        has_board = self.db.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='board'").fetchone()
-        if not legacy and not has_board:
-            return
-        with self.tx():
+        with self.tx():  # checked under the write lock, like the column additions
+            event_columns = {r[1] for r in self.db.execute("PRAGMA table_info(events)")}
+            legacy = [c for c in ("discord_status", "discord_message_id") if c in event_columns]
             for column in legacy:
                 self.db.execute(f"ALTER TABLE events DROP COLUMN {column}")  # noqa: S608 - fixed local identifiers
             self.db.execute("DROP TABLE IF EXISTS board")
@@ -500,10 +526,13 @@ class Journal:
             source_token = pm_source_history.begin_transaction(self.db, source_version, nested=nested)
             yield
             self.db.execute("RELEASE task_effect" if nested else "COMMIT")
-        except BaseException:
+        except BaseException as exc:
             self.db.execute("ROLLBACK TO task_effect" if nested else "ROLLBACK")
             if nested:
                 self.db.execute("RELEASE task_effect")
+            observed = rolled_back.get()
+            if observed is not None:
+                observed.append(type(exc).__name__)
             raise
         finally:
             pm_source_history.end_transaction(source_token)
@@ -794,8 +823,8 @@ class Journal:
                                         or engine_decision.get("selected") not in {"rules_engine", "goose"}
                                         or engine_decision.get("effective") != engine):
             raise ValueError("minimal path requires a bound engine decision")
-        if lead_agent not in {"codex", "claude"}:
-            raise ValueError("lead_agent must be codex or claude")
+        if lead_agent not in LEAD_KINDS:
+            raise ValueError(f"lead_agent must be {listed(LEAD_KINDS)}")
         if pm_provider is not None and (not isinstance(pm_provider, str) or not pm_provider
                                         or len(pm_provider) > 100):
             raise ValueError("invalid PM provider id")
@@ -872,52 +901,6 @@ class Journal:
             AND candidate_commit=? AND tree_hash=?""", (task_id, commit, tree)).fetchone()
         return dict(row) if row else None
 
-    def reserve_minimal_review(self, task_id: str, commit: str, tree: str,
-                               diff_sha256: str, threshold: float, *, diff_chars: int | None = None,
-                               paths: list[str] | None = None) -> dict:
-        with self.tx():
-            old = self.minimal_review_gate(task_id, commit, tree)
-            if old:
-                if old["diff_sha256"] != diff_sha256:
-                    raise ValueError("candidate diff changed under review gate")
-                return old
-            self.db.execute("""INSERT INTO minimal_review_gates(task_id,candidate_commit,tree_hash,
-                diff_sha256,verdict,threshold,created_at) VALUES(?,?,?,?,?,?,?)""",
-                (task_id, commit, tree, diff_sha256, "pending", threshold, time.time()))
-            self._event(task_id, "minimal_review_reserved", {"candidate_commit": commit,
-                                                               "tree_hash": tree,
-                                                               "diff_sha256": diff_sha256,
-                                                               "diff_chars": diff_chars,
-                                                               "paths": (paths or [])[:20]})
-        return self.minimal_review_gate(task_id, commit, tree)
-
-    def finish_minimal_review(self, task_id: str, commit: str, tree: str,
-                              decision: dict) -> dict:
-        if (decision.get("verdict") not in {"pass", "escalate"}
-                or decision.get("reason") is None):
-            raise ValueError("invalid minimal review decision")
-        with self.tx():
-            old = self.minimal_review_gate(task_id, commit, tree)
-            if not old or old["verdict"] != "pending":
-                raise ValueError("minimal review has no pending intent")
-            if decision["verdict"] == "pass" and (
-                    decision.get("jev_backend") not in {"typesafe", "openrouter_jev"}
-                    or not isinstance(decision.get("confidence"), (int, float))
-                    or isinstance(decision["confidence"], bool)
-                    or not math.isfinite(decision["confidence"])
-                    or decision["confidence"] > 1
-                    or decision["confidence"] < old["threshold"]):
-                raise ValueError("unproven Jev PASS")
-            self.db.execute("""UPDATE minimal_review_gates SET verdict=?,confidence=?,
-                jev_backend=?,reason=? WHERE task_id=? AND candidate_commit=? AND tree_hash=?""",
-                (decision["verdict"], decision.get("confidence"), decision.get("jev_backend"),
-                 decision["reason"], task_id, commit, tree))
-            self._event(task_id, "minimal_review_decision", {
-                "candidate_commit": commit, "tree_hash": tree, "verdict": decision["verdict"],
-                "confidence": decision.get("confidence"), "jev_backend": decision.get("jev_backend"),
-                "reason": decision["reason"]})
-        return self.minimal_review_gate(task_id, commit, tree)
-
     def warm_candidates(self, task: dict) -> list[dict]:
         """Completed tasks in the same workstream whose lead session may be reused.
 
@@ -967,8 +950,13 @@ class Journal:
         if task["state"] == "done" and task["verification_commit"]:
             gate = (self.minimal_review_gate(task_id, task["verification_commit"], task["verification_tree"])
                     if task["verification_tree"] else None)
+            observed = self.observed_verification(task_id)
+            trusted = (observed is not None and observed["exit_code"] == 0
+                       and (observed["candidate_commit"], observed["tree_hash"])
+                       == (task["verification_commit"], task["verification_tree"]))
             basis = ("independent_review" if task["review_passed"] else
-                     "jev_review_gate" if gate and gate["verdict"] == "pass" else "reconciled")
+                     "jev_review_gate" if gate and gate["verdict"] == "pass" else
+                     "trusted_verification" if trusted else "reconciled")
             verified = {"commit": task["verification_commit"], "tree": task["verification_tree"],
                         "basis": basis, "at": task["delivered_at"]}
         stages: dict = {"verified": verified}
@@ -1240,36 +1228,6 @@ class Journal:
                                                      "needs_review": kind == "send"})
         return dict(self.db.execute("SELECT * FROM commands WHERE command_id=?", (command_id,)).fetchone()), True
 
-    def reserve_failover(self, task_id: str, old_session_id: str, successor_id: str) -> tuple[dict, dict]:
-        """Reserve a successor and its separate, reconcilable handoff send atomically."""
-        with self.tx():
-            task = self.get(task_id)
-            if task["state"] != "quota_limited" or task["paused"] or task["session_id"] != old_session_id:
-                raise ValueError("task does not allow failover")
-            pending = self.db.execute("""SELECT 1 FROM commands WHERE task_id=?
-                AND status IN ('intent','needs_review','uncertain')
-                AND (kind IN ('send','answer','interrupt','permissions','failover') OR kind LIKE 'start_%') LIMIT 1""", (task_id,)).fetchone()
-            if pending:
-                raise ValueError("task has a command requiring reconciliation")
-            now = time.time()
-            failover_id, send_id = str(uuid.uuid4()), str(uuid.uuid4())
-            rows = (
-                (failover_id, f"{task_id}:failover:{old_session_id}:{task['control_version']}",
-                 "failover", "intent", {"old_session_id": old_session_id, "handoff_command_id": send_id}),
-                (send_id, f"{task_id}:handoff:{successor_id}", "send", "needs_review",
-                 {"purpose": "failover_handoff", "old_session_id": old_session_id,
-                  "before": {"agent_kind": "codex"}, "prompt_sha256": None}),
-            )
-            for command_id, key, kind, status, payload in rows:
-                self.db.execute("""INSERT INTO commands(command_id,task_id,idem_key,session_id,kind,status,
-                    message_id,payload,created_at,updated_at,controller_authority) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
-                    (command_id, task_id, key, successor_id, kind, status, f"batc-{command_id}",
-                     json.dumps(payload), now, now,
-                     json.dumps(task["controller_authority"], sort_keys=True) if task.get("controller_authority") else None))
-                self._event(task_id, "command_intent", {"command_id": command_id, "kind": kind,
-                                                         "needs_review": status == "needs_review"})
-        return self.command_get(failover_id), self.command_get(send_id)
-
     def command_prompt_hash(self, command_id: str, digest: str):
         with self.tx():
             cmd = self.command_get(command_id)
@@ -1390,25 +1348,6 @@ class Journal:
         row = self.db.execute("SELECT * FROM routing WHERE task_id=? AND step=? ORDER BY route_id LIMIT 1",
                               (task_id, step)).fetchone()
         return dict(row) if row else None
-
-    def record_jev_prescreen(self, task_id: str, *, commit: str, tree: str, verdict: str,
-                             confidence: float, tests_ok: float,
-                             jev_backend: str | None = None) -> None:
-        if verdict not in {"safe_complete", "incomplete", "unsafe", "unsure"}:
-            raise ValueError("invalid Jev pre-screen verdict")
-        with self.tx():
-            if self.jev_prescreen_for_candidate(task_id, commit, tree):
-                return
-            self._event(task_id, "jev_prescreen", {"candidate_commit": commit, "tree_hash": tree,
-                                                  "verdict": verdict, "confidence": confidence,
-                                                  "tests_ok": tests_ok, "jev_backend": jev_backend,
-                                                  "advisory_only": True})
-
-    def jev_prescreen_for_candidate(self, task_id: str, commit: str, tree: str) -> bool:
-        rows = self.db.execute("SELECT body FROM events WHERE task_id=? AND kind='jev_prescreen'",
-                               (task_id,))
-        return any((body.get("candidate_commit"), body.get("tree_hash")) == (commit, tree)
-                   for body in (json.loads(row[0]) for row in rows))
 
     def provider_use(self, provider: str, outcome: str):
         if outcome not in {"success", "quota_error", "rate_limited", "auth_error"}:

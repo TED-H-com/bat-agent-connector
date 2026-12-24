@@ -131,13 +131,15 @@ function paintDiagnosis(node, {state, steps, fact, title, help}, t) {
     const target = node.querySelector(selector);
     if (target.textContent !== value) target.textContent = value;
   };
-  node.dataset.fleetState = state;
-  node.dataset.freshness = fact.freshness;
+  // Clock ticks repaint every second; a same-value attribute write is still a DOM change.
+  const data = (target, name, value) => {if (target.dataset[name] !== value) target.dataset[name] = value;};
+  data(node, 'fleetState', state);
+  data(node, 'freshness', fact.freshness);
   text('.fleet-diagnosis-title', title);
   text('.fleet-diagnosis-help', help);
   for (const step of steps) {
     const selector = `[data-fleet-check="${step.id}"]`;
-    node.querySelector(selector).dataset.checkState = step.state;
+    data(node.querySelector(selector), 'checkState', step.state);
     text(selector, t('fleet_check_' + step.state));
   }
 }
@@ -157,7 +159,7 @@ export function paintFleetHealth(content, {t, snapshot, readable, now = Date.now
     const routeNode = node.querySelector('[data-fleet-route]');
     const route = routeNode && routePresentation(row, options);
     if (route) {
-      routeNode.dataset.freshness = route.freshness;
+      if (routeNode.dataset.freshness !== route.freshness) routeNode.dataset.freshness = route.freshness;
       if (routeNode.textContent !== route.label) routeNode.textContent = route.label;
     }
   }

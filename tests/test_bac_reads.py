@@ -200,6 +200,7 @@ async def test_not_available_without_advertisement():
         try:
             with pytest.raises(BacUnavailable) as exc_info:
                 await client.bac_workspace_read("default")
+            assert exc_info.value.reason == "contract"
             assert str(exc_info.value) == "h1: bac:workspace-read is not available on this connection"
             with pytest.raises(BacUnavailable) as exc_info:
                 await client.bac_session_locate("sess-claude-0001")
@@ -221,6 +222,7 @@ async def test_not_available_features_off():
         try:
             with pytest.raises(BacUnavailable) as exc_info:
                 await client.bac_workspace_read("default")
+            assert exc_info.value.reason == "feature"
             assert str(exc_info.value) == "h1: bac:workspace-read is not available on this connection"
             with pytest.raises(BacUnavailable) as exc_info:
                 await client.bac_session_locate("sess-claude-0001")
@@ -241,6 +243,7 @@ async def test_not_available_unsupported_advertisement(host):
     try:
         with pytest.raises(BacUnavailable) as exc_info:
             await client.bac_workspace_read("default")
+        assert exc_info.value.reason == "contract"
         assert str(exc_info.value) == "h1: bac:workspace-read is not available on this connection"
         with pytest.raises(BacUnavailable) as exc_info:
             await client.bac_session_locate("sess-claude-0001")
@@ -259,6 +262,7 @@ async def test_not_available_refused_hello(host):
     try:
         with pytest.raises(BacUnavailable) as exc_info:
             await client.bac_workspace_read("default")
+        assert exc_info.value.reason == "failed"
         assert str(exc_info.value) == "h1: bac:workspace-read is not available on this connection"
         with pytest.raises(BacUnavailable) as exc_info:
             await client.bac_session_locate("sess-claude-0001")
@@ -294,6 +298,7 @@ async def test_invalid_profile_id_refused_before_connect(host, bad_profile):
     try:
         with pytest.raises(BacUnavailable) as exc_info:
             await client.bac_workspace_read(bad_profile)  # type: ignore[arg-type]
+        assert exc_info.value.reason == "identifier"
         assert str(exc_info.value) == "h1: bac:workspace-read cannot address this profile"
         assert str(exc_info.value).endswith("cannot address this profile")
         assert host.frames == []
@@ -308,6 +313,7 @@ async def test_invalid_session_id_refused_before_connect(host, bad_session):
     try:
         with pytest.raises(BacUnavailable) as exc_info:
             await client.bac_session_locate(bad_session)  # type: ignore[arg-type]
+        assert exc_info.value.reason == "identifier"
         assert str(exc_info.value) == "h1: bac:session-locate cannot address this session"
         assert str(exc_info.value).endswith("cannot address this session")
         assert host.frames == []
@@ -626,6 +632,7 @@ async def test_hello_in_progress_raises_when_never_restored(host, monkeypatch):
         monkeypatch.setattr(client, "connect", wrapped_connect)
         with pytest.raises(BacUnavailable) as exc_info:
             await client.bac_workspace_read("default")
+        assert exc_info.value.reason == "pending"
         assert str(exc_info.value) == "h1: bac:workspace-read is not available on this connection"
         assert calls == 3
         assert feature_frames(host) == []

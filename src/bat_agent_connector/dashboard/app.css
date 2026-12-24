@@ -675,6 +675,7 @@ code { font-family: var(--font-mono); font-size: var(--fs-mono); overflow-wrap: 
 .capture-choice { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; }
 .fleet-choice { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; cursor: pointer; }
 .chip.info { color: var(--info); border: 1px solid var(--info); background: transparent; }
+[data-completed-effects] { display: block; overflow-wrap: anywhere; margin-block: var(--space-2); }
 .note.ok { border-left-color: var(--ok); } .note.warn { border-left-color: var(--warn); }
 .pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .clamp { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1759,8 +1760,8 @@ body.workspace-resizing, body.workspace-resizing * { cursor: col-resize !importa
 .pm-agents-chart .day:focus-visible .band { stroke: var(--accent); stroke-width: 1; }
 .pm-agents-chart .bar.cli-codex, .pm-agents-legend .swatch.cli-codex { fill: var(--accent); background: var(--accent); }
 .pm-agents-chart .bar.cli-claude, .pm-agents-legend .swatch.cli-claude { fill: var(--usage-claude); background: var(--usage-claude); }
-.pm-agents-chart .bar.cli-grok, .pm-agents-chart .bar.cli-gemini, .pm-agents-chart .bar.cli-bat, .pm-agents-chart .bar.cli-pm, .pm-agents-chart .bar.cli-other,
-.pm-agents-legend .swatch.cli-grok, .pm-agents-legend .swatch.cli-gemini, .pm-agents-legend .swatch.cli-bat, .pm-agents-legend .swatch.cli-pm, .pm-agents-legend .swatch.cli-other { fill: var(--neutral); background: var(--neutral); }
+.pm-agents-chart .bar.cli-agy, .pm-agents-chart .bar.cli-grok, .pm-agents-chart .bar.cli-gemini, .pm-agents-chart .bar.cli-bat, .pm-agents-chart .bar.cli-pm, .pm-agents-chart .bar.cli-other,
+.pm-agents-legend .swatch.cli-agy, .pm-agents-legend .swatch.cli-grok, .pm-agents-legend .swatch.cli-gemini, .pm-agents-legend .swatch.cli-bat, .pm-agents-legend .swatch.cli-pm, .pm-agents-legend .swatch.cli-other { fill: var(--neutral); background: var(--neutral); }
 .pm-agents-chart .bar.open, .pm-agents-chart .tick.open { stroke: var(--text); stroke-width: 1; }
 .pm-agents-chart .open-hatch { stroke: var(--surface); stroke-width: 1; fill: none; }
 .pm-agents-chart .open-hatch-fill, .pm-agents-chart .seg-gap { pointer-events: none; }
@@ -3119,6 +3120,13 @@ main.session-view:has(> [data-session-archive][open]) > .workspace-session { fle
 .session-checkpoint-form { width: 100%; min-width: 0; }
 .session-checkpoint-record { margin-bottom: var(--space-2); }
 .session-checkpoint-op { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+
+[data-session-placement] { overflow-wrap: anywhere; }
+[data-session-placement] dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-1) var(--space-3); margin-block: var(--space-2); }
+[data-session-placement] dt { color: var(--text-2); }
+[data-session-placement] dd { margin: 0; font-variant-numeric: tabular-nums; }
+[data-session-placement] ul { list-style: none; padding: 0; margin: 0; }
+[data-session-placement] li { border-top: 1px solid var(--line); padding-block: var(--space-2); }
 .work-next { max-width: 640px; min-width: 0; margin-top: var(--space-3); }
 /* Keep the reading controls inside their transcript when the queue grows. */
 .workspace-conversation:has(> .work-next:not([hidden])) > .conversation { flex-shrink: 0; }

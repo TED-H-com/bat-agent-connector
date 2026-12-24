@@ -668,6 +668,8 @@ def test_bac_read_channels_and_errors():
     assert channels.BAC_READ_CHANNELS == {
         bac.WORKSPACE_READ_CHANNEL,
         bac.SESSION_LOCATE_CHANNEL,
+        bac.AGENTS_CHANNEL,
+        bac.CLAUDE_TURN_CHANNEL,
     }
     assert channels.is_write(bac.WORKSPACE_READ_CHANNEL) is False
     assert channels.is_write(bac.SESSION_LOCATE_CHANNEL) is False
@@ -683,4 +685,4 @@ def test_bac_read_channels_and_errors():
                     )
     assert all(feature in bac.FEATURES for feature in bac.CHANNEL_FEATURES.values())
     assert issubclass(BacUnavailable, BatError)
-    assert isinstance(BacUnavailable("unavailable"), BatError)
+    assert isinstance(BacUnavailable("unavailable", reason="contract"), BatError)

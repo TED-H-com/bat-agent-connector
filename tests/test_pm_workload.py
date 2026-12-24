@@ -16,6 +16,8 @@ from bat_agent_connector import pm_workload_sources as sources
 from bat_agent_connector.api_auth import Principal
 from bat_agent_connector.config import GitHubRepo, HostConfig, RepositorySyncConfig
 from bat_agent_connector.operations import OpContext, OperationError
+from bat_agent_connector.task_core import TaskCoordinator
+from tests.conftest import controller_scope
 from tests.test_pm_evidence import OWNER, READER, act, item, link, source_operation, task
 from tests.test_pm_evidence import ops as evidence_ops
 from tests.test_pm_lifecycle import decide
@@ -26,6 +28,7 @@ from tests.test_pm_sprints import change as sprint_change
 from tests.test_pm_sprints import create as create_sprint
 from tests.test_pm_sprints import prepared as sprint_prepared
 from tests.test_pm_sprints import selections
+from tests.test_task_service import FakeBAT
 
 base_ops = evidence_ops
 release_ops = baseline_ops
@@ -216,6 +219,72 @@ async def test_verified_ended_task_session_may_be_retained_without_cleanup(ops):
     _, later = await capture(ops, data)
     assert 'command_waiting_or_unknown' in codes(later)
     assert {'kind': 'session', 'id': 'mock-host/ended', 'reason': 'verified_ended_session_retained'} not in later['exclusions']
+
+
+async def trusted_runner_done_task(ops):
+    """Finish a task the way the coordinator does today: trusted tests on a clean candidate, no reviewer."""
+    fake = FakeBAT()
+    with controller_scope(ops.journal):
+        tid = task(ops)['task_id']
+    core = TaskCoordinator(ops.journal, fake)
+    assert (await core.tick(tid))['state'] == 'running'
+    lead = ops.journal.get(tid)['session_id']
+    fake.reads[lead] = {'turn_started': True, 'turn_done': True, 'turn_attribution': 'correlated',
+        'messages': [{'role': 'assistant', 'text': 'BAT-STATUS: MILESTONE'}]}
+    assert (await core.tick(tid))['state'] == 'verifying'
+    done = await core.tick(tid)
+    assert done['state'] == 'done' and done['result'] == 'Trusted tests passed on the clean candidate'
+    assert (done['review_passed'], done['review_commit'], done['review_tree'], done['reviewer_session_id']) == (
+        False, None, None, None)
+    return done
+
+
+def observe_run(ops, tid, *, commit, tree, exit_code):
+    ops.journal.record_observed_verification(tid, {'source': 'observed_runner', 'candidate_commit': commit,
+        'tree_hash': tree, 'command': 'fixture-only-test', 'exit_code': exit_code,
+        'log_ref': 'private-log-reference', 'output_sha256': 'c' * 64})
+
+
+@pytest.mark.parametrize('change', ['failed_rerun', 'rerun_on_other_candidate', 'intent', 'needs_review',
+    'uncertain', 'earlier_reviewer_on_other_commit', 'earlier_reviewer_not_passed'])
+async def test_task_the_trusted_runner_verified_counts_as_checked_until_its_evidence_breaks(ops, change):
+    data = await prepared(ops)
+    project = work_items._get_project(ops.db, data['project_id'])
+    await act(ops, 'project.update', {'project_id': data['project_id']}, {'task_project': 'example'}, {'expected_version': project['version']})
+    done = await trusted_runner_done_task(ops)
+    tid, lead, sha, tree = done['task_id'], done['session_id'], done['verification_commit'], done['verification_tree']
+    assert len(sha) == 40 and tree
+    session = {'kind': 'session', 'id': 'mock-host/' + lead}
+    retained = {**session, 'reason': 'verified_ended_session_retained'}
+    inventory(ops, sessions=[{'session_id': lead, 'loaded': False}])
+    _, doc = await capture(ops, data)
+    assert retained in doc['exclusions']
+    assert codes(doc) == {'github_repository_coverage_unavailable'}
+    assert not any(r.get('source') == {'kind': 'task', 'id': tid} for r in doc['blocking_reasons'])
+    if change == 'failed_rerun':
+        observe_run(ops, tid, commit=sha, tree=tree, exit_code=1)
+    elif change == 'rerun_on_other_candidate':
+        observe_run(ops, tid, commit='d' * 40, tree=tree, exit_code=0)
+    elif change in {'intent', 'needs_review', 'uncertain'}:
+        ops.db.execute('''INSERT INTO commands(command_id,task_id,idem_key,kind,status,payload,created_at,updated_at)
+            VALUES('open-command',?,'open-send','send',?,'{}',?,?)''', (tid, change, NOW - 5, NOW - 5))
+    else:  # a reviewer record kept from an earlier release still has to match
+        reviewed = 'd' * 40 if change == 'earlier_reviewer_on_other_commit' else sha
+        ops.db.execute('UPDATE tasks SET review_passed=?,review_commit=?,review_tree=? WHERE task_id=?',
+            (int(change == 'earlier_reviewer_on_other_commit'), reviewed, tree, tid))
+    _, later = await capture(ops, data)
+    assert retained not in later['exclusions']
+    assert {'code': 'task_not_verified', 'severity': 'development', 'source': {'kind': 'task', 'id': tid}} in later['blocking_reasons']
+    assert {'code': 'session_end_unproven', 'severity': 'unknown', 'source': session} in later['blocking_reasons']
+    # As before, an accepted send blocks only while its task is unchecked; an open command always blocks.
+    waiting = [c['command_id'] for c in ops.journal.commands(tid)
+        if c['status'] in {'intent', 'needs_review', 'uncertain', 'accepted', 'running'}]
+    assert waiting
+    for command_id in waiting:
+        reason = {'code': 'command_waiting_or_unknown', 'severity': 'development', 'source': {'kind': 'command', 'id': command_id}}
+        assert reason in later['blocking_reasons'] and reason not in doc['blocking_reasons']
+    assert codes(later) == {'github_repository_coverage_unavailable', 'task_not_verified', 'session_end_unproven',
+        'command_waiting_or_unknown'}
 
 
 async def test_explicit_defer_records_failed_attempt_history_without_turning_it_done(ops):

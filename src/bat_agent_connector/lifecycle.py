@@ -1,8 +1,8 @@
 """Session lifecycle helpers: permissions, quota failover, and read-only legacy evaluation.
 
-* ``session_set_permissions`` / ``approve_pending`` (write tier): make a session behave like
-  a BAT GUI session with "allow bypass permissions" on. Raising to allow-all is only
-  possible on hosts whose ``default_permission_mode = "allow_all"``.
+* ``session_set_permissions`` (write tier): make a session behave like a BAT GUI session
+  with "allow bypass permissions" on. Raising to allow-all is only possible on hosts whose
+  ``default_permission_mode = "allow_all"``. Reviewed bulk approval lives in bulk_approval.py.
 * ``session_failover`` (orchestrate tier): a Claude session stuck on its account quota is
   continued by a new Codex session in the SAME folder (same worktree + branch when the
   Claude session was a worktree session), with a handoff prompt (original task, latest
@@ -21,7 +21,8 @@ import time
 import uuid
 from typing import Any
 
-from . import confinement, registry, resource_policy, service, task_control, verification
+from . import confinement, live_history, registry, resource_policy, service, task_control, verification
+from .agent_kinds import SESSION_KINDS, SIDECAR_KINDS, UNLISTED_AGENT
 from .errors import (
     BatError,
     InvokeTimeout,
@@ -45,7 +46,7 @@ from .orchestrate import (
 from .orchestrate import (
     _guard as _orch_guard,
 )
-from .relay import build_relay, parse_fanout, parse_status, status_footer
+from .relay import build_relay, latest_fanout, parse_fanout, parse_status, status_footer
 from .safety import Audit, audit_error_outcome, audit_reply_outcome
 from .service import (
     _err,
@@ -55,12 +56,11 @@ from .service import (
     _write_lock,
     agent_kind,
     registry_terminal,
-    session_answer,
 )
 from .service import (
     _guard as _write_guard,
 )
-from .summarize import clip, is_tool, iso_local, ts_to_ms
+from .summarize import CLIPPED, clip, is_tool, iso_local, ts_to_ms
 from .triage import (
     QUOTA_PATTERNS,
     _msg_text,
@@ -163,8 +163,8 @@ async def session_set_permissions(
         meta = await _meta(c, sid)
         if meta is None:
             raise WriteRefused("session is not loaded on the host")
-        if kind == "claude" and not force and (meta.get("isStreaming") or meta.get("streaming")):
-            raise TurnInFlight("Claude turn in flight: wait for idle and submit a new permission operation")
+        if kind in SIDECAR_KINDS and not force and (meta.get("isStreaming") or meta.get("streaming")):
+            raise TurnInFlight("Session turn in flight: wait for idle and submit a new permission operation")
         audit.check_rate(host, sid + "#perm")
         o, fixed_calls = permission_configuration(host, sid, kind, mode)
         calls = [(channel, params) for _, channel, params in fixed_calls]
@@ -193,17 +193,19 @@ async def session_set_permissions(
         if registry.get(host, sid):
             pf = registry_permission_fields(o)
             registry.update(host, sid, permission_raise_pending=None, execution_options=o, **pf)
-    note = "applies from the next turn" if kind != "claude" else "applies now (session idle)"
+    note = "applies from the next turn" if kind == "codex" else "applies now (session idle)"
     return {"host": host, "session_id": sid, "agent_kind": kind, "mode": mode, "calls": results, "note": note}
 
 
 def permission_configuration(host, sid, kind, mode):
+    if kind not in SESSION_KINDS:
+        raise WriteRefused(UNLISTED_AGENT)
     original = registry.get(host, sid) or {}
     options = confinement.recorded_options(original) if original.get("write_scope") == "confined" else (
-        {"permissionMode": _claude_mode(mode)} if kind == "claude" else
+        {"permissionMode": _claude_mode(mode)} if kind in SIDECAR_KINDS else
         permission_options("codex", mode) or dict(CONFINED_OPTIONS["codex"]))
     confinement.guard_permissions(host, sid, options)
-    if kind == "claude":
+    if kind in SIDECAR_KINDS:
         if not options.get("permissionMode"):
             raise confinement.ConfinementRefused("CONFINEMENT_RAISE_REFUSED", "confined policy is unknown")
         calls = [("mode", "claude:set-permission-mode", {"sessionId": sid, "mode": options["permissionMode"]})]
@@ -219,81 +221,6 @@ def _claude_mode(mode: str) -> str:
     return "bypassPermissions" if mode == "allow_all" else "default"
 
 
-async def approve_pending(
-    fleet: Fleet,
-    host: str,
-    confirm: bool = False,
-    dry_run: bool = False,
-    workspace: str | None = None,
-    raise_to_allow_all: bool = True,
-) -> dict:
-    """Preview pending prompts; public bulk apply is disabled before answering or raising modes.
-
-    Only the explicit internal answer-only path remains; it keeps each session's answer guards.
-    """
-    from .triage import sessions_triage
-
-    hc = fleet.config.host(host)
-    if not dry_run:
-        _write_guard(fleet, host, confirm)
-    if hc.default_permission_mode != "allow_all":
-        raise WriteRefused(f'host {host!r}: auto-approve needs default_permission_mode = "allow_all"')
-    if not dry_run and raise_to_allow_all:
-        from .session_permissions import PermissionsRefused
-        raise PermissionsRefused("LEGACY_PERMISSION_RAISE_DISABLED",
-                                 "bulk raises are disabled; use individual session.answer and session.permissions operations")
-    tri = await sessions_triage(
-        fleet, host, workspace, states=["waiting_permission"], use_jev="never", include_unloaded=False
-    )
-    out = []
-    for row in tri["sessions"]:
-        item = {
-            "session_id": row["session_id"],
-            "workspace": row["workspace"],
-            "agent_kind": row["agent_kind"],
-            "prompt": row.get("evidence"),
-        }
-        if row.get("api_access") != "managed":
-            item.update(approved=False, skipped="read_only", read_only_code=row.get("read_only_code"),
-                        provenance=row.get("provenance"))
-            out.append(item)
-            continue
-        if (registry.get(host, row["session_id"]) or {}).get("write_scope") == "confined":
-            # Keep prompt/sandbox escape decisions individual; never persist wider permissions.
-            item.update(approved=False, skipped="confined", error_code="CONFINEMENT_RAISE_REFUSED")
-            out.append(item)
-            continue
-        if dry_run:
-            item["action"] = "would approve"
-            out.append(item)
-            continue
-        try:
-            r = await session_answer(
-                fleet, host, row["session_id"], confirm=True, permission="allow", dont_ask_again=True
-            )
-            item["approved"] = True
-            item["tool"] = r.get("permission_tool")
-        except BatError as e:
-            item.update(approved=False, error=_err(e))
-            out.append(item)
-            continue
-        out.append(item)
-    raised = []
-    if raise_to_allow_all:
-        raised = await _raise_deferred(fleet, host, dry_run)
-    return {"host": host, "dry_run": dry_run, "sessions": out, "count": len(out), "deferred_raises": raised}
-
-
-async def _raise_deferred(fleet: Fleet, host: str, dry_run: bool) -> list[dict]:
-    """Historical flags lack actor/incarnation; report them without adopting or applying them."""
-    return [{"session_id": e["session_id"], "raised": False, "mode": e["permission_raise_pending"],
-             "error_code": "LEGACY_PERMISSION_RAISE_DISABLED",
-             "reason": "historical flag has no durable caller/incarnation; use session.permissions",
-             "dry_run": dry_run}
-            for e in registry.list_entries(host)
-            if e.get("permission_raise_pending") and e.get("status") in ("active", None)]
-
-
 # --------------------------------------------------------------------------- failover
 def _texts(msgs: list[dict]) -> list[tuple[str, str]]:
     out = []
@@ -307,6 +234,7 @@ def _texts(msgs: list[dict]) -> list[tuple[str, str]]:
 async def _first_user_prompt(c, sid: str, fallback_msgs: list[dict]) -> str | None:
     r = await c.invoke("claude:load-archived", {"sessionId": sid, "offset": 0, "limit": 1})
     total = r.get("total") if isinstance(r, dict) else None
+    archive_checked = total == 0
     if isinstance(total, int) and total > 0:
         r = await c.invoke(
             "claude:load-archived", {"sessionId": sid, "offset": max(0, total - 60), "limit": 60}
@@ -314,12 +242,16 @@ async def _first_user_prompt(c, sid: str, fallback_msgs: list[dict]) -> str | No
         msgs = (
             [m for m in (r or {}).get("messages") or [] if isinstance(m, dict)] if isinstance(r, dict) else []
         )
+        archive_checked = len(msgs) == total
         for role, t in _texts(msgs):
             if role == "user":
                 return t
-    for role, t in _texts(fallback_msgs):
-        if role == "user":
-            return t
+    first = await live_history.beginning(
+        c, sid, fallback_msgs, archive_checked=archive_checked,
+        found=lambda m: _role(m) == "user" and bool(_msg_text(m)))
+    for message in first:
+        if _role(message) == "user" and (text := _msg_text(message)):
+            return None if live_history.preview(message) else text
     return None
 
 
@@ -1043,7 +975,7 @@ def risk_checks(diff: str) -> list[str]:
 def test_evidence(msgs: list[dict]) -> dict:
     runs = []
     for m in msgs:
-        if not is_tool(m):
+        if not is_tool(m) or live_history.preview(m):
             continue
         inp = m.get("input")
         cmd = inp.get("command") if isinstance(inp, dict) else (inp if isinstance(inp, str) else None)
@@ -1116,7 +1048,7 @@ def _final_output(msgs: list[dict]) -> str:
     for m in reversed(msgs):
         t = _msg_text(m)
         if t and _role(m) not in ("user", "system"):
-            return t
+            return "" if live_history.preview(m) else t
     return ""
 
 
@@ -1598,7 +1530,7 @@ async def main_session(fleet: Fleet, host: str, workspace: str) -> dict | None:
         r for r in rows
         if r["session_id"] not in gone and r["session_id"] not in planners
         and r["session_id"] not in task_owned and not task_control.owner_task(fleet, host, r["session_id"])
-        and r.get("agent_kind") in ("claude", "codex")
+        and r.get("agent_kind") in SESSION_KINDS
         and r.get("api_access") == "managed"
     ]
     main = [r for r in rows if not r.get("worktree_branch")] or rows
@@ -1609,9 +1541,11 @@ async def _quota_stopped(fleet: Fleet, host: str, sid: str) -> bool:
     from .service import session_read
     from .triage import QUOTA_PATTERNS, match_any
 
-    msgs = (await session_read(fleet, host, sid, last_n=2))["messages"]
+    read = await session_read(fleet, host, sid, last_n=2)
+    msgs = read["messages"]
     last = next((m for m in reversed(msgs) if m.get("role") not in ("user", "system")), None)
-    return bool(last and match_any(QUOTA_PATTERNS, last.get("text") or ""))
+    text = (last or {}).get("text") or ""
+    return bool(not (read.get("history_issue") and CLIPPED.search(text)) and match_any(QUOTA_PATTERNS, text))
 
 
 async def session_relay(
@@ -1761,8 +1695,7 @@ async def fanout_from_plan(
 
     r = await session_read(fleet, host, session_id, last_n=6, max_chars=60_000, max_message_chars=40_000)
     ws_name = workspace or r.get("workspace")
-    replies = [m.get("text") or "" for m in reversed(r["messages"]) if m.get("role") not in ("user", "system")]
-    src = next((t for t in replies if "bat-fanout" in t.lower()), None)
+    src = latest_fanout(r)
     if src is None:
         raise WriteRefused("no ```bat-fanout block in the session's recent replies (not finished yet?)")
     cap = fleet.config.safety.max_start_per_call

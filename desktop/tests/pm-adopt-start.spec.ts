@@ -345,3 +345,19 @@ for(const locale of ['en','zh-TW'])test(`official adopt-and-start review keeps o
     }
   }finally{await context.close();}
 });
+
+test('Antigravity in a ready adoption preview survives submission', async ({page}) => {
+  const {f} = fixture();
+  const dispatch = f.dispatch;
+  f.dispatch = async input => {
+    const result = await dispatch(input);
+    if (input.path.endsWith('/adopt-and-start-preview')) result.data.works[0].agent = 'agy';
+    return result;
+  };
+  await prepare(page, f);
+  await choose(page);
+  await page.getByRole('button', {name:'Check readiness', exact:true}).click();
+  await expect(page.locator('[data-adopt-start]')).toContainText('Antigravity');
+  await page.getByRole('button', {name:'Adopt and start', exact:true}).click();
+  await expect.poll(() => f.state.writes[0]?.body.params.works[0].agent).toBe('agy');
+});

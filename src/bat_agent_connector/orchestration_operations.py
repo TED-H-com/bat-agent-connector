@@ -16,8 +16,18 @@ from . import (
     session_permissions,
     task_control,
 )
+from .agent_kinds import SESSION_KINDS, listed
 from .errors import ResourceReadOnly, TaskControlRefused
-from .operations import RERUN, ActionDef, Cancelled, NeedsAttention, OperationError, StepFailed, Wait
+from .operations import (
+    RERUN,
+    ActionDef,
+    Cancelled,
+    NeedsAttention,
+    OperationError,
+    StepFailed,
+    Wait,
+    legacy_operation_fields,
+)
 from .relay import build_relay
 
 ACTION = 'session.relay'
@@ -251,8 +261,8 @@ async def select(ops, target, params, pre, *, ctx=None):
         return {**out, 'route': 'start', 'source_session_id': sid, 'workspace_id': w['id'], 'folder': w['folderPath'], 'origin_root': root,
                 'source_branch': branch, 'base_commit': head}
     kind = service.agent_kind(tab.get('agentPreset'))
-    if kind not in {'claude', 'codex'}:
-        raise StepFailed('RELAY_AGENT_UNSUPPORTED', 'relay supports managed Claude or Codex only')
+    if kind not in SESSION_KINDS:
+        raise StepFailed('RELAY_AGENT_UNSUPPORTED', f'relay supports managed {listed(SESSION_KINDS)} only')
     bound_task = task_binding(api_actions._admit_session(ops, None, {'host': host, 'session_id': sid}, {}, pre))
     original = record(host, sid)
     check_source(pinned)
@@ -477,6 +487,4 @@ async def legacy(ops, caller, request, *, entry):
     op = await ops.wait(op['operation_id'], 30)
     return {'host': target.get('host'), 'session_id': None, 'sent': None,
             **((op.get('external_refs') or {}).get('relay_result') or {}), **(op.get('result') or {}),
-            'operation_id': op['operation_id'], 'operation_status': op['status'], 'operation_error_code': op['error_code'],
-            'operation_status_reason': op['status_reason'], 'idempotency_key': op['idempotency_key'],
-            'idempotency_enabled': op['idempotency_enabled']}
+            **legacy_operation_fields(op)}

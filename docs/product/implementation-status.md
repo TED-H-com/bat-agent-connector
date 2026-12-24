@@ -1,5 +1,34 @@
 # Better Agent Dashboard／Connector 實作狀態
 
+## 2026-12-23：Connector 0.2.21／Desktop 0.1.17 發布準備
+
+本分支已更新套件、鎖檔、技能與受管核心身分測試資料的版本。候選版升級測試
+使用已發布的 0.2.20 與較早的 0.2.12 核心，檢查升級後是否保留身分、工作區
+與歷史紀錄。下載文件與網站仍指向已發布的 0.2.20／0.1.16，待發布後另行更新。
+合併、發布、原生安裝、簽章、公證、簽章更新通道及 owner／真 BAT／模型驗收
+仍須分別確認。E00–E11、R0–R5、A01–A40、未修訂的 PM v1.2 生命週期待辦
+與 P0–P4 各自的狀態維持不變。
+
+This branch prepares Connector 0.2.21 / Desktop 0.1.17 package versions, lock
+files, skills and managed runtime identity fixtures. Candidate upgrade tests
+use the published 0.2.20 and earlier 0.2.12 cores to check that identity,
+workspace and history survive the upgrade. Download instructions and the site
+retain 0.2.20 / 0.1.16 until publication. Merge, publication, native installation,
+signing, notarization, a signed updater feed and owner or live BAT/model
+acceptance remain separate checks. E00–E11, R0–R5, A01–A40, unrevised PM v1.2
+lifecycle requirements and P0–P4 retain their separate status.
+
+## 查詢註冊位置 / Session registration locations
+
+分支已實作[工作階段註冊位置](../design/session-placement.md)的中央查詢、HTTP、RPC、MCP、
+雙語 Dashboard 與原生路徑。尚未合併、發布或安裝。驗證使用模擬主機、瀏覽器與
+原生路徑的 Rust 單元測試，尚未實機驗收。此項工作只涵蓋 P1／P2、E05／E10 的一部分。
+
+The branch adds a read-only check for an observed session in the configured profile.
+Merge, release, installation, a run in the native app and live acceptance remain pending.
+P0–P4, E00–E11, R0–R5, A01–A40 and remaining PM v1.2 requirements retain their
+separate status.
+
 ## Connector 0.2.20／Desktop 0.1.16 交付
 
 分支：`release/0.2.20-desktop-0.1.16` 的版本準備已整合。合併：#548；#533、#538、#539、#540、#543 與 #547 已先行合併。

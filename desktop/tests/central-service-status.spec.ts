@@ -124,6 +124,50 @@ for (const locale of ['en-US', 'zh-TW']) {
     } finally { release(); await context.close(); }
   });
 
+  test(`an unchanged Connector status stays in place across display ticks ${locale}`, async ({browser}) => {
+    const context = await browser.newContext({locale}), page = await context.newPage();
+    await baselineAssets(page);
+    const fixture = conversationFixture();
+    let failed = false, release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    // Hold the first event poll so only the shell's display clock runs.
+    await mountConversation(page, false, async input => {
+      if (new URL(input.path, 'http://fixture').pathname === '/events') {
+        await pending;
+        if (failed) return {status: 503, data: {error: {code: 'UNAVAILABLE', message: 'Events unavailable'}}};
+      }
+      return fixture.dispatch(input);
+    });
+    try {
+      await page.goto('/dashboard/#/settings');
+      const live = page.locator('#live'), pill = page.locator('.global-connection-facts .ui-pill');
+      await expect(pill).toHaveText(connected);
+      await expect(live).toHaveText(connected);
+      // #live is a polite live region; record every write, including the same value again.
+      await page.evaluate(() => {
+        const seen: string[] = [], win = window as any;
+        const describe = (record: MutationRecord) => {
+          const target = record.target instanceof Element ? record.target : record.target.parentElement;
+          seen.push(`${record.type}${record.attributeName ? ':' + record.attributeName : ''} ${target?.tagName.toLowerCase()}${target?.id ? '#' + target.id : ''}.${target?.className}`);
+        };
+        const observer = new MutationObserver(records => records.forEach(describe));
+        for (const node of [document.getElementById('central-service-status'), document.getElementById('installation-health'),
+          document.querySelector('.global-connection-facts')?.closest('section')])
+          observer.observe(node!, {subtree: true, childList: true, attributes: true, characterData: true});
+        win.__displayTicks = 0;
+        document.addEventListener('health-display-tick', () => win.__displayTicks++);
+        win.__statusChanges = () => {observer.takeRecords().forEach(describe); observer.disconnect(); return seen;};
+      });
+      await expect.poll(() => page.evaluate(() => (window as any).__displayTicks), {timeout: 15000}).toBeGreaterThanOrEqual(3);
+      expect(await page.evaluate(() => (window as any).__statusChanges())).toEqual([]);
+      // A real change still paints both surfaces.
+      failed = true; release();
+      await expect(live).toHaveText(copy.ui_service_error);
+      await expect(pill).toHaveText(copy.ui_service_error);
+      await expect(live).toHaveAccessibleName(copy.ui_connector_status.replace('{status}', copy.ui_service_error));
+    } finally { release(); await context.close(); }
+  });
+
   for (const {width, font} of [{width: 1440, font: null}, ...headerFonts.map(font => ({width: 390, font}))])
     test(`central scope beside BAT rows ${locale} ${width}${font ? ` ${font}` : ''}`, async ({browser}, info) => {
     const context = await browser.newContext({locale, viewport: {width, height: 1000}}), page = await context.newPage();

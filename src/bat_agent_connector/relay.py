@@ -19,6 +19,7 @@ import re
 from typing import Any
 
 from .errors import BatError
+from .summarize import CLIPPED
 
 STATUS_RE = re.compile(
     r"BAT-STATUS\s*:\s*(MILESTONE|CONTINUE|DONE|NEED[-_ ]?[A-Za-z]*)\b[ \t*`_]*[:\-–—]?[ \t]*([^\n]*)",
@@ -154,6 +155,19 @@ def _as_text(v: Any, limit: int) -> str:
     if isinstance(v, list):
         v = ", ".join(str(x) for x in v)
     return str(v or "").strip()[:limit]
+
+
+def latest_fanout(read: dict) -> str | None:
+    """A shortened newer reply might supersede an earlier plan."""
+    for message in reversed(read["messages"]):
+        if message.get("role") in ("user", "system"):
+            continue
+        text = message.get("text") or ""
+        if read.get("history_issue") and CLIPPED.search(text):
+            raise BatError("cannot confirm a fan-out plan from a truncated reply")
+        if "bat-fanout" in text.lower():
+            return text
+    return None
 
 
 def parse_fanout(text: str | None, max_items: int = MAX_FANOUT_ITEMS) -> dict:

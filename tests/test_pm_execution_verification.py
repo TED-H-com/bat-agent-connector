@@ -276,10 +276,12 @@ async def test_configured_deadline_bounds_actual_local_process(owned):
     import time
     w = owned
     runner = w['d'].adapter.verifier
+    hang_s = 120  # the process would end by itself only after this; the deadline must end it first
     runner.settings = replace(runner.settings, timeout_s=.3,
-        commands={w['child']['params']['project_id']: (sys.executable, '-c', 'import time; time.sleep(30)')})
+        commands={w['child']['params']['project_id']: (sys.executable, '-c', f'import time; time.sleep({hang_s})')})
     w['config'] = await verifier.configuration(w['d'].ops, OWNER, w['workspace_id'], w['child']['operation_id'])
     started = time.monotonic()
     done = await execute(w)
+    elapsed = time.monotonic() - started
     assert done['status'] == 'succeeded' and done['result']['status'] == 'blocked', done
-    assert time.monotonic() - started < 5
+    assert elapsed < hang_s / 2, f'verification ended after {elapsed:.1f} s'

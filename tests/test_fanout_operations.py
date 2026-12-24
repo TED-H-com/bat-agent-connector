@@ -506,12 +506,205 @@ async def test_new_runtime_identity_never_authorizes_planner_stop(daemon, mock, 
         reopened = OperationService(daemon.journal, actions=list(daemon.ops.actions.values()))
         reopened.context.update(daemon.ops.context)
         daemon.ops = reopened
+        # The task owner lookup of the stop guard reads this journal: with the closed one it would
+        # refuse the stop for a storage error, before the runtime identity is compared.
+        daemon.coordinator.journal = daemon.adapter.journal = daemon.journal
     out = await settle(daemon, oid)
     assert out['status'] == 'succeeded', out
     assert out['result']['started'][0]['prompt_sent'] is True
     assert out['result']['planner_cleanup']['stopped'] is False
+    # A loaded plan that changes at the final frame is refused inside the stop call, before its frame.
+    late = boundary == 'final_frame' and initial != 'unloaded'
+    assert out['result']['planner_cleanup']['code'] == ('FANOUT_STOP_NOT_SENT' if late else 'FANOUT_PLANNER_CHANGED')
     assert out['result']['planner_cleanup']['worktree_kept'] is True
     assert registry.get('h1', SID)['status'] == 'active'
     assert 'claude:stop-session' not in mock.channels() and 'worktree:remove' not in mock.channels()
     assert mock.channels().count('claude:start-session') == 1
+    await daemon.fleet.close()
+
+
+@pytest.mark.parametrize("agent", ["agy", "grok"])
+async def test_fanout_checks_each_program_child_before_creation(daemon, mock, agent):
+    from tests.mockbat import MockBac
+
+    mock.bac = MockBac()
+    mock.bac.enable_agents()
+    out = await create(daemon, params={"plan": ITEMS, "agent": agent})
+    assert out["status"] == "succeeded", out
+    assert mock.channels().count("bac:agents") == mock.channels().count("claude:start-session") == 2
+    for row in out["result"]["started"]:
+        assert mock.metas[row["session_id"]]["agent"]["id"] == agent
+
+
+def stopping(d, oid):
+    return d.ops.db.execute("SELECT 1 FROM operation_steps WHERE operation_id=? AND name='planner.stop' "
+                            "AND status='started'", (oid,)).fetchone() is not None
+
+
+def planner_intent():
+    adopt(SID, role='planner', agent_preset='claude-code')
+    return intent(target={'host': 'h1', 'session_id': SID}, params={})
+
+
+def kept_without_frame(out, code='FANOUT_STOP_NOT_SENT'):
+    assert out['status'] == 'succeeded', out
+    cleanup = out['result']['planner_cleanup']
+    assert cleanup['code'] == code and cleanup['stopped'] is False and cleanup['worktree_kept'] is True, cleanup
+    assert cleanup['next_action'] == 'batc resource-cleanup'
+    step = next(s for s in out['steps'] if s['name'] == 'planner.stop')
+    assert step['status'] == 'failed' and step['error']['code'] == code, step
+    assert registry.get('h1', SID)['status'] == 'active'
+
+
+@pytest.mark.parametrize('failure', ['connection_lost', 'timeout', 'audit_os_error', 'unsent_ref_storage',
+                                     'fence_storage'])
+async def test_planner_stop_error_before_its_frame_keeps_the_planner(daemon, mock, monkeypatch, failure):
+    import sqlite3
+
+    from bat_agent_connector.errors import ConnectionLost, InvokeTimeout
+    from bat_agent_connector.operations import OpContext
+    from bat_agent_connector.safety import Audit
+    replies(mock, tasks=ITEMS[:1])
+    op, _ = daemon.ops.create(P, **planner_intent())
+    oid = op['operation_id']
+    client = daemon.fleet.client('h1')
+    if failure in {'connection_lost', 'timeout'}:
+        original = client.invoke
+        async def lost(channel, *args, **kwargs):
+            if channel == 'claude:get-session-meta' and args[0]['sessionId'] == SID and stopping(daemon, oid):
+                raise ConnectionLost('fixture drop') if failure == 'connection_lost' else InvokeTimeout('fixture wait')
+            return await original(channel, *args, **kwargs)
+        monkeypatch.setattr(client, 'invoke', lost)
+    elif failure == 'audit_os_error':
+        original_record = Audit.record
+        def record(self, **fields):
+            if fields.get('channel') == 'claude:stop-session' and fields.get('phase') == 'attempt':
+                raise OSError('fixture audit storage')
+            return original_record(self, **fields)
+        monkeypatch.setattr(Audit, 'record', record)
+    else:
+        original_refs = OpContext.set_refs
+        value = failure == 'fence_storage'
+        def set_refs(self, **refs):
+            if refs == {'fanout_stop_sent': value}:
+                raise sqlite3.OperationalError('fixture journal storage')
+            return original_refs(self, **refs)
+        monkeypatch.setattr(OpContext, 'set_refs', set_refs)
+    out = await settle(daemon, oid)
+    kept_without_frame(out)
+    assert 'claude:stop-session' not in mock.channels()
+    await daemon.fleet.close()
+
+
+@pytest.mark.parametrize('saved', ['absent', False, True])
+async def test_planner_stop_restart_reads_the_stored_transport_fact(daemon, mock, saved):
+    import time
+
+    from bat_agent_connector.operations import OperationService
+    replies(mock, tasks=ITEMS[:1])
+    op, _ = daemon.ops.create(P, **planner_intent())
+    oid = op['operation_id']
+    await daemon.ops._execute(oid)
+    child = fanout.relay.receipt(daemon.ops, oid, 'fanout.child.1')
+    await daemon.ops._execute(child['operation_id'])
+    assert daemon.ops.get(child['operation_id'])['status'] == 'succeeded'
+    # The earlier process ended inside the stop step, before or after its transport fence.
+    daemon.ops.db.execute("INSERT INTO operation_steps(operation_id,seq,name,status,request,started_at) "
+                          "VALUES(?,(SELECT MAX(seq)+1 FROM operation_steps WHERE operation_id=?),'planner.stop',"
+                          "'started','{}',?)", (oid, oid, time.time()))
+    if saved != 'absent':
+        daemon.ops._merge_refs(oid, {'fanout_stop_sent': saved})
+    reopened = OperationService(daemon.journal, actions=list(daemon.ops.actions.values()))
+    reopened.context.update(daemon.ops.context)
+    daemon.ops = reopened
+    out = await settle(daemon, oid)
+    if saved is True:
+        # The frame may have reached the host: only read back, never send again.
+        assert out['status'] == 'needs_attention' and out['error_code'] == 'UNCERTAIN_UNRESOLVED', out
+        assert 'claude:stop-session' not in mock.channels()
+        assert registry.get('h1', SID)['status'] == 'active'
+    else:
+        assert out['status'] == 'succeeded', out
+        assert out['result']['planner_cleanup']['stopped'] is True, out['result']
+        assert mock.channels().count('claude:stop-session') == 1
+        assert registry.get('h1', SID)['status'] == 'stopped'
+    await daemon.fleet.close()
+
+
+@pytest.mark.parametrize('refusal', ['FANOUT_PLANNER_ACTIVE', 'FANOUT_PLANNER_CHANGED', 'REFUSED',
+                                     'BAT_ERROR', 'final_frame'])
+async def test_planner_stop_refusals_keep_their_codes(daemon, mock, monkeypatch, refusal):
+    from bat_agent_connector.errors import InvokeError, WriteRefused
+    from bat_agent_connector.safety import Audit
+    replies(mock, tasks=ITEMS[:1])
+    op, _ = daemon.ops.create(P, **planner_intent())
+    oid = op['operation_id']
+    client = daemon.fleet.client('h1')
+    original = client.invoke
+    async def read(channel, *args, **kwargs):
+        result = await original(channel, *args, **kwargs)
+        if channel == 'claude:get-session-meta' and args[0]['sessionId'] == SID and stopping(daemon, oid):
+            if refusal == 'FANOUT_PLANNER_ACTIVE':
+                return {**result, 'isStreaming': True}
+            if refusal == 'FANOUT_PLANNER_CHANGED':
+                return {**result, 'cwd': '/srv/replacement-runtime'}
+            if refusal == 'BAT_ERROR':
+                raise InvokeError('fixture host error reply')
+        return result
+    monkeypatch.setattr(client, 'invoke', read)
+    if refusal == 'REFUSED':
+        def limited(self, host, session_id, *args, **kwargs):
+            if session_id.endswith('#stop'):
+                raise WriteRefused('fixture rate limit')
+        monkeypatch.setattr(Audit, 'check_rate', limited)
+    if refusal == 'final_frame':
+        original_guard = client.guard_read
+        async def changed(channel, *args, **kwargs):
+            result = await original_guard(channel, *args, **kwargs)
+            if channel == 'claude:get-session-meta' and args[0]['sessionId'] == SID:
+                return {**result, 'isStreaming': True}
+            return result
+        monkeypatch.setattr(client, 'guard_read', changed)
+    out = await settle(daemon, oid)
+    # A refusal inside the stop call's own final checks is reported as that call not being sent.
+    kept_without_frame(out, 'FANOUT_STOP_NOT_SENT' if refusal == 'final_frame' else refusal)
+    assert 'claude:stop-session' not in mock.channels()
+    await daemon.fleet.close()
+
+
+@pytest.mark.parametrize('failure', ['connection_lost', 'audit_os_error', 'journal_storage'])
+async def test_planner_stop_error_after_its_frame_stays_uncertain(daemon, mock, monkeypatch, failure):
+    import sqlite3
+
+    from bat_agent_connector.errors import ConnectionLost
+    from bat_agent_connector.safety import Audit
+    replies(mock, tasks=ITEMS[:1])
+    op, _ = daemon.ops.create(P, **planner_intent())
+    oid = op['operation_id']
+    client = daemon.fleet.client('h1')
+    if failure == 'connection_lost':
+        original = client.invoke
+        async def lost(channel, *args, **kwargs):
+            result = await original(channel, *args, **kwargs)
+            if channel == 'claude:stop-session':
+                raise ConnectionLost('reply lost after the frame')
+            return result
+        monkeypatch.setattr(client, 'invoke', lost)
+    else:
+        original_after = Audit.record_after_effect
+        def after(self, **fields):
+            if fields.get('channel') == 'claude:stop-session':
+                raise OSError('fixture audit') if failure == 'audit_os_error' else sqlite3.OperationalError('fixture')
+            return original_after(self, **fields)
+        monkeypatch.setattr(Audit, 'record_after_effect', after)
+    for _ in range(4):
+        daemon.ops.db.execute('UPDATE operations SET next_run_at=0 WHERE operation_id=?', (oid,))
+        await settle_operations(daemon.ops)
+        out = daemon.ops.get(oid)
+        if out['status'] == 'uncertain':
+            break
+    assert out['status'] == 'uncertain', out
+    step = next(s for s in out['steps'] if s['name'] == 'planner.stop')
+    assert step['status'] == 'uncertain' and mock.channels().count('claude:stop-session') == 1
+    assert out['external_refs']['fanout_stop_sent'] is True
     await daemon.fleet.close()

@@ -6,6 +6,11 @@
 
 ## 接口與語意
 
+[註冊位置](session-placement.md)共用下列並行上限、取消與重新授權機制。
+HTTP `GET /api/v1/sessions/{host}/{session_id}/placement` 與 RPC／MCP
+`session_placement_get(host, session_id)` 僅接受已觀測的完整識別碼，使用 Inventory
+唯讀連線，取消時保留此連線。以下 prefix 與獨立 Fleet 的說明只適用於對話與等待。
+
 - RPC／MCP `session_read(host, session_id, last_n=20, offset=0,
   include_tools=false, max_chars=12000, after=null, source="live", snapshot_id=null)`；HTTP 沿用
   `GET /api/v1/sessions/{host}/{id}/messages`。
@@ -34,6 +39,41 @@ characters。沿用 read 的數值 clamp（last_n 至少 1，max_chars 至少 50
 wait 保留 1–1800 秒 clamp（預設 120），until 為 attention／turn-end／ask-user。
 HTTP 拒絕重複／未知 query keys；RPC 拒絕未知欄位或 caller 提供 transport／principal。
 
+## 主機分頁與讀取上限
+
+中央依 [BAT 分頁標記](../PROTOCOL.md) 取回較早的 live 訊息，抵達開頭才讀
+`claude:load-archived`。舊主機及完整單頁沿用原有 offset。多頁 live 對話的
+`offset` 從最新來源列往回數，接續封存來源，包含隱藏工具及交界重複列。
+逐頁讀取請原樣傳回 `next_offset`，勿以顯示筆數推算。遇到無法確認的頁面且
+游標不再前進時，停止翻頁並顯示缺口。不同次讀取之間若有新訊息，位置仍會移動。
+
+未指定 `after` 的一般分頁，包括同時建立閱讀索引的讀取，直接跳到指定位置，任何 offset
+都回傳該頁；載入較早訊息持續到第 0 列與封存結尾，之後 `next_offset` 為 null。閱讀索引在
+自己的預算內另外取列，見[對話閱讀](session-reading.md)。移轉時尋找第一則使用者提示，
+從最舊頁往上讀，找到即停止。讀取未指定游標的完整回合時，仍從最新列開始，
+在預算內掃描全部 live 與封存列，最後才以 `offset` 切出顯示頁。
+
+時間游標以已讀列中最早一筆有時間的訊息判斷是否抵達邊界。缺少時間的列不會讓
+掃描提早停止，也不列入時間游標的回覆。找到指定的使用者回音即可停止搜尋。
+等待剛送出的回音時，同一毫秒仍可能有回音，需繼續往前查。
+同一次 wait 中，搜尋確切回音而沒有找到後，之後的檢查只讀比該次搜尋最新列更新的列；
+同一分頁鍵下已搜尋的列位置不變，分頁鍵改變時才重新搜尋。排隊中的提示因此不會讓每次
+檢查都重讀最多 25 個較早頁面。
+
+單次多頁讀取最多掃描 3,000 筆，向主機要求至多 25 個較早頁面及 15 個封存頁面；
+閱讀索引另有同樣的 3,000 筆與 25 頁上限。
+版本失效時允許重讀一次 state，沿用剩餘預算。優先還原所讀頁的訊息，
+每則 JSON 最多 1 MiB，單次讀取共用 4 MiB 與 64 次明細請求上限。
+回傳仍受 `last_n` 最多 100 則及 `max_chars` 最多 60,000 字元限制。
+
+`reading.incomplete_reasons` 涵蓋 live 與封存缺口。未要求閱讀索引的呼叫也需要
+區分未確認的歷史與正常翻頁，因此顯示頁發生問題時回傳選填的 `history_issue`；
+閱讀索引自己的缺口只記入 `reading.incomplete_reasons`。
+`archive_budget` 表示掃描達上限，`archive_unconfirmed` 表示無法確認來源，
+`history_changed` 表示重讀後仍無法確認同一份歷史，`detail_bounded` 表示回傳訊息中
+仍有未還原的預覽。顯示字數上限截短已還原的文字時，不會觸發此原因。主機未提供剩餘字數時，預覽結尾的 `…[+0 chars]` 表示字數未知。
+無法還原的回覆不能作為狀態、審查結論、配額或分工計畫的依據。
+
 ## Deadline、資源與身分
 
 每次 live 受理擁有獨立 `Fleet(read_only=True, idle_timeout=0)`；只使用中央 host config。
@@ -48,7 +88,7 @@ revoked／expired／actor 或 scopes 改變回 `FORBIDDEN`，不回舊觀察結�
 EOF／caller cancellation／deadline 均取消自己的 reader coroutine、解除 subscription、close
 自己的 Fleet 並釋放 counts。live 觀察不新增 operation／command，也不由讀取請求保存正文。
 另以冪等 metadata 表記錄[對話閱讀](session-reading.md)的原 message ID／revision；觀察不會
-標記已讀。index 掃描也受同一 wall deadline 與 archive raw budget 限制。
+標記已讀。index 取列也受同一 wall deadline 與 raw budget 限制。
 
 保存庫由 daemon 的獨立背景 collector 在有效 owner lease 下寫入，不依賴任何 client 開啟。
 retained 讀取沿用 observe、目前 host binding、完整 session identity 與 PM source 授權，

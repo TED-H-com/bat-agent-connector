@@ -12,6 +12,7 @@ from bat_agent_connector import confinement, lifecycle, registry, task_bat
 from bat_agent_connector.errors import InvokeTimeout
 from tests.test_confinement import MANAGED
 from tests.test_lifecycle import _add_wt_claude
+from tests.test_task_service import earlier_failover
 
 
 class DaemonCrash(BaseException):
@@ -262,7 +263,7 @@ async def test_task_failover_recovered_start_preserves_journal_and_frame_guards(
     journal.add_branch(task["task_id"], session_id=lead, provider="claude", role="lead", reason="fixture")
     journal.change(task["task_id"], "running")
     task = journal.change(task["task_id"], "quota_limited")
-    _, handoff = journal.reserve_failover(task["task_id"], lead, "successor")
+    _, handoff = earlier_failover(journal, task, "successor")
     adapter = task_bat.BatTaskAdapter(fleet, journal=journal)
     from bat_agent_connector.task_core import TaskCoordinator
     TaskCoordinator(journal, adapter)

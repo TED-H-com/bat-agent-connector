@@ -151,9 +151,6 @@ async def test_coordinator_integration_verify_and_review(tmp_path, monkeypatch):
 
     coordinator = TaskCoordinator(journal, adapter)
 
-    # Fake minimal_review_gate
-    coordinator.minimal_review_gate = lambda *args: None
-
     # Fake route
     coordinator._route = lambda *args, **kwargs: asyncio.sleep(0)
 

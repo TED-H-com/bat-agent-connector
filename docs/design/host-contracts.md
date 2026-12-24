@@ -2,20 +2,18 @@
 
 This is the Connector side of the P1 host-contract slices in the
 [single-product direction](../product/suite-direction-2026-11-13.md). It covers
-capability detection, connection negotiation, two reads that a negotiated
-connection may send (`bac:workspace-read` and `bac:session-locate`) and one
+capability detection, connection negotiation, three reads that a negotiated
+connection may send (`bac:workspace-read`, `bac:session-locate` and `bac:agents`) and one
 write, `bac:workspace-add-terminal`, which registers the GUI tab of a session
 the Connector started. Python Connector / Task Service remains the authority
-for policy, operations and scheduling. Tab registration is the only product
-path that uses the contract; nothing calls the locate read yet. No API, MCP,
-RPC or CLI action, Dashboard field or schema is added; the `tab` member of a
-start result has more members when the registration went through the host
-(see below).
+for policy, operations and scheduling. Session starts use the contract for program discovery and tab
+registration. The `tab` member of a start result has more members when the
+registration went through the host (see below).
 
-The next presentation increment is specified in
-[Session registration locations](session-placement.md): an explicit read of
-the selected session's registrations within the configured profile. That design
-does not add a current product caller or change inventory, ownership or focus.
+[Session registration locations](session-placement.md) uses the locate read
+only on explicit request for an observed session. Central returns registrations
+in the configured profile through HTTP, RPC and MCP. Inventory, ownership and
+window focus remain unchanged.
 
 Authentication advertises only a protocol/minor pair; identity, build, features
 and limits arrive in hello. The host implementation is maintained separately in
@@ -94,10 +92,12 @@ Hello's success value contains `protocol: "bac/1"`, integer `minor: 0`, a
   `unknown`; `release` is 1–64 printable ASCII bytes; `dirty` is a boolean or
   null. All four known members are required.
 - `features`: an object with the known boolean flags `workspaceRead`,
-  `workspaceAddTerminal`, `sessionLocate`, `gitObserve`. A missing known flag
-  becomes false; a present non-boolean is invalid. Unknown flags are ignored.
-  The first host slice reports all four false; only `workspaceRead` and
-  `sessionLocate` authorize the reads below.
+  `workspaceAddTerminal`, `sessionLocate`, `gitObserve`, `agents`, `agentTurnIds`, `claudeTurnIds`.
+  A missing known flag becomes false; a present non-boolean is invalid. Unknown flags are ignored.
+  Hosts predating program discovery omit `agents`. The optional `agentTurnIds`
+  flag describes [program turn terminals](../PROTOCOL.md#antigravity-and-grok)
+  and enables no channel. The optional `claudeTurnIds` flag enables
+  [`bac:claude-turn`](#claude-turn-records).
 - `limits`: an object whose values are non-negative integers, excluding booleans.
   Limit names are retained, without assuming which limits a future feature uses.
 
@@ -193,27 +193,38 @@ data directory can have the same identity; it is not an ownership grant or a
 replacement for the existing TLS pin and resource policy.
 
 `channels.HANDSHAKE_CHANNELS` lists only `bac:hello`,
-`channels.BAC_READ_CHANNELS` lists the two reads, and
+`channels.BAC_READ_CHANNELS` lists the three reads, and
 `channels.GUARDED_CHANNELS` lists `bac:workspace-add-terminal` beside
 `workspace:save`. `check_allowed`, `invoke` and `guard_read` refuse these and
 all other `bac:*` names in every tier. No BAC channel is authorized by prefix
 or added to a tier's allow-list: the reads leave the process only through
-`BatClient.bac_workspace_read` and `BatClient.bac_session_locate`, and the
+`BatClient.bac_agents`, `BatClient.bac_workspace_read` and `BatClient.bac_session_locate`, and the
 append only through `BatClient.append_workspace_terminal`. The host's
 pre-hello `NOT_OPTED_IN`, post-hello `UNSUPPORTED_FEATURE` and
 `UNKNOWN_CHANNEL` refusals are exercised through raw mock-wire tests; the
 client sends no feature frame that would receive them.
 
-## Workspace read and session location
+## Workspace, session location and agent reads
 
-A connection whose hello negotiated the feature may send two reads. Only
+A connection whose hello negotiated the feature may send the corresponding read. Only
 dedicated client methods send them. Tab registration (below) uses the
-workspace read; nothing in the product calls the locate read yet.
+workspace read. The session details panel uses the central placement reader,
+which calls `bac_session_locate` and filters by the bound profile.
 
 | Method | Channel and params | Feature | Validated result members |
 | --- | --- | --- | --- |
 | `bac_workspace_read(profile_id)` | `bac:workspace-read`, `{ "profileId" }` | `workspaceRead` | `hostId`, `profileId`, `source` (`live` or `persisted`), `windowId` (string or null), `revision`, `document`, `appendTargetEligible` |
 | `bac_session_locate(session_id)` | `bac:session-locate`, `{ "sessionId" }` | `sessionLocate` | `hostId`, `locationRevision`, `disposition` (`unregistered`, `located` or `ambiguous`), `consistency` (`sequential`), `atomic` (`false`), `locations` |
+| `bac_agents()` | `bac:agents`, `{}` | `agents` | `hostId`, `agents`, `turn_ids` and `claude_turn_ids` (the answering connection’s `agentTurnIds` and `claudeTurnIds`) |
+| `bac_claude_turn(session_id, client_message_id)` | `bac:claude-turn`, `{ "sessionId", "clientMessageId" }` | `claudeTurnIds` | `state` (`unknown`, `open` or `ended`); `turnId` unless unknown; `reason` and `sdkSessionId` when ended |
+
+The agents read follows the host contract's `agents.rs`. The reply must name
+the negotiated host. Each row has a unique `id`, a `name`, a list of session
+`presets`, a boolean `available` (program found) and a `signIn` command for
+the user, which may be empty. Connector discards other fields and accepts at
+most 64 rows and 16 presets per row. Text must fit 1024 UTF-8 bytes, contain
+no NUL and, except for `signIn`, be nonempty. A runtime failure returns
+`AGENT_REQUEST_FAILED` with empty details and `retryable: false`.
 
 Each location row has `profileId`, `workspaceId`, `terminalId`, `windowId`,
 `source` and `profileRevision`. The client returns a copy with exactly these
@@ -237,7 +248,7 @@ The client refuses with `BacUnavailable` before any frame is sent:
   negotiated features do not include the one the channel needs.
 
 The client has no fallback of its own: a caller that cannot use a read gets the
-refusal and decides what to do. Both calls are reads. They need no grant and no
+refusal and decides what to do. All three calls are reads. They need no grant and no
 tier, and they work with `writes = false`.
 
 | Observation | Result | Sent again |
@@ -255,6 +266,41 @@ The feature check and the frame use the same connection: the client reads the
 negotiated state and hands the frame to the socket without waiting in between.
 When another caller is reconnecting and its hello has not finished, the read
 waits for that hello instead of closing the connection.
+
+## Program session starts
+
+Antigravity (`agy`) and Grok (`grok`) run as separate programs on the selected host.
+A start checks `bac:agents` before creating a worktree. Plain starts use `agy-agent` or
+`grok-agent`. BAT-created worktrees use `agy-agent-worktree` or `grok-agent-worktree`.
+Continuations prepare their own worktree and use the plain preset. A host without this feature
+can run Claude for an unfamiliar preset.
+
+An absent offer, missing preset or unavailable feature returns `AGENT_NOT_OFFERED`.
+`available: false` returns `AGENT_NOT_INSTALLED`. Batch and maintenance repair children
+then require `turn_ids: true` for these programs. Otherwise `source.resolve` returns
+`AGENT_TURN_IDS_NOT_OFFERED` before preparing any resources. These are final failures before dispatch.
+A failed discovery read preserves its error and blocks dispatch. Neither Claude nor Codex
+requires this read. A confined program start additionally requires a verified host account
+because the program controls when to ask for approval.
+
+After `claude:start-session` the existing working-folder check also verifies `agent.id` in
+`claude:get-session-meta`. If the host omits it or reports another agent, the Connector records
+`START_SESSION_MISMATCH`, keeps the session and sends no prompt.
+
+## Claude turn records
+
+A batch or maintenance repair child that starts Claude, explicitly or by default, needs
+`claudeTurnIds: true` in the hello of the connection that `source.resolve` reads. Otherwise
+`source.resolve` returns `CLAUDE_TURN_IDS_NOT_OFFERED` before preparing any resources, a final
+failure before dispatch. A failed connection preserves its error and blocks dispatch.
+The first-send capture accepts `meta.sdkSessionId: null` only from a host that still advertises the flag.
+
+`bac_claude_turn` validates the reply. `state` is `unknown`, `open` or `ended`. `turnId` matches
+`batp-` and 32 lowercase hexadecimal digits. An ended record has a nonempty `reason` of at most
+1,024 UTF-8 bytes without NUL, and `sdkSessionId` is such a string or `null`. Other members are
+ignored. Any other shape is an invalid reply, and an invalid record leaves the turn unknown.
+A transport failure or a retryable error is read again at the next observation. A connection that
+negotiated no `claudeTurnIds` cannot read the record, which also leaves the turn unknown.
 
 ## Tab registration through the host
 

@@ -424,7 +424,8 @@ def admit_restart(ops, operation_id, step_name, request):
         raise _bad('PM_REPAIR_RETRY_UNPROVEN', 'Only the same unresolved original request may reserve a proven-unsent retry')
     event = ops.db.execute("SELECT MAX(seq) FROM api_events WHERE resource_type='operation' AND resource_id=? "
         "AND kind LIKE 'operation.step.%' AND json_extract(body,'$.step')=?", (operation_id, step_name)).fetchone()[0]
-    transition = checks._digest({'step': dict(step), 'original_step_event': event})
+    # Saved transition digests predate the completed-effects fact; it stays outside them.
+    transition = checks._digest({'step': {k: step[k] for k in step.keys() if k != 'effects'}, 'original_step_event': event})
     for parent in parents:
         if ops.db.execute('SELECT 1 FROM pm_maintenance_repair_retries WHERE parent_id=? AND operation_id=? AND transition_digest=?',
                           (parent['operation_id'], operation_id, transition)).fetchone():
@@ -510,12 +511,12 @@ def _admit_child(ctx):
 
 
 def _never_started(ops, parent):
+    """No coding turn can run: no child, or a settled failed/cancelled child without an accepted send."""
     child = _child(ops, parent)
     if child is None:
         return parent['status'] in TERMINAL | {'needs_attention'} or bool(parent['cancel_requested'])
-    return (child['status'] in {'failed', 'cancelled'} and not checks._unsettled(ops, child)
-        and ops.db.execute("SELECT 1 FROM operation_steps WHERE operation_id=? AND name='session.start'",
-                           (child['operation_id'],)).fetchone() is None)
+    from .pm_wip_count import proven_unsent  # The workspace WIP rule; late: its imports reach this module.
+    return not checks._unsettled(ops, child) and proven_unsent(ops.db, child)
 
 
 def _finish_without_start(ctx):
@@ -583,11 +584,6 @@ def require_publication_child(ops, operation):
 def require_delivery_child(ops, operation):
     from . import pm_maintenance_repair_delivery as delivery
     return delivery.require_child(ops, operation)
-
-
-def delivery_child_timeout(ops, operation, maximum):
-    from . import pm_maintenance_repair_delivery as delivery
-    return delivery.child_timeout(ops, operation, maximum)
 
 
 def require_new_effect(ops, operation):

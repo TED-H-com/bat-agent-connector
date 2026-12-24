@@ -3,6 +3,14 @@
 依同一產品的 [legacy mutation 盤點](legacy-mutation-audit.md)、[operation／Task Service 合約](operations-unification.md)
 及[產品澄清](../product/realignment-v2.md)。本切片先收斂 relay，再延伸固定 fan-out；不導入新 queue、schema step 或 user_version。
 
+跟隨 BAT 應用程式設定檔時，若步驟的呼叫拋出 `ProfileOutOfStep`，該次連線尚未送出任何訊框，
+但這不能證明同一步驟較早的訊框沒有生效。若該步驟的 `external_refs["<step>_sent"]` 不是 `true`，
+且同一步驟較早的寫入訊框都有有效回覆（包括主機以 `invoke-error` 拒絕）、結果也未判定為不明，
+步驟和操作都以設定檔的原始代碼（如 `PROFILE_DRIFT` 或 `PROFILE_MISSING`）結束為 `failed`。
+同一步驟先前已完成的外部作用仍記在 `operation_steps.effects`。已標記送出、同一步驟較早的寫入訊框
+沒有有效回覆或結果不明（處理程式自行接住後再呼叫亦同），或查回時才遇到設定檔拒絕，
+仍按原本的 `uncertain` 規則查回，不重送。
+
 ## 第一片：session.relay
 
 Canonical action `session.relay` 使用 `operate`。target 保留 caller 原始 `host`，另有 `session_id` 或
@@ -81,6 +89,13 @@ pending prompt 且目前允許 orchestrate 時，獨立 `planner.stop` step 才�
 CAS 仍屬此 incarnation 時才 retire；不刪 worktree／branch／tab，不採用 task-owned session，不釋放 shared successor。
 若原 planner 已被後續擁有者替換，保留 child successes 並顯式回報 retained，不覆蓋較新 record。
 
+Stop frame 前，`fanout_stop_sent=false` 先提交；transport fence 在 frame 交給 socket 前存 true。只要本機旗標仍是
+false，idle 讀取、audit attempt、journal 寫入或 fence 內發生的 lost connection、timeout、`OSError`、`sqlite3.Error`
+都以 `FANOUT_STOP_NOT_SENT` 結束 step：planner 與 worktree 保留，fan-out 照常完成（`next_action` 不變）。
+idle 檢查的 `FANOUT_PLANNER_ACTIVE`／`FANOUT_PLANNER_CHANGED` 與其他拒絕保留自己的 code。重啟後讀回先看已存的
+`fanout_stop_sent`：不存在或 false 證明前次未送出，回 `RERUN`（照常重查取消、restart admission 與 stop 前檢查）；
+true 才走原本只讀的 unloaded 讀回，永不重送。
+
 MCP fanout_plan_session／fanout_from_plan 與 CLI fanout-plan／fanout-start／fanout PLAN --start 全進入中央；
 保留 confirm、read-only、optional explicit key、無 key 各自獨立。CLI 解析檔案本身純本機，未 --start 不呼叫寫 API。
 Standalone failover／task no-key 仍是下一片，不借此開回 raw fallback 或 parallel authority。
@@ -91,3 +106,62 @@ Standalone failover／task no-key 仍是下一片，不借此開回 raw fallback
 沒有正向 loaded 證據時，後來出現的 runtime 不可被本操作 stop；partial metadata 的缺值後來補上也視為
 身分改變。這項比較在初次 stop 檢查、最後 frame 及重啟讀回皆成立。已成功的 children 保留，cleanup
 回報 retained，worktree 與 capacity 不自動退休；穩定的 unloaded readback 仍可用於原操作的退休證據。
+
+## 已完成的外部效果 / Completed external effects
+
+名稱表示該步驟已確認的外部效果。它只描述該動作，例如 session 已恢復，不代表
+後續訊息已送出或整個操作成功。非主機 frame 的動作須先驗證自己的成功回執。
+每次寫入 frame 交給傳輸層時各自記錄一次嘗試，包含同通道的重試。判定規則如下。
+
+- 主機的有效回覆經明確判定為 `accepted` 即確認，即使步驟稍後失敗仍保留。
+  明確拒絕、`unknown`、協定錯誤、無效回覆與斷線都不計入，也不影響上一次嘗試。
+- 尚未個別判定的有效回覆，只有步驟結算為 `succeeded` 才視為已接受。失敗、
+  結果不明、等待或取消時都不採計這類回覆。
+- 步驟因讀回而結算時合併 `reconciled`。它表示查回了結果，原回覆遺失時可能
+  只有這個名稱，不能據此推斷又執行了一次。
+
+`operation_steps.effects` 在結算交易內按觀測順序合併已確認的名稱，以 JSON 陣列
+保存最多 32 個不重複的名稱，沒有時為 SQL `NULL`。步驟因 `Wait` 或取消而中斷時，
+已明確確認的效果與稽核警告一起寫入，保留原步驟狀態。若額外寫入失敗，仍沿用
+原警告處理流程，可能缺少這些效果。
+
+| 來源 | 回報條件與名稱 |
+| --- | --- |
+| BAT 與 BAC 寫入 | 依上述規則確認後使用 canonical channel，例如 `worktree:create`、`claude:client-resume`。 |
+| GitHub | `github:create-pull` 須收到原始 201。其他寫入收到 2xx 才記為 `github:create-issue`、`github:create-comment`、`github:update-pull`、`github:merge-pull`、`github:dispatch-workflow`。非同步合併及工作流程只確認請求已獲接受，後續結果另行查回。 |
+| 分支推送 | 發布 PR 須讀到符合意圖摘要、候選 SHA 與分支的完整 `created` 回執。整合須由 `parse_push` 確認推送。兩者記為 `git:push`。整合回覆已在目標或 up-to-date 時略過。 |
+| Git 工作樹 | 整合衝突修復、checkpoint、task、已發布版本同步的工作樹回執記為 `git:worktree-add`。 |
+| Git 參照 | task 清理保留的 ref（removed）與同步固定的已發布 ref（fetch）記為 `git:update-ref`。already_removed 和純查詢不回報。同步的 prepare 另記工作樹。 |
+| Artifact | 新建並同步 manifest 才記 `artifact:publish`。接收端確認本次傳輸已關閉且檔案身分、長度與摘要相符才記 `artifact:transfer`。既有 manifest 或檔案略過。 |
+
+「已完成」指回執能證明的結果。整合修復的 HEAD、checkpoint 的 HEAD 與變更數、
+task 建立的成功狀態與乾淨工作樹，以及同步的固定 ref 和工作樹回執，都無法區分
+本次建立或已存在。task 的 removed 也可能沿用既有保留 ref。這些情況仍回報。
+同步共用 Git helper 的一般、PM 和 native 路徑按相同規則判讀寫入回執。
+
+不回報 / Does not report：`cleanup_host.py` 清理刪除與其保留處理可重複執行至相同結果，
+`pm_revision_host.py` 的 revision refs 屬於 Connector 內部記錄，`native_process.py`
+與 `goose_acp.py` 的程序啟動由 session 啟動本身的回執涵蓋。單純讀取、拒絕與無法判讀的
+結果不產生新的外部效果名稱。
+
+## 失敗操作的讀取 / Reading a failed operation
+
+單筆、清單及同 key 查回的 operation 只有在 `status=failed` 且至少一步記錄了效果時
+才有 `completed_effects`。按 step 序號列出有紀錄的步驟，每筆含 `step` 名稱和
+`effects` 陣列，包括失敗步驟內先完成的動作。回覆中的 `steps` 不增加欄位。
+事件只含摘要或轉移資料，不嵌入 operation，也不增加此欄位。
+
+例如推送已完成但建立 PR 被拒，失敗原因仍是建立 PR 的錯誤，並附
+`"completed_effects": [{"step":"pr.publication.push","effects":["git:push"]}]`。
+重新開始可能再次執行這些動作。清單可能不完整，缺少名稱或整個欄位不能證明
+動作未發生或可以安全重做。舊 journal、觀測中斷、名稱數量上限或非 failed 狀態
+（包括已產生效果的取消）都可能讓讀者看不到名稱。若步驟結算寫入失敗，且處理程式
+自行把該儲存錯誤轉成結果不明，記憶體中的回覆、稽核警告與效果可能一起遺失。
+請用原 ID 和 key 查閱回執。重送、重試與清理都不讀取這份清單。操作狀態與錯誤不變。
+
+Each name records a confirmed result in its step. A host write counts after explicit acceptance,
+or when a successful step accepts an otherwise unclassified valid reply. Refused, unknown and
+unanswered attempts never count. A read-back settlement adds `reconciled`. The list can be
+incomplete, including when a handler turns a settlement storage failure into an uncertain result
+and loses the buffered reply, warnings and effects. A missing name or field proves nothing.
+Starting again may repeat an action. Resends, retries and cleanup never consult this list.

@@ -33,8 +33,11 @@ async def prepared(w, **params):
     return request, ref
 
 
-@pytest.mark.parametrize('agent', ['claude', 'codex'])
+@pytest.mark.parametrize('agent', ['claude', 'codex', 'agy', 'grok'])
 async def test_project_dispatch_materializes_before_start_and_preserves_original(world, mock, agent):
+    if agent in ("agy", "grok"):
+        from tests.test_confinement import enable_programs
+        enable_programs(mock, world["d"].fleet)
     request, ref = await prepared(world, prompt='  Original words\nKeep them.  ', model='fixture-model', agent=agent)
     before = snapshot(world['human'])
     remote_before = git(world['remote'], 'for-each-ref')

@@ -87,7 +87,8 @@ test('a failed send line cannot start a second send', async ({browser}) => {
   try {
     s.overrides.unshift(async input => {
       if ((input.body as {action?: string} | undefined)?.action !== 'session.send') return;
-      if (!hold) return {status: 200, data: {operation: {operation_id: 'op_' + '1'.repeat(32), action: 'session.send', status: 'failed'}}};
+      if (!hold) return {status: 200, data: {operation: {operation_id: 'op_' + '1'.repeat(32), action: 'session.send', status: 'failed',
+        completed_effects: [{step: 'send', effects: ['claude:client-resume']}]}}};
       await held.promise;
       return {status: 500, data: {error: {code: 'HELD', message: 'Held send failed'}}};
     });
@@ -98,6 +99,8 @@ test('a failed send line cannot start a second send', async ({browser}) => {
     await page.locator('#workspace-message-input textarea').fill('First failure, then hold');
     await send.click();
     await expect(page.locator('.session-retry')).toBeVisible();
+    await expect(page.locator('.session-status [data-completed-effects]')).toHaveText(
+      'Starting again may repeat the confirmed actions in send (claude:client-resume). A host write is listed only after explicit acceptance or a valid reply accepted by a successful step. The list may be incomplete. A missing name proves nothing. Resends, retries and cleanup never use this list.');
     // The first completed POST emitted one controlled session event.
     await expect.poll(()=>s.log.some(row=>row.path.startsWith('/events?after=1&'))).toBe(true);
     hold = true;
@@ -397,4 +400,49 @@ test('attachment More keeps focus while the next page is held', async ({browser}
       active: 'button', ariaDisabled: null, ariaBusy: null, disabled: false, catalog: 1});
     expect(harness.errors).toEqual([]);
   } finally {held.release(); await harness.context.close();}
+});
+
+for (const origin of ['session', 'item', 'conflict']) test(`Antigravity continuation from ${origin}`, async ({browser}) => {
+  const harness = origin === 'session' ? await openSession(browser)
+    : origin === 'item' ? await itemPage(browser, () => undefined) : await operationPage(browser, () => undefined);
+  const {page} = harness;
+  try {
+    if ('overrides' in harness) {
+      harness.overrides.push(checkpointHost(harness, harness.ids.sessions.manual));
+      await fromRequirements(page, harness.ids, 'manual');
+      await page.getByRole('button', {name:'Start from here', exact:true}).click();
+    } else if (origin === 'item') {
+      await page.getByRole('button', {name:'Start agent work from this checkpoint', exact:true}).click();
+    } else {
+      await page.goto('/dashboard/#/op/' + oid);
+      await page.getByRole('button', {name:'Ask an agent to resolve', exact:true}).click();
+    }
+    const agent = page.locator('select:visible').filter({has: page.locator('option[value=claude]')});
+    await expect(agent.locator('option[value=agy]')).toHaveText('Antigravity (preview)');
+    await agent.selectOption('agy');
+    await expect(agent).toHaveValue('agy');
+  } finally {await harness.context.close();}
+});
+
+test('a failed upload names the completed publication before Retry', async ({browser}) => {
+  const harness = await itemPage(browser, async (input, _url, state) => {
+    if (input.method === 'POST' && input.body?.action === 'artifact.upload') {
+      state.uploads++;
+      return {status: 200, data: {operation: {operation_id: uploadId, status: 'failed', error_code: 'REFUSED',
+        completed_effects: [{step: 'upload.publish', effects: ['artifact:publish']}]}}};
+    }
+  });
+  try {
+    const {page, state} = harness;
+    await page.getByRole('button', {name: 'More', exact: true}).click();
+    const drawer = page.locator('.drawer:not([hidden])');
+    await drawer.locator('input[type="file"]').setInputFiles({name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello')});
+    const row = drawer.locator('.attachment-row', {hasText: 'notes.txt'});
+    await expect(row.getByRole('button', {name: 'Retry', exact: true})).toBeVisible();
+    await expect(row.locator('[data-completed-effects]')).toHaveText(
+      'Starting again may repeat the confirmed actions in upload.publish (artifact:publish). A host write is listed only after explicit acceptance or a valid reply accepted by a successful step. The list may be incomplete. A missing name proves nothing. Resends, retries and cleanup never use this list.');
+    expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('artifact:publish');
+    expect(state.uploads).toBe(1);
+    expect(harness.errors).toEqual([]);
+  } finally {await harness.context.close();}
 });

@@ -1,3 +1,4 @@
+import {useDesktopBundle} from './desktop-bundle.mjs';
 import {eventDelivery, httpEventDelivery} from './event-delivery.mjs';
 // Shared project composer against actual central receipts and temporary Git/artifact bytes.
 import {spawn} from '../../scripts/hidden-child-process.mjs';
@@ -52,6 +53,7 @@ try {
     }
   }}), {caps, origin});
   await desktop.route('**/api/v1/**', () => {throw Error('Desktop must use IPC');});
+  await useDesktopBundle(desktop);
   let lose = true, lostOperation;
   await web.route('**/api/v1/operations?wait=3', async route => {
     const req = route.request(); posts.push({method: req.method(), path: '/operations?wait=3', body: req.postDataJSON(), idempotency_key: req.headers()['idempotency-key']});

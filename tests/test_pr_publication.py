@@ -285,3 +285,60 @@ async def test_source_tip_movement_refuses_publication_of_stale_candidate(pub):
     done = await settle(w, op)
     assert done["status"] == "failed" and done["error_code"] == "PR_SOURCE_MOVED", done
     assert w["runner"].ran["publication-push"] == 0 and w["posts"] == []
+
+
+def _step_effects(ops, operation_id):
+    rows = ops.db.execute("SELECT name,effects FROM operation_steps WHERE operation_id=? ORDER BY seq",
+                          (operation_id,)).fetchall()
+    return {row["name"]: json.loads(row["effects"]) for row in rows if row["effects"] is not None}
+
+
+async def test_pushed_branch_then_refused_pull_request_records_the_push(pub, monkeypatch, capsys):
+    from tests.test_operation_effects import check_readers
+
+    w, ops = pub, pub["d"].ops
+    posts = []
+
+    async def refused(repository, **body):
+        posts.append(body)
+        return 422, {"message": "Validation Failed"}
+
+    monkeypatch.setattr(ops.context["github"], "create_pull", refused)
+    done = await settle(w, create(w))
+    assert (done["status"], done["error_code"]) == ("failed", "PR_CREATE_REFUSED"), done
+    assert w["runner"].ran["publication-push"] == 1 and len(posts) == 1
+    assert _step_effects(ops, done["operation_id"]) == {"pr.publication.push": ["git:push"]}
+    await check_readers(w["d"], done, "pr.publication.push", "git:push", monkeypatch, capsys, DELIVERER.scopes)
+
+
+async def test_push_settled_by_its_read_back_records_reconciled(pub, monkeypatch):
+    w, ops = pub, pub["d"].ops
+    w["runner"].lose_after.add("publication-push")
+
+    async def refused(repository, **body):
+        return 422, {"message": "Validation Failed"}
+
+    monkeypatch.setattr(ops.context["github"], "create_pull", refused)
+    done = await settle(w, create(w))
+    assert (done["status"], done["error_code"]) == ("failed", "PR_CREATE_REFUSED"), done
+    assert w["runner"].ran["publication-push"] == 1
+    assert _step_effects(ops, done["operation_id"]) == {"pr.publication.push": ["reconciled"]}
+
+
+@pytest.mark.parametrize("empty", [True, False], ids=["empty", "truncated"])
+async def test_incomplete_push_receipt_does_not_confirm_a_branch(pub, monkeypatch, empty):
+    runner = pub["runner"]
+    run = runner.run
+
+    async def incomplete(host, script, timeout_s=None):
+        out = await run(host, script, timeout_s)
+        if script.startswith("# batc-int:publication-push"):
+            assert "created " in out
+            return "" if empty else out.rstrip()[:-1]
+        return out
+
+    monkeypatch.setattr(runner, "run", incomplete)
+    done = await settle(pub, create(pub), rounds=1)
+    assert done["status"] == "uncertain", done
+    assert runner.ran["publication-push"] == 1 and pub["posts"] == []
+    assert _step_effects(pub["d"].ops, done["operation_id"]) == {}

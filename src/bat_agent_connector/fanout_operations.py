@@ -4,11 +4,13 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import sqlite3
 import time
 
 from . import api_auth, lifecycle, registry, resource_policy, service, task_control
 from . import orchestration_operations as relay
-from .errors import BatError, TaskControlRefused
+from .agent_kinds import SESSION_KINDS, UNLISTED_AGENT
+from .errors import BatError, ConnectionLost, InvokeTimeout, TaskControlRefused
 from .operations import (
     RERUN,
     ActionDef,
@@ -18,8 +20,9 @@ from .operations import (
     OperationError,
     StepFailed,
     Wait,
+    legacy_operation_fields,
 )
-from .relay import build_relay, parse_fanout, status_footer
+from .relay import build_relay, latest_fanout, parse_fanout, status_footer
 from .safety import Audit, audit_error_outcome
 
 ACTIONS = frozenset({'fanout.plan', 'fanout.start'})
@@ -59,8 +62,8 @@ def validate(action, target, params, pre):
             raise OperationError('INVALID_PARAMS', 'choose one source session or an explicit fixed plan', 422)
         if 'plan' in params:
             items(params['plan'])
-        if not isinstance(params.get('agent', 'codex'), str) or params.get('agent', 'codex') not in {'claude', 'codex'}:
-            raise OperationError('INVALID_PARAMS', 'agent must be claude or codex', 422)
+        if params.get('agent', 'codex') not in SESSION_KINDS:
+            raise OperationError('INVALID_PARAMS', UNLISTED_AGENT, 422)
         if 'model' in params and (not isinstance(params['model'], str) or not params['model'].strip() or len(params['model']) > 256):
             raise OperationError('INVALID_PARAMS', 'model must be a bounded string', 422)
     if 'max_items' in params and (type(params['max_items']) is not int or not 1 <= params['max_items'] <= 16):
@@ -117,8 +120,7 @@ async def resolve(ops, action, target, params, *, ctx=None):
         before = relay.record(host, sid)
         relay.check_source(pinned)
         read = await service.session_read(fleet, host, sid, last_n=6, max_chars=60000, max_message_chars=40000)
-        replies = [m.get('text') or '' for m in reversed(read['messages']) if m.get('role') not in ('user', 'system')]
-        block = next((t for t in replies if 'bat-fanout' in t.lower()), None)
+        block = latest_fanout(read)
         parsed = parse_fanout(block, cap)
         selector = selector or tab.get('workspaceId')
         meta = await service._meta(client, sid)
@@ -240,7 +242,18 @@ async def stop_planner(ctx, plan):
         return None
     host, sid = plan['host'], source['session_id']
     fleet, client = ctx.service.context['fleet'], ctx.service.context['fleet'].client(host)
+    sent = False
     async def send():
+        try:
+            return await attempt()
+        except (ConnectionLost, InvokeTimeout, asyncio.TimeoutError, OSError, sqlite3.Error) as exc:
+            # The fence stores the sent fact before the frame reaches the socket: while it is
+            # false, a transport or storage error proves that no stop was sent.
+            if sent:
+                raise
+            raise StepFailed('FANOUT_STOP_NOT_SENT', 'planner stop was not sent; retained for review') from exc
+    async def attempt():
+        nonlocal sent
         async with service._write_lock(host):
             tab, meta = await _idle(ctx, plan, client.invoke)
             if meta is None:
@@ -250,7 +263,6 @@ async def stop_planner(ctx, plan):
             audit.check_rate(host, sid + '#stop')
             base = {'actor': ctx.actor, 'tool': 'api:fanout.start', 'host': host, 'session_id': sid + '#stop'}
             audit.record(**base, channel='claude:stop-session', phase='attempt')
-            sent = False
             ctx.set_refs(fanout_stop_sent=False)
             def fence():
                 nonlocal sent
@@ -265,7 +277,7 @@ async def stop_planner(ctx, plan):
                         effect_outcome='error' if isinstance(result, dict) and result.get('ok') is False else 'unknown',
                         **base, channel='claude:stop-session', phase='result', ok=False)
                     raise AmbiguousOutcome('planner stop reply did not prove acceptance')
-            except (BatError, OSError, asyncio.TimeoutError) as exc:
+            except (BatError, OSError, asyncio.TimeoutError, sqlite3.Error) as exc:
                 audit.record_after_effect(effect_outcome=audit_error_outcome(exc), effect_sent=sent, **base, channel='claude:stop-session', phase='result', ok=False)
                 if sent:
                     raise AmbiguousOutcome('planner stop was sent without a proven reply') from exc
@@ -273,6 +285,10 @@ async def stop_planner(ctx, plan):
             audit.record_after_effect(effect_sent=sent, effect_outcome="accepted", **base, channel='claude:stop-session', phase='result', ok=True)
             return {'stopped': True, 'result': result}
     async def recover(_):
+        # The fence stored True before the frame could reach the socket. Absent or false proves the
+        # earlier run sent nothing, so the stop may run again under its ordinary checks.
+        if (ctx.service._row(ctx.operation_id)['external_refs'] or {}).get('fanout_stop_sent') is not True:
+            return RERUN
         # Only read. No unknown stop intent ever authorizes a resend.
         if relay.record(host, sid) != source['registry']:
             return None
@@ -395,5 +411,4 @@ async def legacy(ops, caller, method, request, *, entry):
     await ops.run_due()
     op = await ops.wait(op['operation_id'], 30)
     return {**((op.get('external_refs') or {}).get('fanout_result') or {}), **(op.get('result') or {}),
-        'operation_id': op['operation_id'], 'operation_status': op['status'], 'operation_error_code': op['error_code'],
-        'operation_status_reason': op['status_reason'], 'idempotency_key': op['idempotency_key'], 'idempotency_enabled': op['idempotency_enabled']}
+        **legacy_operation_fields(op)}

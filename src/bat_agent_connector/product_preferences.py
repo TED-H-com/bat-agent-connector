@@ -14,15 +14,14 @@ import math
 import re
 import time
 
-from . import catalog_sources, dashboard_sync
+from . import bac, catalog_sources, dashboard_sync
+from .agent_kinds import PRESETS, PROGRAM_KINDS, SESSION_KINDS
 from .iso_time import parse_datetime
 from .operations import ActionDef, OperationError
-from .orchestrate import PRESETS
 
 FIELDS = frozenset({"initial_agent", "initial_model", "last_agent", "last_model", "hidden", "order"})
 DEFAULTS = {"initial_agent": None, "initial_model": None, "last_agent": None, "last_model": None,
             "hidden": [], "order": []}
-ENGINES = frozenset({"claude", "codex"})
 
 
 def install(ops):
@@ -62,7 +61,7 @@ def _check(ops, target, params, pre):
     if set(params) - FIELDS or not params:
         raise OperationError("INVALID_PARAMS", "only model display preference fields are accepted", 422)
     for key in ("initial_agent", "last_agent"):
-        if key in params and params[key] is not None and (not isinstance(params[key], str) or params[key] not in ENGINES):
+        if key in params and params[key] is not None and params[key] not in SESSION_KINDS:
             raise OperationError("INVALID_PARAMS", "unsupported central agent", 422)
     for key in ("initial_model", "last_model"):
         if key in params and params[key] is not None and not _text(params[key]):
@@ -72,7 +71,7 @@ def _check(ops, target, params, pre):
             continue
         rows = params[key]
         if (not isinstance(rows, list) or len(rows) > 200 or any(not _text(value, 264)
-                or value.partition(":")[0] not in ENGINES or not value.partition(":")[2] for value in rows)
+                or value.partition(":")[0] not in SESSION_KINDS or not value.partition(":")[2] for value in rows)
                 or len(set(rows)) != len(rows)):
             raise OperationError("INVALID_PARAMS", "model ordering uses unique agent:model IDs", 422)
     if set(pre) != {"expected_revision"} or type(pre["expected_revision"]) is not int or pre["expected_revision"] < 0:
@@ -145,7 +144,7 @@ def normalize_usage(raw, now):
     if not isinstance(raw, dict):
         raise ValueError("invalid usage response")
     providers = []
-    for provider in sorted(ENGINES):
+    for provider in sorted(SESSION_KINDS):
         value = raw.get(provider)
         if not isinstance(value, dict) or value.get("provider", provider) != provider:
             continue
@@ -185,6 +184,35 @@ def _agents(raw):
             "reason": None if found else "host_has_no_supported_agent"}
 
 
+def _programs(raw):
+    agents = []
+    for row in raw["agents"]:
+        agent = row["id"]
+        if agent in PROGRAM_KINDS:
+            modes = [mode for mode, worktree in (("direct", False), ("worktree", True))
+                     if PRESETS[agent, worktree] in row["presets"]]
+            agents.append({"id": agent, "label": row["name"], "available": row["available"],
+                           "start_modes": modes, "turn_ids": raw["turn_ids"]})
+    return {"agents": agents, "claude_turn_ids": raw["claude_turn_ids"]}
+
+
+def _merge_agents(presets, programs):
+    if "agents" not in programs:
+        # Antigravity and Grok are previews: only the host's own program listing offers them.
+        return {**presets, "agents": [row for row in presets.get("agents", []) if row["id"] not in PROGRAM_KINDS]}
+    # The Claude row carries no stale flag (pickers would disable Claude), so a kept listing adds no turn IDs.
+    claude = programs.get("claude_turn_ids")
+    named = {"turn_ids": claude} if type(claude) is bool and not programs["stale"] else {}
+    rows = [{**row, **named} if row["id"] == "claude" else row
+            for row in presets.get("agents", []) if row["id"] not in PROGRAM_KINDS]
+    rows.extend({**row, "stale": programs["stale"]} for row in programs["agents"])
+    stale = presets["stale"] or programs["stale"]
+    observed = [source["observed_at"] for source in (presets, programs) if source["observed_at"] is not None]
+    return {**presets, "agents": rows, "status": "available" if rows else "unavailable",
+            "stale": stale, "observed_at": min(observed, default=None),
+            "reason": "host_unavailable" if stale else None if rows else "host_has_no_supported_agent"}
+
+
 def _models(raw, agent):
     if not isinstance(raw, list) or len(raw) > 200:
         raise ValueError("invalid model catalog")
@@ -212,7 +240,9 @@ async def _observe(ops, host, kind, scope, channel, params, normalize, *, refres
     if row and not refresh and now - row["observed_at"] < 30:
         return {**base, **cached}
     try:
-        raw = await asyncio.wait_for(ops.context["fleet"].client(host).invoke(channel, params), 10)
+        client = ops.context["fleet"].client(host)
+        request = client.bac_agents() if channel == bac.AGENTS_CHANNEL else client.invoke(channel, params)
+        raw = await asyncio.wait_for(request, 10)
         value = normalize(raw)
     except Exception:  # noqa: BLE001 - do not expose host errors or credentials in a read model
         if catalog_sources.host_binding(ops, host) != binding:
@@ -234,7 +264,7 @@ async def read(ops, principal, host, *, agent=None, session_id=None, refresh=Fal
     if not principal.allows("observe"):
         raise OperationError("FORBIDDEN", "host preferences require observe", 403)
     _host(ops, host)
-    if agent is not None and (not isinstance(agent, str) or agent not in ENGINES) or type(refresh) is not bool:
+    if agent is not None and agent not in SESSION_KINDS or type(refresh) is not bool:
         raise OperationError("INVALID_PARAMS", "invalid agent or refresh flag", 422)
     identity = dashboard_sync.identity(ops.journal, principal)
     saved = preferences(ops.db, identity["principal_id"], host)
@@ -254,19 +284,27 @@ async def read(ops, principal, host, *, agent=None, session_id=None, refresh=Fal
         session = next((item for item in rows if not item.get("stale") and not item.get("gone_at")), None)
     model = {"status": "unavailable", "models": [], "reason": "no_observed_session", "source": "bat_host",
              "observed_at": None, "stale": False}
+    binding = catalog_sources.host_binding(ops, host)
     tasks = [_observe(ops, host, "agents", "", "agent:list-presets", {}, _agents, refresh=refresh),
              _observe(ops, host, "usage", "", "agent:usage-snapshot", {},
-                      lambda raw: normalize_usage(raw, time.time()), refresh=refresh)]
+                      lambda raw: normalize_usage(raw, time.time()), refresh=refresh),
+             _observe(ops, host, "programs", "", bac.AGENTS_CHANNEL, {}, _programs, refresh=refresh)]
     if session:
         tasks.append(_observe(ops, host, "models", agent + ":" + session["session_id"],
                               "claude:get-supported-models", {"sessionId": session["session_id"]},
                               lambda raw: _models(raw, agent), refresh=refresh))
     results = await asyncio.gather(*tasks)
-    agents, usage = results[:2]
+    presets, usage, programs = results[:3]
+    # One observation may finish before the host changes while another is in flight.
+    if catalog_sources.host_binding(ops, host) != binding:
+        agents = {"source": "bat_host", "observed_at": None, "status": "unavailable",
+                  "stale": True, "reason": "host_binding_changed"}
+    else:
+        agents = _merge_agents(presets, programs)
     if session:
         from .pm_source_lineage import require_session
         require_session(ops.db, principal, host, session["session_id"])
-        model = results[2]
+        model = results[3]
     usage.setdefault("providers", [])
     agents.setdefault("agents", [])
     model.setdefault("models", [])

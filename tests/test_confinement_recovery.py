@@ -16,7 +16,7 @@ from bat_agent_connector.task_verifier import ObservedVerifier, VerificationSett
 from tests.conftest import adopt, controller_scope
 from tests.test_confinement import ACCOUNT, MANAGED, AccountRunner, account_observation
 from tests.test_lifecycle import _add_wt_claude
-from tests.test_task_service import FakeBAT, submit
+from tests.test_task_service import FakeBAT, earlier_failover, submit
 
 
 class RefuseAtFrame(AccountRunner):
@@ -40,6 +40,26 @@ def reviewer_adapter(fleet, mock, journal, monkeypatch):
 
     monkeypatch.setattr(adapter, "session_presence", present)
     return adapter, task
+
+
+def earlier_reviewer_intent(journal, task, sid, agent):
+    """The start_reviewer command an earlier release reserved; current code only recovers such commands."""
+    command, _ = journal.command(task["task_id"], "start_reviewer", sid,
+                                 {"role": "reviewer", "agent": agent, "warm_session_id": None,
+                                  "control_version": task["control_version"], "start_sent": False},
+                                 f"{task['task_id']}:reviewer:start:{task.get('review_commit')}:earlier")
+    journal.change(task["task_id"], "dispatching")
+    return command, journal.get(task["task_id"])
+
+
+async def earlier_unsettled_reviewer_start(journal, adapter, task, sid, agent):
+    """Leave the journal as an earlier release did after a sent reviewer start failed to settle."""
+    command, task = earlier_reviewer_intent(journal, task, sid, agent)
+    with pytest.raises(confinement.ConfinementRefused) as refused:
+        await adapter.start({**task, "_warm_session_id": None}, role="reviewer", agent=agent, session_id=sid)
+    assert refused.value.sent is not False
+    journal.command_status(command["command_id"], "uncertain")
+    return journal.change(task["task_id"], "uncertain"), refused.value
 
 
 @pytest.mark.parametrize("path", ["start", "failover", "reviewer"])
@@ -78,8 +98,7 @@ async def test_host_account_refusal_before_frame_releases_start(
             journal.close()
 
 
-@pytest.mark.parametrize("role", ["lead", "reviewer"])
-async def test_task_start_refused_before_frame_needs_ted_not_uncertain(tmp_path, role):
+async def test_task_start_refused_before_frame_needs_ted_not_uncertain(tmp_path):
     class RefusedBAT(FakeBAT):
         async def start(self, *args, **kwargs):
             raise confinement.ConfinementRefused("HOST_ACCOUNT_UNVERIFIED", "fixture", sent=False)
@@ -88,10 +107,10 @@ async def test_task_start_refused_before_frame_needs_ted_not_uncertain(tmp_path,
     with controller_scope(journal):
         task = submit(journal)
         try:
-            result = await TaskCoordinator(journal, RefusedBAT())._start(task, role=role)
+            result = await TaskCoordinator(journal, RefusedBAT())._start(task)
             assert result["state"] == "needs_ted"
             command = journal.commands(task["task_id"])[0]
-            assert command["kind"] == "start_" + role and command["status"] == "rejected"
+            assert command["kind"] == "start_lead" and command["status"] == "rejected"
             event = next(e for e in journal.events(task["task_id"]) if e["kind"] == "start_rejected")
             assert json.loads(event["body"])["code"] == "HOST_ACCOUNT_UNVERIFIED"
             assert not any('"to": "uncertain"' in e["body"] for e in journal.events(task["task_id"]))
@@ -190,20 +209,14 @@ async def test_reviewer_start_meta_failure_still_activates(fleet_factory, mock, 
 @pytest.mark.parametrize("lost_ack", [False, True], ids=["acknowledged", "identity_poll"])
 async def test_reviewer_permission_mismatch_keeps_task_uncertain_without_prompt(
         fleet_factory, mock, tmp_path, monkeypatch, agent, lost_ack):
-    """A10: a readable reviewer mismatch is terminal before any review send intent."""
+    """A10: an earlier journal's reviewer start with a readable mismatch stays uncertain without a prompt."""
     fleet = fleet_factory(writes=True, orchestrate=True, safety={"write_min_interval_s": 0}, **MANAGED)
     journal = Journal(tmp_path / "tasks.db")
     with controller_scope(journal):
         adapter, task = reviewer_adapter(fleet, mock, journal, monkeypatch)
         journal.change(task["task_id"], "dispatching")
         task = journal.change(task["task_id"], "verifying", fields={
-            "session_id": task["session_id"], "lead_agent": "claude" if agent == "codex" else "codex",
-            "review_commit": "a" * 40, "review_tree": "b" * 40})
-
-        async def available(_task):
-            return frozenset({agent})
-
-        monkeypatch.setattr(adapter, "available_agents", available)
+            "session_id": task["session_id"], "review_commit": "a" * 40, "review_tree": "b" * 40})
         client = fleet.client("h1")
         invoke = client.invoke
         requested = {}
@@ -226,7 +239,8 @@ async def test_reviewer_permission_mismatch_keeps_task_uncertain_without_prompt(
         monkeypatch.setattr(client, "invoke", wider_options)
         core = TaskCoordinator(journal, adapter)
         try:
-            result = await core._start(task, role="reviewer")
+            result, refused = await earlier_unsettled_reviewer_start(journal, adapter, task, "review-mismatch", agent)
+            assert refused.code == "CONFINEMENT_MISMATCH"
             assert result["state"] == "uncertain" and result["reviewer_session_id"] is None
             command = next(c for c in journal.commands(task["task_id"]) if c["kind"] == "start_reviewer")
             sid = command["session_id"]
@@ -369,7 +383,7 @@ async def test_task_lead_start_mismatch_never_sends_initial_prompt(fleet_factory
 
         monkeypatch.setattr(fleet.client("h1"), "invoke", drift)
         try:
-            result = await TaskCoordinator(journal, adapter)._start(task, role="lead")
+            result = await TaskCoordinator(journal, adapter)._start(task)
             assert result["state"] == "uncertain" and result["session_id"] is None
             command = next(c for c in journal.commands(task["task_id"]) if c["kind"] == "start_lead")
             row = registry.get("h1", command["session_id"])
@@ -401,7 +415,7 @@ async def test_task_failover_options_mismatch_blocks_first_handoff(fleet_factory
         journal.add_branch(task["task_id"], session_id=lead, provider="claude", role="lead", reason="start")
         journal.change(task["task_id"], "running")
         task = journal.change(task["task_id"], "quota_limited")
-        _, handoff = journal.reserve_failover(task["task_id"], lead, "permission-successor")
+        _, handoff = earlier_failover(journal, task, "permission-successor")
         adapter = task_bat.BatTaskAdapter(fleet, journal=journal)
         TaskCoordinator(journal, adapter)
         registry.update('h1', lead, task_id=task['task_id'], role='lead')
@@ -770,7 +784,7 @@ async def test_task_failover_preframe_cancellation_recovers_reserved_start_and_h
         journal.add_branch(task['task_id'], session_id=lead, provider='claude', role='lead', reason='start')
         journal.change(task['task_id'], 'running')
         task = journal.change(task['task_id'], 'quota_limited')
-        command, handoff = journal.reserve_failover(task['task_id'], lead, 'cancel-task-successor')
+        command, handoff = earlier_failover(journal, task, 'cancel-task-successor')
         adapter = task_bat.BatTaskAdapter(fleet, journal=journal)
         TaskCoordinator(journal, adapter)
         registry.update('h1', lead, task_id=task['task_id'], role='lead')
@@ -883,7 +897,12 @@ async def test_task_preparation_cancellation_recovers_from_unsent_command_before
         else:
             monkeypatch.setattr(adapter, 'session_presence', blocked_lead)
         core = TaskCoordinator(journal, adapter)
-        pending = asyncio.create_task(core._start(task, role=role))
+        if role == 'lead':
+            pending = asyncio.create_task(core._start(task))
+        else:
+            _, current = earlier_reviewer_intent(journal, task, 'prepare-reviewer', 'codex')
+            pending = asyncio.create_task(adapter.start({**current, '_warm_session_id': None}, role='reviewer',
+                                                        agent='codex', session_id='prepare-reviewer'))
         try:
             await asyncio.wait_for(entered.wait(), 10)
             pending.cancel()

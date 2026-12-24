@@ -23,7 +23,7 @@ from pathlib import Path
 from bat_agent_connector import hidden_process
 
 from . import platform_files
-from ._bounded import capture
+from ._bounded import exchange
 from .config import state_dir
 
 
@@ -176,19 +176,10 @@ class ObservedVerifier:
         else:
             cmd = argv
             working_dir = cwd
-        proc = await hidden_process.create_subprocess_exec(*cmd, cwd=working_dir,
-                                                    stdout=asyncio.subprocess.PIPE,
-                                                    stderr=asyncio.subprocess.DEVNULL)
-        try:
-            stdout, _ = await asyncio.wait_for(capture(proc, 4096), timeout)
-        except BaseException:
-            if proc.returncode is None:
-                proc.kill()
-                await proc.wait()
-            raise
-        if len(stdout) > 4096:
-            raise ValueError("verification metadata output too large")
-        return proc.returncode, stdout.decode(errors="replace").strip()
+        code, stdout, _ = await exchange(
+            cmd, cwd=working_dir, timeout_s=timeout, stdout_limit=4096, stderr_limit=None,
+        )
+        return code, stdout.decode(errors="replace").strip()
 
     async def identity(self, task: dict, cwd: str) -> dict | None:
         host = task["host"]
@@ -276,17 +267,13 @@ class ObservedVerifier:
                 pass
         if alias:
             # The remote group may still hold the SSH output pipe; kill it first.
-            killer = await hidden_process.create_subprocess_exec(*_remote_kill_command(alias, marker),
-                                                          stdout=asyncio.subprocess.PIPE,
-                                                          stderr=asyncio.subprocess.DEVNULL)
             try:
-                out, _ = await asyncio.wait_for(capture(killer, 4096), 30)
+                code, out, _ = await exchange(
+                    _remote_kill_command(alias, marker), timeout_s=30, stdout_limit=4096, stderr_limit=None,
+                )
             except (asyncio.TimeoutError, ValueError):
-                if killer.returncode is None:
-                    killer.kill()
-                await killer.wait()
-                out = b""
-            if killer.returncode != 0 or out.strip() != b"gone":
+                raise VerificationProcessStuck("remote verification process tree is not confirmed gone") from None
+            if code != 0 or out.strip() != b"gone":
                 raise VerificationProcessStuck("remote verification process tree is not confirmed gone")
         if tree:
             for _ in range(50):

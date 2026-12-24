@@ -5,7 +5,7 @@ import time
 
 from . import lifecycle, registry, service, task_control, verification
 from .errors import BatError, TaskControlRefused, WriteRefused
-from .operations import RERUN, ActionDef, OperationError, StepFailed
+from .operations import RERUN, ActionDef, OperationError, StepFailed, legacy_operation_fields
 from .safety import Audit
 
 ACTION = "session.record_verification"
@@ -163,6 +163,4 @@ async def legacy(ops, principal, request, *, entry):
     op = await ops.wait(op["operation_id"], 30)
     target = (op.get("external_refs") or {}).get("resolved_target") or op["target"]
     return {**target, "verified_candidate": None, **(op.get("result") or {}),
-            "operation_id": op["operation_id"], "operation_status": op["status"],
-            "operation_error_code": op["error_code"], "operation_status_reason": op["status_reason"],
-            "idempotency_key": op["idempotency_key"], "idempotency_enabled": op["idempotency_enabled"]}
+            **legacy_operation_fields(op)}

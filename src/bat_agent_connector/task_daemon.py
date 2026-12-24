@@ -35,6 +35,8 @@ from . import (
     registry,
     service,
     session_metadata,
+    session_observation,
+    session_placement,
     session_reading,
     task_actions,
     task_control,
@@ -57,7 +59,7 @@ from .github import GitHubClient
 from .goose_acp import GooseACP
 from .inventory import Inventory, InventorySettings
 from .jev import Jev
-from .model_router import MinimalReviewGate, MinimalTaskRouter, ModelRouter, RouterConfig
+from .model_router import ModelRouter, RouterConfig
 from .operations import NO_KEY_PREFIX, OpContext, OperationError, OperationService
 from .task_bat import BatTaskAdapter
 from .task_core import TaskCoordinator
@@ -67,7 +69,7 @@ from .task_verifier import ObservedVerifier, load_settings
 
 DEFAULT_URL = "http://127.0.0.1:18796/rpc"
 # /rpc methods that share /api/v1's principals and OperationService (MCP and CLI enter here).
-API_RPC = {"worktree_merge": "integrate", "session_record_verification": "operate", "session_read": "observe", "session_wait": "observe", "session_failover": "?", "fanout_plan_session": "?", "fanout_from_plan": "?", "fanout_start": "?", "session_relay": "?", "repository_preview": "observe", "session_start": "start", "workspaces_list": "observe", "op_submit": "?", "session_interrupt": "operate", "session_send": "operate",
+API_RPC = {"worktree_merge": "integrate", "session_record_verification": "operate", **dict.fromkeys(session_observation.METHODS, "observe"), "session_failover": "?", "fanout_plan_session": "?", "fanout_from_plan": "?", "fanout_start": "?", "session_relay": "?", "repository_preview": "observe", "session_start": "start", "workspaces_list": "observe", "op_submit": "?", "session_interrupt": "operate", "session_send": "operate",
            "session_continue": "operate", "session_answer": "operate", "session_set_permissions": "operate",
            "op_get": "observe", "op_list": "observe", "op_cancel": "?", "op_resume": "?",
            "work_status": "observe", "work_result": "observe", "work_events": "observe",
@@ -218,7 +220,7 @@ class TaskDaemon:
     _lazy_attributes = {"deploy_status", "journal", "fleet", "adapter", "coordinator", "ops", "api", "inventory",
                         "result_collector",
                         "goose", "jev", "router", "_admin_token", "admin_token_path", "pusher",
-                        "minimal_router", "minimal_review_gate", "default_task_path", "_submit_lock",
+                        "default_task_path", "_submit_lock",
                         "verification_timeout_s", "verification_timeout_default_s",
                         "verification_timeout_by_recipe", "_active_ticks", "_cleanup_retry_after"}
 
@@ -259,13 +261,10 @@ class TaskDaemon:
         jev = Jev(config.jev)
         self.jev = jev
         self.router = ModelRouter(self.journal, router_config, self.goose.catalog)
-        self.minimal_router = MinimalTaskRouter(jev)
         self.default_task_path = os.environ.get("BATC_TASK_DEFAULT_PATH", "standard").strip().lower()
         if self.default_task_path not in {"standard", "minimal"}:
             raise ValueError("BATC_TASK_DEFAULT_PATH must be standard or minimal")
-        self.minimal_review_gate = MinimalReviewGate(jev, router_config)
         self.coordinator = TaskCoordinator(self.journal, self.adapter, router=self.router,
-                                           minimal_review_gate=self.minimal_review_gate,
                                            verification_quiet_s=15.0)
         self._submit_lock = asyncio.Lock()
         # Covers the whole verifying state, including BAT/SSH lookups before
@@ -319,8 +318,10 @@ class TaskDaemon:
         self.ops.context["attempt_result_collector"] = self.result_collector
         from .deploy_status import DeployStatus
         from .usage_collector import UsageCollector
+        from .usage_host import UsageHost
         self.deploy_status = DeployStatus(config.deploy_status)
-        self.usage_collector = UsageCollector(self.journal, config.usage)
+        self.usage_collector = UsageCollector(self.journal, config.usage,
+            UsageHost(self.adapter.verifier.settings.ssh_hosts))
         self.ops.context["usage_collector"] = self.usage_collector
         from .session_history import HistoryCollector
         self.history_collector = HistoryCollector(self.journal, config.session_history)
@@ -407,7 +408,7 @@ class TaskDaemon:
                 require_context_source(self.ops, principal, params.get('workspace_id'), params.get('body'))
             # Continuation preview is a POST on HTTP (no generic read_request) and
             # validates/authorizes every preview field itself; keep read_response below.
-            if API_RPC.get(method) == "observe" and method != "pm_history_continuation_preview":
+            if API_RPC.get(method) == "observe" and method not in {"pm_history_continuation_preview", session_placement.METHOD}:
                 read_request(self.journal.db, principal, params)
             result = await self._call_api_bound(method, params, principal,
                                                 _observation_transport=_observation_transport)
@@ -423,7 +424,7 @@ class TaskDaemon:
             require_observe(principal)
         if scope != "?" and not principal.allows(scope):
             raise OperationError("FORBIDDEN", f"{method} needs the {scope!r} scope", 403)
-        entry = params.pop("entry", None)
+        entry = None if method == session_placement.METHOD else params.pop("entry", None)
         entry = entry if entry in {"mcp", "cli"} else "rpc"
         if method in {"pm_release_baseline_sources_list", "pm_release_baseline_releases_list",
                       "pm_release_baseline_deployments_list", "pm_release_baseline_preview"}:
@@ -472,7 +473,7 @@ class TaskDaemon:
         if method.startswith("pm_"):
             from .pm_reads import read
             return read(self.ops, principal, method, params)
-        if method in {"session_read", "session_wait"}:
+        if method in session_observation.METHODS:
             return await self.api.session_observation.request(
                 principal, method, params, **(_observation_transport or {}))
         if method == "repository_preview":
@@ -1051,10 +1052,9 @@ class TaskDaemon:
                     raise _CredentialRefused
                 try:
                     transport = None
-                    if method in {"session_read", "session_wait"}:
-                        from .session_observation import authorizer
+                    if method in session_observation.METHODS:
                         transport = {"reader": reader, "writer": writer,
-                                     "check_authorization": authorizer(self, token, principal)}
+                                     "check_authorization": session_observation.authorizer(self, token, principal)}
                     if transport is not None:
                         result = await self.call_api(method, params, principal, _observation_transport=transport)
                     else:
@@ -1124,27 +1124,40 @@ class TaskDaemon:
 
     async def _worker(self):
         while True:
-            self.journal.db.execute("UPDATE daemon_owner SET heartbeat_at=? WHERE singleton=1 AND owner_id=?",
-                                    (time.time(), self._owner_id))
-            if self.journal.owner_valid():
-                try:
-                    from . import pm_maintenance_checks
-                    pm_maintenance_checks.tick(self.ops)
-                except Exception as exc:  # a malformed record must not stop task coordination
-                    logging.warning("maintenance scheduling error: %s", type(exc).__name__)
-                try:
-                    from . import pm_maintenance_repairs
-                    pm_maintenance_repairs.tick(self.ops)
-                except Exception as exc:
-                    logging.warning("maintenance repair scheduling error: %s", type(exc).__name__)
-            for task in self.journal.list_active() + self.journal.list_cleanup_pending():
-                tid = task["task_id"]
-                if time.monotonic() < self._cleanup_retry_after.get(tid, 0):
-                    continue
-                active = self._active_ticks.get(tid)
-                if active is None or active.done():
-                    self._active_ticks[tid] = asyncio.create_task(self._tick_task(tid))
+            try:
+                self.journal.db.execute(
+                    "UPDATE daemon_owner SET heartbeat_at=? WHERE singleton=1 AND owner_id=?",
+                    (time.time(), self._owner_id))
+                if self.journal.owner_valid():
+                    try:
+                        from . import pm_maintenance_checks
+                        pm_maintenance_checks.tick(self.ops)
+                    except Exception as exc:  # a malformed record must not stop task coordination
+                        logging.warning("maintenance scheduling error: %s", type(exc).__name__)
+                    try:
+                        from . import pm_maintenance_repairs
+                        pm_maintenance_repairs.tick(self.ops)
+                    except Exception as exc:
+                        logging.warning("maintenance repair scheduling error: %s", type(exc).__name__)
+                for task in self.journal.list_active() + self.journal.list_cleanup_pending():
+                    tid = task["task_id"]
+                    if time.monotonic() < self._cleanup_retry_after.get(tid, 0):
+                        continue
+                    active = self._active_ticks.get(tid)
+                    if active is None or active.done():
+                        tick = asyncio.create_task(self._tick_task(tid))
+                        self._active_ticks[tid] = tick
+                        tick.add_done_callback(lambda done, k=tid: self._tick_finished(k, done))
+            except Exception as exc:  # noqa: BLE001 - a busy or full journal must not end coordination
+                logging.warning("task worker pass error: %s", type(exc).__name__)
             await asyncio.sleep(2)
+
+    def _tick_finished(self, task_id: str, tick: asyncio.Task) -> None:
+        # Only running ticks stay visible, so a managed stop is not refused by finished work.
+        if self._active_ticks.get(task_id) is tick:
+            del self._active_ticks[task_id]
+        if not tick.cancelled() and tick.exception() is not None:
+            logging.warning("Task %s tick failed: %s", task_id[:8], type(tick.exception()).__name__)
 
     async def _push_loop(self):
         """Separate from task ticks so a slow callback never delays coordination."""
@@ -1383,6 +1396,11 @@ class TaskDaemon:
                     if background is not None:
                         background.cancel()
                         await asyncio.gather(background, return_exceptions=True)
+                # The cancelled worker starts no new tick. End running ticks while their
+                # journal and fleet are still open, so their cleanup can still record.
+                for tick in list(self._active_ticks.values()):
+                    tick.cancel()
+                await asyncio.gather(*list(self._active_ticks.values()), return_exceptions=True)
                 for active in list(self.ops._active.values()):
                     active.cancel()
                 await asyncio.gather(*list(self.ops._active.values()), return_exceptions=True)

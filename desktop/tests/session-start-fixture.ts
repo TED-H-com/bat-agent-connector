@@ -6,7 +6,7 @@ export async function startFixture(page: Page, native: boolean, options: any = {
     errors: [] as string[], events: [] as any[], after: 0, operation: null as any, ...options};
   const caps = () => ({actor: state.actor, scopes: state.scopes, api_version: 1, contract_version: '2026-10-08',
     hosts: ['demo', 'other'].map(host => ({host, writes: state.writes, orchestrate: state.orchestrate})),
-    actions: state.absent ? [] : [{action: 'session.start', allowed: state.allowed}], features: {checkpoints: []}});
+    actions: state.absent ? [] : [{action: 'session.start', allowed: state.allowed}], features: {checkpoints: [], ...(state.catalogs ? {host_preferences:{version:1}} : {})}});
   const dispatch = async (input: any) => {
     const url = new URL(input.path, 'http://fixture'), path = url.pathname;
     if (input.method === 'POST') {
@@ -29,6 +29,11 @@ export async function startFixture(page: Page, native: boolean, options: any = {
       return {status: 200, data: {operation: op}};
     }
     state.reads.push(input.path);
+    if (state.catalogs && path.endsWith('/preferences')) {
+      const host = path.split('/')[2], agent = url.searchParams.get('agent');
+      return {status:200, data:{version:1, host, agent_catalog:{status:'available', agents:state.catalogs[host]},
+        model_catalog:{agent, status:'unavailable', reason:'no_observed_session', models:[]}, model_preferences:{}}};
+    }
     if (path === '/workspaces') {
       const host = url.searchParams.get('host');
       if (state.delayHost === host) await new Promise(resolve => {state.holdDiscovery = resolve;});

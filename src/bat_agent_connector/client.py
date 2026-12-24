@@ -32,9 +32,11 @@ from websockets.exceptions import ConnectionClosed, InvalidHandshake
 from . import PROTOCOL, __version__, bac
 from .channels import check_allowed, is_write, timeout_for
 from .config import HostConfig
+from .connection_sources import profile_source
 from .errlog import log_error
 from .errors import (
     AuthError,
+    BacInvalidReply,
     BacOutcomeUnknown,
     BacReplyError,
     BacUnavailable,
@@ -44,9 +46,12 @@ from .errors import (
     FingerprintMismatch,
     InvokeError,
     InvokeTimeout,
+    ProfileOutOfStep,
 )
+from .local_host import shared_host_url
 from .redact import redact
 from .resource_policy import WriteGrant, check_grant
+from .safety import FrameReport, settle_frame
 
 log = logging.getLogger("bat_agent_connector.client")
 
@@ -187,6 +192,29 @@ async def _retry_pause(delay_s: float) -> None:
     await asyncio.sleep(delay_s)
 
 
+class ReconnectBackoff:
+    """Full jitter; short successful connections do not erase failure history."""
+
+    def __init__(self, *, rng=random.uniform, clock=time.monotonic, stable_s=60.0):
+        self.rng, self.clock, self.stable_s = rng, clock, stable_s
+        self.failures = 0
+        self.connected_at = None
+
+    def connected(self):
+        self.connected_at = self.clock()
+
+    def disconnected(self):
+        if self.connected_at is not None and self.clock() - self.connected_at >= self.stable_s:
+            self.failures = 0
+        self.connected_at = None
+
+    def next_delay(self):
+        self.disconnected()
+        ceiling = min(60.0, 2.0 ** min(self.failures, 6))
+        self.failures += 1
+        return self.rng(0.0, ceiling)
+
+
 class BatClient:
     def __init__(
         self,
@@ -197,8 +225,9 @@ class BatClient:
         allow_writes: bool | None = None,
         allow_orchestrate: bool | None = None,
         max_frame: int = DEFAULT_MAX_FRAME,
-        connect_timeout: float = 10.0,
+        connect_timeout: float | None = None,
         max_concurrency: int = 16,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.host = host
         self.allow_writes = host.writes if allow_writes is None else (allow_writes and host.writes)
@@ -207,7 +236,10 @@ class BatClient:
         self._device_id = device_id
         self._label = client_label
         self._max_frame = max_frame
-        self._connect_timeout = connect_timeout
+        self._connect_timeout = host.connect_timeout_s if connect_timeout is None else connect_timeout
+        self._clock = clock
+        self._backoff = ReconnectBackoff(clock=clock)
+        self._disconnected_at: float | None = None  # when this client lost a connection it has not replaced yet
         self._ws: ClientConnection | None = None
         self._reader: asyncio.Task | None = None
         self._pending: dict[str, asyncio.Future] = {}
@@ -248,13 +280,50 @@ class BatClient:
                 code = "connector.auth.failed" if isinstance(exc, AuthError) else "connector.connect.failed"
                 log_error("bat-connector", code, exc)
                 raise
+            self._disconnected_at = None
+            self._backoff.connected()
+
+    async def reconnect(self, within_s: float | None = None) -> None:
+        """Restore a lost connection for a caller that waits on this host.
+
+        connect() makes one attempt, so that a request to a host that is down fails
+        quickly. A waiting caller instead retries a failed transport with jittered
+        backoff until the host's reconnect grace has passed since the loss, or until
+        its own remaining time (within_s) has passed if that is sooner. The lock is
+        not held between attempts, so other callers keep their quick answer. A refusal
+        by the profile check is final for this call and is raised at once; the next
+        call checks again.
+        """
+        now = self._clock()
+        until = (now if self._disconnected_at is None else self._disconnected_at) + self.host.reconnect_grace_s
+        if within_s is not None:
+            until = min(until, now + within_s)
+        while True:
+            try:
+                await self.connect()
+                return
+            except ProfileOutOfStep:
+                raise
+            except ConnectionLost:
+                remaining = until - self._clock()
+                if remaining <= 0:
+                    raise
+                await _retry_pause(min(self._backoff.next_delay(), remaining))
 
     async def _connect_locked(self) -> None:
+        if self.host.follow_profile:
+            # Dial only the route from the same read that checked the accepted pin.
+            source = profile_source(self.host)
+            if source is None or source.state or not source.url:
+                raise ProfileOutOfStep(self.host.name, source.state if source and source.state else "PROFILE_MISSING")
+            url = source.url
+        else:
+            url = shared_host_url(self.host) or self.host.url
         token = self.host.resolve_token()
         t0 = time.monotonic()
         try:
             ws = await connect(
-                self.host.url,
+                url,
                 ssl=self._ssl_context(),
                 open_timeout=self._connect_timeout,
                 ping_interval=20,
@@ -305,9 +374,12 @@ class BatClient:
                         reply = obj
                         break
             except (ConnectionClosed, asyncio.TimeoutError) as e:
-                raise AuthError(f"{self.host.name}: no auth-result ({type(e).__name__})") from None
-            if not reply or reply.get("result") is not True:
-                err = (reply or {}).get("error") or "no auth-result"
+                # The host answers a refused credential explicitly. Silence is a transport failure.
+                raise ConnectionLost(f"{self.host.name}: no auth-result ({type(e).__name__})") from None
+            if not reply:
+                raise ConnectionLost(f"{self.host.name}: no auth-result")
+            if reply.get("result") is not True:
+                err = reply.get("error") or "no auth-result"
                 raise AuthError(f"{self.host.name}: auth failed: {redact(err)}")
             if reply.get("protocol") != PROTOCOL:
                 raise AuthError(f"{self.host.name}: server negotiated {reply.get('protocol')!r}, need {PROTOCOL}")
@@ -409,6 +481,9 @@ class BatClient:
                 if not fut.done():
                     fut.set_exception(err)
             self._pending.clear()
+            self._backoff.disconnected()
+            if self._disconnected_at is None:
+                self._disconnected_at = self._clock()
             for sub in list(self._subs):
                 sub.close(err)
 
@@ -461,6 +536,9 @@ class BatClient:
         finally:
             self._pending.pop(mid, None)
 
+    def _default_timeout(self, canonical: str) -> float:
+        return max(timeout_for(canonical), self.host.invoke_timeout_s or 0.0)
+
     async def ping(self, timeout: float = 10.0) -> float:
         await self.connect()
         t = time.monotonic()
@@ -479,7 +557,7 @@ class BatClient:
         canonical = check_allowed(channel, allow_writes=False, allow_orchestrate=False)
         frame = {"type": "invoke", "id": f"batc-{next(self._ids)}",
                  "channel": canonical, "params": params}
-        reply = await self._roundtrip(frame, timeout_for(canonical))
+        reply = await self._roundtrip(frame, self._default_timeout(canonical))
         if reply.get("type") == "invoke-error":
             _record_invoke_error(canonical, reply.get('error'))
             raise InvokeError(f"{self.host.name}: {canonical}: {redact(reply.get('error'))}")
@@ -525,7 +603,7 @@ class BatClient:
                               frame_guard: Callable[[dict], None] | None = None,
                               on_transport: Callable[[], None] | None = None) -> Any:
         write = is_write(canonical)
-        timeout = timeout or timeout_for(canonical)
+        timeout = timeout or self._default_timeout(canonical)
         attempts = 1 if write and (canonical != "claude:send-message" or not retry_on_disconnect) else 3
         last_exc: Exception | None = None
         for attempt in range(attempts):
@@ -544,9 +622,13 @@ class BatClient:
                         before_send()
                     if frame_guard:
                         frame_guard(frame)
-                    reply = await self._roundtrip(frame, timeout, on_transport=on_transport)
+                    report = FrameReport(canonical) if write else None
+                    reply = await self._roundtrip(frame, timeout, on_transport=(
+                        report.on_transport(on_transport) if report else on_transport))
                 self.last_used = time.monotonic()
                 if reply.get("type") == "invoke-error":
+                    if report:
+                        report.state = "error"  # a valid reply: the host refused this attempt
                     err = redact(reply.get("error"))
                     _record_invoke_error(canonical, err)
                     if BUSY_TEXT in err and attempt + 1 < attempts:
@@ -555,12 +637,19 @@ class BatClient:
                     raise InvokeError(f"{self.host.name}: {canonical}: {err}")
                 if canonical == "claude:get-session-meta" and (reply.get("type") != "invoke-result" or "result" not in reply):
                     raise InvokeError("session metadata reply does not prove presence or absence")
+                if report and reply.get("type") == "invoke-result" and "result" in reply:
+                    report.state = "answered"
                 return reply.get("result")
+            # ProfileOutOfStep escaping a client call proves this call sent nothing.
+            except ProfileOutOfStep as refusal:
+                if last_exc is not None:
+                    raise last_exc from refusal
+                raise
             except ConnectionLost as e:
                 session = canonical.startswith(("claude:", "codex:"))
                 log_error("bat-session" if session else "bat-connector",
                           "session.reconnect.failed" if session else "connector.reconnect.failed", e)
-                # Only Claude's send-message is idempotent by clientMessageId;
+                # The sidecar deduplicates send-message by clientMessageId.
                 # Codex ignores that field and callers disable this retry.
                 last_exc = e
                 await self.close()
@@ -602,22 +691,27 @@ class BatClient:
                         raise ConnectionLost(f"{self.host.name}: not connected")
                     state = self.bac
                     if state is not None:
-                        if state.status != "negotiated" or state.features.get(feature) is not True:
-                            raise BacUnavailable(unavailable)
+                        if state.status != "negotiated":
+                            raise BacUnavailable(unavailable, reason="failed" if state.status == "unavailable" else "contract")
+                        if state.features.get(feature) is not True:
+                            raise BacUnavailable(unavailable, reason="feature")
                         frame = {"type": "invoke", "id": f"batc-{next(self._ids)}",
                                  "channel": channel, "params": params}
                         if before_send:
                             before_send()
-                        reply = await self._roundtrip(frame, timeout_for(channel),
-                                                      on_transport=on_transport)
+                        report = FrameReport(channel) if write else None
+                        reply = await self._roundtrip(frame, self._default_timeout(channel), on_transport=(
+                            report.on_transport(on_transport) if report else on_transport))
                 if state is None:
                     # Another caller's reconnect is still waiting for its hello; connect()
                     # returns after it. This connection is left open.
                     if attempt + 1 < attempts:
                         continue
-                    raise BacUnavailable(unavailable)
+                    raise BacUnavailable(unavailable, reason="pending")
                 self.last_used = time.monotonic()
                 if reply.get("type") == "invoke-error":
+                    if report:
+                        report.state = "error"  # a valid reply: the host refused this attempt
                     err = redact(reply.get("error"))
                     _record_invoke_error(channel, err)
                     if BUSY_TEXT in err and attempt + 1 < attempts:
@@ -627,13 +721,20 @@ class BatClient:
                 try:
                     if reply.get("type") != "invoke-result":
                         raise ValueError("invalid_reply")
-                    return check(bac.parse_envelope(reply.get("result")), state)
+                    result = check(bac.parse_envelope(reply.get("result")), state)
+                    if report:
+                        report.state = "answered"
+                    return result
                 except ValueError:
                     _record_invoke_error(channel, "invalid BAC reply")
                     if write:
                         raise BacOutcomeUnknown(
                             f"{self.host.name}: {channel}: invalid BAC reply") from None
-                    raise InvokeError(f"{self.host.name}: {channel}: invalid BAC reply") from None
+                    raise BacInvalidReply(f"{self.host.name}: {channel}: invalid BAC reply") from None
+            except ProfileOutOfStep as refusal:
+                if last_exc is not None:
+                    raise last_exc from refusal
+                raise
             except ConnectionLost as e:
                 log_error("bat-connector", "connector.reconnect.failed", e)
                 last_exc = e
@@ -648,7 +749,7 @@ class BatClient:
         """Read one local profile's canonical workspace through the host contract."""
         if not bac.valid_profile_id(profile_id):
             raise BacUnavailable(
-                f"{self.host.name}: {bac.WORKSPACE_READ_CHANNEL} cannot address this profile")
+                f"{self.host.name}: {bac.WORKSPACE_READ_CHANNEL} cannot address this profile", reason="identifier")
         return await self._bac_call(
             bac.WORKSPACE_READ_CHANNEL, {"profileId": profile_id}, write=False,
             check=lambda value, state: bac.parse_workspace_read(
@@ -658,12 +759,37 @@ class BatClient:
         """Ask the host where a terminal with this ID is registered (sequential, not atomic)."""
         if not bac.valid_session_id(session_id):
             raise BacUnavailable(
-                f"{self.host.name}: {bac.SESSION_LOCATE_CHANNEL} cannot address this session")
+                f"{self.host.name}: {bac.SESSION_LOCATE_CHANNEL} cannot address this session", reason="identifier")
         return await self._bac_call(
             bac.SESSION_LOCATE_CHANNEL, {"sessionId": session_id}, write=False,
             check=lambda value, state: bac.parse_session_locate(
                 value, host_id=state.host_id, session_id=session_id,
                 max_rows=state.limits.get("locationMatches", bac.LOCATION_MATCHES)))
+
+    async def bac_claude_turn_ids(self) -> bool:
+        """Whether the host on this connection names each Claude turn it starts (``claudeTurnIds``)."""
+        await self.connect()
+        return self.bac_supports("claudeTurnIds")
+
+    async def bac_claude_turn(self, session_id: str, client_message_id: str) -> dict:
+        """Ask the host what became of the Claude prompt it was sent with this client message ID."""
+        if not bac.valid_session_id(session_id) or not bac.valid_session_id(client_message_id):
+            raise BacUnavailable(
+                f"{self.host.name}: {bac.CLAUDE_TURN_CHANNEL} cannot address this prompt", reason="identifier")
+        return await self._bac_call(
+            bac.CLAUDE_TURN_CHANNEL, {"sessionId": session_id, "clientMessageId": client_message_id},
+            write=False, check=lambda value, state: bac.parse_claude_turn(value))
+
+    async def bac_agents(self) -> dict:
+        """Ask the host which agents that run in their own programs it offers.
+
+        ``turn_ids`` and ``claude_turn_ids`` are the answering connection's ``agentTurnIds`` and
+        ``claudeTurnIds``."""
+        return await self._bac_call(
+            bac.AGENTS_CHANNEL, {}, write=False,
+            check=lambda value, state: {**bac.parse_agents(value, host_id=state.host_id),
+                                        "turn_ids": state.features["agentTurnIds"],
+                                        "claude_turn_ids": state.features["claudeTurnIds"]})
 
     async def append_workspace_terminal(self, profile_id: str, terminal: dict, *, grant: WriteGrant | None,
                                         retries: int = 3, before_send: Callable[[], None] | None = None,
@@ -700,6 +826,8 @@ class BatClient:
         # attempts of the whole-document route below.
         try:
             await self.connect()
+        except ProfileOutOfStep:
+            raise
         except ConnectionLost:
             pass
         state = self.bac
@@ -757,6 +885,8 @@ class BatClient:
                 "workspace:save", {"profileId": profile_id, "data": json.dumps(new_doc)}, None,
                 before_send=save_gate, before_frame=before_frame, on_transport=on_transport
             )
+            if saved is not True:
+                settle_frame("workspace:save", "error" if saved is False else "unknown")
             _, after = await load()
             ids_after = {t.get("id") for t in after.get("terminals") or [] if isinstance(t, dict)}
             lost = [
@@ -850,6 +980,8 @@ class BatClient:
                 return {"appended": True, "saved": True, "route": "bac",
                         "source": result["source"], "window_id": result["windowId"],
                         "revision": result["revision"]}
+            # Identical registration confirms presence, not a change by this frame.
+            settle_frame(channel, "unknown")
             return present(result["revision"])
         return {"appended": False, "saved": False,
                 "reason": "workspace kept changing; gave up to avoid clobbering", "route": "bac"}

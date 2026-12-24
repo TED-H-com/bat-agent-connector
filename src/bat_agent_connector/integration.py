@@ -18,7 +18,8 @@ import re
 import shlex
 import time
 
-from . import checkpoints, execution_sources, resource_policy
+from . import checkpoints, confinement, execution_sources, resource_policy
+from .agent_kinds import PRESETS, SESSION_KINDS, UNLISTED_AGENT
 from .api_auth import Principal
 from .checkpoints import _read_fleet, start_in_worktree
 from .config import GitHubRepo
@@ -37,6 +38,7 @@ from .operations import (
     Wait,
     _canonical,
 )
+from .safety import report_effect
 
 SHA = re.compile(r"[0-9a-f]{40}")
 PREVIEW_ID = re.compile(r"ipv_[0-9a-f]{32}")
@@ -295,7 +297,8 @@ set -- $(git version | sed -n 's/^git version \\([0-9]*\\)\\.\\([0-9]*\\).*/\\1 
 echo "gitver $1.$2"
 """
 
-    async def run(self, script: str, *, long: bool = False, mutation: bool = False) -> list[str]:
+    async def run(self, script: str, *, long: bool = False, mutation: bool = False,
+                  effect: str | None = None) -> list[str]:
         runner = self.ops.context["git_runner"]
         lock = _area_locks.setdefault((self.host, self.path), asyncio.Lock())
         async with lock:
@@ -316,6 +319,8 @@ echo "gitver $1.$2"
                 raise StepFailed(code, f"{code} {detail}".strip())
         if "unreadable" in lines:
             raise AmbiguousOutcome("the remote or a source could not be read")
+        if effect and any(re.fullmatch(r"head [0-9a-f]{40}", line) for line in lines):
+            report_effect(effect)
         return lines
 
 
@@ -1255,7 +1260,11 @@ async def _push(ctx: OpContext, area: Area, tag: str, head_ref: str, base: str, 
             execution_sources.revalidate(ops, sources)
             from .pm_delivery_lineage import record
             record(ctx, head, "push_intent")
-            return parse_push(await area.run(push_script(area, tag, head_ref, base, head), mutation=True), head, head_ref, base)
+            lines = await area.run(push_script(area, tag, head_ref, base, head), mutation=True)
+            result = parse_push(lines, head, head_ref, base)
+            if result["outcome"] in {"pushed", "pushed_on_other_base", "pushed_recreated"} and "via" not in result:
+                report_effect("git:push")
+            return result
 
         async def readback(_request: dict) -> dict | None:
             out = await area.run(readback_script(area, tag, head_ref, base, head))
@@ -1562,8 +1571,8 @@ def _admit_handoff(ops: OperationService, principal: Principal, target: dict, pa
         raise OperationError("INVALID_TARGET", "operation_id is malformed", 422)
     op, pv, src, rec = _conflict_of(ops, target["operation_id"])
     repo, _, _ = _admit_target(ops, op["target"])
-    if params.get("agent", "claude") not in {"claude", "codex"}:
-        raise OperationError("INVALID_PARAMS", "agent must be claude or codex", 422)
+    if params.get("agent", "claude") not in SESSION_KINDS:
+        raise OperationError("INVALID_PARAMS", UNLISTED_AGENT, 422)
     text = params.get("instructions", "")
     if not isinstance(text, str) or len(text) > MAX_HANDOFF_INSTRUCTIONS:
         raise OperationError("INVALID_PARAMS", f"instructions must be at most {MAX_HANDOFF_INSTRUCTIONS} characters",
@@ -1610,11 +1619,16 @@ async def _run_handoff(ctx: OpContext) -> dict:
     wt = f"{area.path}/wt/batc-fix-{r12}"
     branch = f"batc/fix-{r12}"
     resource_policy.check_repair_worktree(area.hc, area.path, wt, branch)  # before any host write
+    agent = ctx.params.get("agent", "claude")
+    if not _has_step(ctx, "repair.prepare"):
+        await confinement.guard_start_agent(ops.context["fleet"], host, agent, PRESETS[agent, False],
+                                            operation=True, continuation=True)
     ctx.set_refs(apply_operation_id=op["operation_id"], seq=seq, host=host, worktree_path=wt, branch=branch)
 
     async def prepare() -> dict:
         ctx.require_controller()
-        return {"lines": await area.run(repair_script(area, r12, pv["head_ref"], wt, branch, prev, src["pin"]), mutation=True)}
+        script = repair_script(area, r12, pv["head_ref"], wt, branch, prev, src["pin"])
+        return {"lines": await area.run(script, mutation=True, effect="git:worktree-add")}
 
     async def rerun(_request: dict) -> dict:
         return RERUN  # finds the worktree it made and reports it
@@ -1631,7 +1645,7 @@ async def _run_handoff(ctx: OpContext) -> dict:
     text = repair_prompt(marker=marker, worktree=wt, branch=branch, head_ref=pv["head_ref"], prev=prev, src=src,
                          files=files, instructions=ctx.params.get("instructions", ""))
     started = await start_in_worktree(
-        ctx, host=host, workspace=_handoff_workspace(ops, repo, src), agent=ctx.params.get("agent", "claude"),
+        ctx, host=host, workspace=_handoff_workspace(ops, repo, src), agent=agent,
         worktree=wt, branch=branch, head=prev, title=f"resolve {op['operation_id'][3:11]}", text=text, marker=marker,
         registry_fields={"integration_operation_id": op["operation_id"], "integration_seq": seq})
     with ops.journal.tx():

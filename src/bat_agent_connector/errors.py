@@ -1,5 +1,7 @@
 """Exception types. Messages must never contain token values (see redact.py)."""
 
+from typing import Literal
+
 
 class BatError(Exception):
     """Base class for connector errors."""
@@ -33,8 +35,19 @@ class InvokeError(BatError):
     """The host returned invoke-error."""
 
 
+class BacInvalidReply(InvokeError):
+    """A BAC read returned a malformed envelope or value."""
+
+
+BacUnavailableReason = Literal["contract", "feature", "failed", "pending", "identifier"]
+
+
 class BacUnavailable(BatError):
     """The BAC feature this request needs cannot be used here. Nothing was sent."""
+
+    def __init__(self, message: str, *, reason: BacUnavailableReason) -> None:
+        self.reason = reason
+        super().__init__(message)
 
 
 class BacOutcomeUnknown(BatError):
@@ -63,6 +76,16 @@ class InvokeTimeout(BatError):
 
 class ConnectionLost(BatError):
     pass
+
+
+class ProfileOutOfStep(ConnectionLost):
+    """A following host whose application profile no longer matches; nothing was dialled."""
+
+    def __init__(self, host: str, code: str) -> None:
+        reason = ("the application profile has a different certificate" if code == "PROFILE_DRIFT"
+                  else "the application profile does not match the accepted connection")
+        super().__init__(f"{host}: {code}: {reason}; not connecting")
+        self.code = code
 
 
 class CentralUnavailable(OSError):

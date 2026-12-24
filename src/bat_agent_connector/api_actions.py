@@ -12,7 +12,15 @@ import hashlib
 from . import registry, resource_policy, service, session_permissions, task_control
 from .api_auth import Principal
 from .errors import ConnectionLost, InvokeTimeout, TaskControlRefused
-from .operations import ActionDef, NeedsAttention, OpContext, OperationError, OperationService, StepFailed
+from .operations import (
+    ActionDef,
+    NeedsAttention,
+    OpContext,
+    OperationError,
+    OperationService,
+    StepFailed,
+    legacy_operation_fields,
+)
 
 
 def _fleet(ops: OperationService):
@@ -168,13 +176,13 @@ async def _send(ctx: OpContext) -> dict:
         if turn and "message_id" not in params:  # operation-generated IDs cannot name a different earlier prompt
             return {"host": host, "session_id": sid, "message_id": mid, "accepted": True,
                     "queued": turn.get("queued"), "turn_marker": mid, "settled_by": "accepted_turn_record"}
-        # The reply may have been lost after BAT took the frame: BAT echoes a Claude prompt as a user message
+        # The reply may have been lost after BAT took the frame: the sidecar echoes the prompt as a user message
         # whose id is the clientMessageId. Codex ignores that id, so a lost Codex reply stays unproven.
         c = fleet.client(host)
         kind = service.agent_kind((registry.get(host, sid) or {}).get("agent_preset"))
         if kind == "codex":
             return None
-        state = await service._live_state(c, sid, kind, await service._meta(c, sid))
+        state = await service._live_state(c, sid, kind, await service._meta(c, sid), mid)
         if any(isinstance(m, dict) and m.get("id") == mid and m.get("role") == "user"
                and ("message_id" not in params or m.get("content") == text)
                for m in (state or {}).get("messages") or []):
@@ -395,14 +403,7 @@ async def legacy_session_control(ops: OperationService, principal: Principal, me
     else:
         result = {"mode": effective.get("mode", "soft"), "channel": None, "result": None, "note": None}
     return {"host": target["host"], "session_id": target["session_id"], **result, **(op.get("result") or {}),
-            "operation_id": op["operation_id"], "operation_status": op["status"],
-            "operation_error_code": op["error_code"], "operation_status_reason": op["status_reason"],
-            "idempotency_key": op["idempotency_key"],
-            "idempotency_enabled": op["idempotency_enabled"]}
-
-
-async def legacy_interrupt(ops: OperationService, principal: Principal, request: dict, *, entry: str) -> dict:
-    return await legacy_session_control(ops, principal, "session_interrupt", request, entry=entry)
+            **legacy_operation_fields(op)}
 
 
 SESSION_TARGET = ("host", "session_id")

@@ -34,6 +34,7 @@ from . import (
     repository_sync,
     resource_policy,
     service,
+    session_placement,
     session_start_operations,
     work_items,
 )
@@ -42,6 +43,7 @@ from .connection_contract import BOUNDS as CONNECTION_BOUNDS
 from .connection_contract import CONTRACT as CONNECTION_CONTRACT
 from .connection_contract import VERSION as CONNECTION_VERSION
 from .connection_contract import decode_native_json
+from .connection_sources import PROFILE_FOLLOW_VERSION
 from .errors import BatError, ResourceReadOnly
 from .operations import STATES, OperationError
 from .updater import connector_update_status
@@ -131,8 +133,9 @@ def parse_wait(value) -> float:
 
 
 class ApiV1:
-    def __init__(self, daemon, *, allowed_origins: tuple[str, ...] = ()) -> None:
-        self.daemon = daemon
+    @staticmethod
+    def _install(daemon) -> None:
+        """Register the actions of every module and create the tables they use."""
         cleanup.install(daemon.ops, daemon._admin_token)
         artifact_capture.install(daemon.ops, daemon._admin_token)
         artifact_managed.install(daemon.ops)
@@ -245,6 +248,13 @@ class ApiV1:
         pm_attempt_results.install(daemon.ops)
         from . import pm_work_input_idea
         pm_work_input_idea.install(daemon.ops)
+
+    def __init__(self, daemon, *, allowed_origins: tuple[str, ...] = ()) -> None:
+        self.daemon = daemon
+        # One transaction for the whole pass. A module repeats the idempotent DDL of the modules it builds
+        # on, and committing each of those several hundred steps took most of the time to start.
+        with daemon.journal.tx():
+            self._install(daemon)
         from .session_observation import SessionObservation
         self.session_observation = SessionObservation(daemon)
         self.allowed_origins = allowed_origins
@@ -418,6 +428,7 @@ class ApiV1:
             ("GET", r"/api/v1/sessions", self.sessions, "observe"),
             ("GET", r"/api/v1/sessions/(?P<host>[^/]+)/(?P<sid>[^/]+)", self.session, "observe"),
             ("GET", r"/api/v1/sessions/(?P<host>[^/]+)/(?P<sid>[^/]+)/messages", self.messages, "observe"),
+            ("GET", r"/api/v1/sessions/(?P<host>[^/]+)/(?P<sid>[^/]+)/placement", self.placement, "observe"),
             ("GET", r"/api/v1/sessions/(?P<host>[^/]+)/(?P<sid>[^/]+)/wait", self.session_wait, "observe"),
             ("GET", r"/api/v1/sessions/(?P<host>[^/]+)/(?P<sid>[^/]+)/history", self.session_history, "observe"),
             ("GET", r"/api/v1/sessions/(?P<host>[^/]+)/(?P<sid>[^/]+)/relations", self.session_relations, "observe"),
@@ -620,7 +631,14 @@ class ApiV1:
                     require_observe(principal)
                 if scope and not principal.allows(scope):
                     raise ApiError(403, "FORBIDDEN", f"this route needs the {scope!r} scope")
-            if fn in {self.messages, self.session_wait}:
+            if fn == self.placement:
+                if "?" in target or "#" in target or re.search(r"%(?![0-9a-fA-F]{2})", path):
+                    raise ApiError(422, "INVALID_REQUEST", "Expected two encoded identifiers without a query")
+                try:
+                    unquote(path, errors="strict")
+                except UnicodeDecodeError:
+                    raise ApiError(422, "INVALID_REQUEST", "Invalid identifier encoding") from None
+            if fn in {self.messages, self.session_wait, self.placement}:
                 from .session_observation import authorizer
                 query = parse_qs(parts.query, keep_blank_values=True)
                 kwargs.update(reader=reader, writer=writer,
@@ -661,7 +679,7 @@ class ApiV1:
             if fn == self.pm_workspace_wip and ('transfer-encoding' in headers
                     or not re.fullmatch(r'0+', headers.get('content-length', '0').strip())):
                 raise ApiError(422, "INVALID_PARAMS", "Workspace WIP read does not accept a body")
-            if fn == self.pm_plan_impact_preview:
+            if fn in {self.pm_plan_impact_preview, self.placement}:
                 if parts.path != path:
                     raise ApiError(404, 'NOT_FOUND', 'route not found')
                 if 'transfer-encoding' in headers or not re.fullmatch(r'0+', headers.get('content-length', '0').strip()):
@@ -1433,6 +1451,7 @@ class ApiV1:
                                               "readiness": self.daemon.ops.context["artifact_host"].readiness.get(h)} for h in fleet.config.hosts]},
                      "identity": dashboard_sync.identity(self.daemon.journal, principal),
                      "actions": actions, "operation_statuses": list(STATES), "connection_contract_version": CONNECTION_VERSION,
+                     "profile_follow_contract_version": PROFILE_FOLLOW_VERSION,
                      "connection_effect_kinds": [{"kind": kind, "contract_version": CONNECTION_CONTRACT["v2"]["contract_version"],
                          "action": effect["action"]} for kind, effect in CONNECTION_CONTRACT["v2"]["effect_kinds"].items()],
                      "cleanup": {"preview_ttl_s": cleanup.TTL_S, "max_items": cleanup.MAX_ITEMS, "restore": False,
@@ -1508,6 +1527,7 @@ class ApiV1:
                                   "project_dispatch": {"version": 1, "artifacts": True, "model": True},
                                   "execution_delivery": {"version": 1, "source_kinds": ["execution", "task_command"]},
                                   "work_item_reads": {"version": 1},
+                                  "session_placement": session_placement.CAPABILITY,
                                   "session_reading": {"version": 1, "counts": "observed_history"},
                                   "host_preferences": {"version": 1, "model_catalog": True, "usage": True, "personal_models": True},
                                   "project_skills": {"version": 1, "pinned_selection": True, "application": False},
@@ -1745,6 +1765,10 @@ class ApiV1:
         return 200, await self.session_observation.request(principal, "session_read",
             query_params("session_read", host, sid, query), reader=reader, writer=writer,
             check_authorization=check_authorization)
+
+    async def placement(self, host, sid, principal, reader=None, writer=None, check_authorization=None, **_):
+        return 200, await self.session_observation.request(principal, session_placement.METHOD,
+            {"host": host, "session_id": sid}, reader=reader, writer=writer, check_authorization=check_authorization)
 
     async def session_wait(self, query, host, sid, principal, reader=None, writer=None, check_authorization=None, **_):
         from .session_observation import query_params

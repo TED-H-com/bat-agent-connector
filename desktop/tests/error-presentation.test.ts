@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {ApiError, errorPresentation} from '../src/error-presentation.js';
+import {ApiError, completedEffectsText, errorPresentation, startRefusal} from '../src/error-presentation.js';
 
 for (const locale of ['en', 'zh-TW']) {
   const descriptor = Object.getOwnPropertyDescriptor(navigator, 'language');
@@ -8,6 +8,33 @@ for (const locale of ['en', 'zh-TW']) {
   const {t} = await import(`../src/i18n.js?error-locale=${locale}`);
   if (descriptor) Object.defineProperty(navigator, 'language', descriptor);
   else delete (navigator as any).language;
+  const effects = [{step: 'send', effects: ['future:effect']}];
+  test(`${locale}: only failures with completed effects have a repeat warning`, () => {
+    for (const status of ['succeeded', 'uncertain', 'needs_attention', 'cancelled', 'running'])
+      assert.equal(completedEffectsText({status, completed_effects: effects}, t), '');
+    for (const completed_effects of [undefined, [], [{}], [{step: 'send', effects: []}]])
+      assert.equal(completedEffectsText({status: 'failed', completed_effects}, t), '');
+  });
+  test(`${locale}: preserve an unfamiliar effect name`, () => {
+    assert.equal(completedEffectsText({status: 'failed', completed_effects: effects}, t), locale === 'en'
+      ? 'Starting again may repeat the confirmed actions in send (future:effect). A host write is listed only after explicit acceptance or a valid reply accepted by a successful step. The list may be incomplete. A missing name proves nothing. Resends, retries and cleanup never use this list.'
+      : '重新執行可能會重複步驟 send (future:effect) 中已確認的動作。主機寫入須獲明確確認，或由成功的步驟接受有效回覆，才會列出。清單可能不完整，缺少名稱無法證明動作未發生。重送、重試與清理都不使用這份清單。');
+  });
+  test(`${locale}: an API error retains its diagnosis and the operation warning`, () => {
+    const error = Object.assign(new ApiError(409, 'REFUSED', 'detail'), {
+      operation: {status: 'failed', completed_effects: effects},
+    });
+    const summary = t('error_generic');
+    const warning = completedEffectsText(error.operation, t);
+    assert.deepEqual(errorPresentation(error, t, {summary}), {summary: `${summary} ${warning}`, code: 'REFUSED', message: 'detail'});
+  });
+  test(`${locale}: name every step and effect in order`, () => {
+    const completed_effects = [{step: 'prepare', effects: ['git:worktree-add', 'reconciled']}, ...effects];
+    const steps = 'prepare (git:worktree-add, reconciled), send (future:effect)';
+    assert.equal(completedEffectsText({status: 'failed', completed_effects}, t), locale === 'en'
+      ? `Starting again may repeat the confirmed actions in ${steps}. A host write is listed only after explicit acceptance or a valid reply accepted by a successful step. The list may be incomplete. A missing name proves nothing. Resends, retries and cleanup never use this list.`
+      : `重新執行可能會重複步驟 ${steps} 中已確認的動作。主機寫入須獲明確確認，或由成功的步驟接受有效回覆，才會列出。清單可能不完整，缺少名稱無法證明動作未發生。重送、重試與清理都不使用這份清單。`);
+  });
   test(`${locale}: plain localized client Error retains its sentence without Details`, () => {
     const message = t('attachment_unsupported_image');
     assert.deepEqual(errorPresentation(new Error(message), t), {summary: message, code: '', message: ''});
@@ -41,6 +68,17 @@ for (const locale of ['en', 'zh-TW']) {
       t('error_code_CENTRAL_OFFLINE'));
     assert.equal(errorPresentation(new ApiError(401, 'UNAUTHORIZED', t('need_token'), {localized: true}), t).summary,
       t('error_code_UNAUTHORIZED'));
+  });
+  test(`${locale}: session refusals explain the outcome and keep the service diagnosis`, () => {
+    const expected: Record<string, RegExp> = locale === 'en'
+      ? {HOST_ACCOUNT_UNVERIFIED: /could not verify the host account.*No start request was sent/, PERMISSIONS_HOST_POLICY: /does not allow the Allow all mode/}
+      : {HOST_ACCOUNT_UNVERIFIED: /無法驗證.*主機帳號.*未送出啟動要求/, PERMISSIONS_HOST_POLICY: /不允許「全部允許」模式/};
+    for (const [code, pattern] of Object.entries(expected)) {
+      const presentation = errorPresentation(new ApiError(403, code, 'Fixture service message'), t);
+      assert.match(presentation.summary, pattern);
+      assert.deepEqual({code: presentation.code, message: presentation.message}, {code, message: 'Fixture service message'});
+    }
+    assert.match(startRefusal({status: 'failed', error_code: 'HOST_ACCOUNT_UNVERIFIED'}, t), expected.HOST_ACCOUNT_UNVERIFIED);
   });
   test(`${locale}: duplicate summary diagnostics are omitted`, () => {
     const summary = t('error_code_NOT_FOUND');

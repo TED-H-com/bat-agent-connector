@@ -8,6 +8,10 @@ import pytest
 from bat_agent_connector import managed_setup as setup
 from bat_agent_connector import platform_files
 from bat_agent_connector import setup_source_discovery as discovery
+from bat_agent_connector.config import HostConfig
+from bat_agent_connector.connection_source_descriptor import build_source_descriptor
+from bat_agent_connector.connection_sources import STORE_BOUND
+from bat_agent_connector.operations import OperationError
 from tests import test_managed_setup_discovery as producer
 from tests.operation_helpers import settle_operations
 
@@ -168,3 +172,87 @@ async def test_secret_snapshot_is_keyed_and_changes_with_secret(installed, mock,
     second, _ = discovery.resolve_source(installed[0], document, body)
     assert second["source_digest"] != first["source_digest"]
     assert snapshots[-1]["credential"] != hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def bat_profile(installed, *, linked, store=None):
+    """BAT's profiles below a folder that may be a link, as with a home folder on another disk."""
+    daemon, _, root = installed
+    disk = root / "disk"
+    real = disk / "bat" / "profiles"
+    real.mkdir(parents=True, mode=0o700)
+    directory = real
+    if linked:
+        (root / "home").symlink_to(disk, target_is_directory=True)
+        directory = root / "home" / "bat" / "profiles"
+    index = {"profiles": [{"id": "profile-a", "type": "remote", "remoteHost": "bat.example",
+        "remotePort": 9876, "remoteFingerprint": "A" * 64}]}
+    platform_files.atomic_write(real / "index.json", json.dumps(index).encode())
+    if store is None:
+        store = json.dumps({"enc": False, "data": json.dumps({"tokens": {"profile-a": "synthetic-token"}})}).encode()
+    platform_files.atomic_write(real / "remote-tokens.enc.json", store)
+    return {**setup._configuration(daemon)[2], "bat": {"profiles_dir": str(directory)}}, directory, real
+
+
+async def test_profile_below_linked_folder_is_offered_and_can_be_chosen(installed):
+    daemon = installed[0]
+    document, directory, real = bat_profile(installed, linked=True)
+    assert not directory.is_symlink() and directory.resolve() == real.resolve()
+    profiles, error = setup._profiles(document)
+    assert error is None and profiles[0]["token_available"] is True, profiles
+    profile = profiles[0]
+    saved = HostConfig(name="linked", url=profile["url"], fingerprint=profile["fingerprint"],
+        token_ref="bat-profile:profile-a", bat_profiles_dir=str(directory))
+    assert saved.resolve_token() == "synthetic-token"
+    params = {"import_profile_id": "profile-a"}
+    source, host = discovery.resolve_source(daemon, document, params)
+    assert host.resolve_token() == "synthetic-token"
+    snapshot = discovery._profile_snapshot(daemon, directory)
+    assert snapshot["credential"] == discovery._secret_digest(daemon, (real / "remote-tokens.enc.json").read_bytes())
+    assert source["source_digest"] == build_source_descriptor(kind="bat_profile", profile_reference="profile-a",
+        association={"url": profile["url"], "fingerprint": profile["fingerprint"]},
+        availability_reason="SOURCE_AVAILABLE", source_state=snapshot)["source_digest"]
+    discovery.validate_source(daemon, document, {**params, "source_digest": source["source_digest"]})
+
+
+@pytest.mark.parametrize("linked", [False, True], ids=["plain-folder", "linked-folder"])
+@pytest.mark.parametrize("fault", ["store-is-link", "group-readable", "over-bound"])
+async def test_unreadable_store_is_refused_by_listing_and_choice(installed, fault, linked):
+    daemon = installed[0]
+    store = None
+    if fault == "over-bound":
+        store = json.dumps({"enc": False, "data": json.dumps({"tokens": {"profile-a": "synthetic-token"}})}).encode()
+        store += b" " * (STORE_BOUND + 1 - len(store))
+    document, directory, real = bat_profile(installed, linked=linked, store=store)
+    path = real / "remote-tokens.enc.json"
+    if fault == "store-is-link":
+        path.rename(real / "elsewhere.json")
+        path.symlink_to(real / "elsewhere.json")
+    elif fault == "group-readable":
+        path.chmod(0o640)
+    profiles, error = setup._profiles(document)
+    assert error is None and profiles[0]["token_available"] is False, profiles
+    assert profiles[0]["token_state"] == "unavailable"
+    with pytest.raises((OSError, ValueError)):
+        discovery._profile_snapshot(daemon, directory)
+    with pytest.raises(OperationError) as refused:
+        discovery.resolve_source(daemon, document, {"import_profile_id": "profile-a"})
+    assert (refused.value.code, refused.value.status) == ("PROFILE_UNAVAILABLE", 409)
+
+
+async def test_unchanged_store_keeps_the_source_digest_of_the_previous_reader(installed):
+    daemon = installed[0]
+    store = json.dumps({"enc": False, "data": json.dumps({"tokens": {"profile-a": "synthetic-token"}})},
+        indent=2).encode() + b"\r\n"
+    document, directory, _ = bat_profile(installed, linked=False, store=store)
+    snapshot = discovery._profile_snapshot(daemon, directory)
+    # The fingerprint read before this change used the Connector's private-state reader.
+    previous = discovery._secret_digest(daemon, platform_files.read_private(directory / "remote-tokens.enc.json"))
+    assert snapshot["credential"] == previous
+    profile = setup._profiles(document)[0][0]
+    expected = build_source_descriptor(kind="bat_profile", profile_reference="profile-a",
+        association={"url": profile["url"], "fingerprint": profile["fingerprint"]},
+        availability_reason="SOURCE_AVAILABLE", source_state={**snapshot, "credential": previous})["source_digest"]
+    params = {"import_profile_id": "profile-a"}
+    source, _ = discovery.resolve_source(daemon, document, params)
+    assert source["source_digest"] == expected
+    discovery.validate_source(daemon, document, {**params, "source_digest": expected})

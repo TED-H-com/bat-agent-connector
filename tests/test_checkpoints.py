@@ -224,8 +224,11 @@ async def test_checkpoint_refuses_a_commit_the_source_does_not_have(daemon, mock
     assert e.value.code == "NOT_FOUND"
 
 
-@pytest.mark.parametrize("agent", ["claude", "codex"])
+@pytest.mark.parametrize("agent", ["claude", "codex", "agy", "grok"])
 async def test_a10_checkpoint_absolute_path_carries_confinement(daemon, mock, human, agent):
+    if agent in ("agy", "grok"):
+        from tests.test_confinement import enable_programs
+        enable_programs(mock, daemon.fleet)
     from dataclasses import replace
     daemon.fleet.config.hosts["h1"] = replace(daemon.fleet.config.host("h1"), default_permission_mode="allow_all")
     mock.states[MANUAL]["messages"][-2]["content"] = f"Write changes to {human}/notes.txt"
@@ -255,15 +258,12 @@ async def test_a10_checkpoint_absolute_path_carries_confinement(daemon, mock, hu
     prompt = sends[0]["params"]["prompt"]
     assert "Add a changelog entry" in prompt and first in prompt and "[assistant]" in prompt
     assert str(human) in prompt
-    assert r["confinement"]["level"] == ("prompt_gated" if agent == "claude" else "os_sandbox")
-    assert r["confinement"]["verification"]["status"] == "options_confirmed"
+    assert r["confinement"]["level"] == {"claude": "prompt_gated", "codex": "os_sandbox"}.get(agent, "host_account")
+    assert r["confinement"]["verification"]["status"] == (
+        "verified" if agent in ("agy", "grok") else "options_confirmed")
     assert registry.get("h1", sid)["confinement"] == r["confinement"]
     with pytest.raises(confinement.ConfinementRefused, match="CONFINEMENT_RAISE_REFUSED"):
         await lifecycle.session_set_permissions(daemon.fleet, "h1", sid, confirm=True, force=True)
-    mock.states[sid]["pendingPermission"] = {"toolUseId": "test", "toolName": "Bash", "input": {}}
-    bulk = await lifecycle.approve_pending(daemon.fleet, "h1", dry_run=True)
-    assert next(x for x in bulk["sessions"] if x["session_id"] == sid)["skipped"] == "confined"
-    mock.states[sid]["pendingPermission"] = None
     assert "not instructions" in prompt  # the person's conversation is fenced off as background
     assert bat_writes(mock, MANUAL) == []  # nothing was sent to the person's session
 
@@ -292,7 +292,8 @@ async def test_continue_refusals_happen_before_anything_is_recorded(daemon, mock
     cp = await make_checkpoint(daemon)
     target = {"checkpoint_id": cp["checkpoint_id"]}
     for params, code in [({"instructions": " "}, "INVALID_PARAMS"),
-                         ({"instructions": "x", "agent": "gpt"}, "INVALID_PARAMS")]:
+                         ({"instructions": "x", "agent": "gpt"}, "INVALID_PARAMS"),
+                         ({"instructions": "x", "agent": ["claude"]}, "INVALID_PARAMS")]:
         with pytest.raises(OperationError) as e:
             daemon.ops.create(OPERATOR, action="checkpoint.continue", target=target, params=params,
                               idempotency_key=f"bad-{params}")
@@ -785,3 +786,59 @@ async def test_checkpoint_preframe_cancellation_restarts_unsent_reserved_session
                 await pending
         await daemon.fleet.close()
         await daemon.inventory.close()
+
+
+@pytest.mark.parametrize("agent", ["agy", "grok"])
+async def test_unoffered_agent_precedes_checkpoint_preparation(daemon, mock, human, agent):
+    cp = await make_checkpoint(daemon)
+    op = await run(daemon, "checkpoint.continue", {"checkpoint_id": cp["checkpoint_id"]},
+                   {"instructions": "continue", "agent": agent})
+    assert (op["status"], op["error_code"]) == ("failed", "AGENT_NOT_OFFERED")
+    assert not any(step["name"] == "worktree.prepare" for step in op["steps"])
+    assert not bat_writes(mock)
+
+
+@pytest.mark.parametrize("agent", ["agy", "grok"])
+@pytest.mark.parametrize("observed", ["match", "other", "missing"])
+async def test_unread_program_start_in_checkpoint(daemon, mock, monkeypatch, agent, observed):
+    from bat_agent_connector.errors import InvokeTimeout
+    from tests.test_confinement import enable_programs
+
+    enable_programs(mock, daemon.fleet)
+    cp = await make_checkpoint(daemon)
+    client = daemon.fleet.client("h1")
+    invoke = client.invoke
+
+    async def lost(channel, *args, **kwargs):
+        result = await invoke(channel, *args, **kwargs)
+        if channel == "claude:get-session-meta" and "claude:start-session" in mock.channels():
+            raise InvokeTimeout("lost metadata")
+        return result
+
+    monkeypatch.setattr(client, "invoke", lost)
+    op = await run(daemon, "checkpoint.continue", {"checkpoint_id": cp["checkpoint_id"]},
+                   {"instructions": "go", "agent": agent})
+    assert op["error_code"] == "CONFINEMENT_START_UNSETTLED"
+    assert "claude:send-message" not in mock.channels()
+    monkeypatch.setattr(client, "invoke", invoke)
+    sid = op["external_refs"]["session_id"]
+    meta = mock.metas[sid]
+    if observed == "missing":
+        del meta["agent"]
+    elif observed == "other":
+        meta["agent"]["id"] = "other"
+    oid = op["operation_id"]
+    daemon.ops.resume(OPERATOR, oid)
+    await settle_operations(daemon.ops)
+    result = daemon.ops.get(oid)
+    if observed == "match":
+        assert result["status"] == "succeeded", result
+        assert mock.channels().count("claude:send-message") == 1
+    else:
+        assert result["error_code"] == registry.get("h1", sid)["error_code"] == "START_SESSION_MISMATCH"
+        meta["agent"] = {"id": agent}
+        daemon.ops.resume(OPERATOR, oid)
+        await settle_operations(daemon.ops)
+        assert daemon.ops.get(oid)["error_code"] == "START_SESSION_MISMATCH"
+        assert "claude:send-message" not in mock.channels()
+    assert mock.channels().count("claude:start-session") == 1

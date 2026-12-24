@@ -8,35 +8,38 @@ const [snapshot, capabilitiesFile] = process.argv.slice(2);
 const capabilities = JSON.parse(fs.readFileSync(capabilitiesFile, 'utf8'));
 const expectedCapabilities = JSON.stringify(capabilities);
 const bundle = fs.readFileSync(path.join(snapshot, 'src/bat_agent_connector/dashboard/app.js'), 'utf8');
-function uniqueSlice(start, end) {
+// The bundler writes one `// <module id>` line where each module's code starts,
+// so a region runs from its unique start text to the next such line.
+const moduleLine = '\n// ';
+function uniqueSlice(start) {
   if (bundle.split(start).length !== 2) throw new Error('BROWSER_PRODUCER_REGION_UNAVAILABLE');
-  const offset = bundle.indexOf(start), stop = bundle.indexOf(end, offset + start.length);
+  const offset = bundle.indexOf(start), stop = bundle.indexOf(moduleLine, offset + 1);
   if (stop < 0) throw new Error('BROWSER_PRODUCER_REGION_UNAVAILABLE');
   return bundle.slice(offset, stop);
 }
 // These are the producer's unminified source regions, not another copy of its
 // functions. Layout changes fail closed; regenerate the golden with this probe.
 // Existing check:browser also guards source -> shipped bundle freshness.
-const runtime = uniqueSlice('var __defProp =', '//#endregion');
-const sdk = uniqueSlice('var init_tslib_es6 =', '//#endregion');
+const runtime = uniqueSlice('var __defProp =');
+const sdk = uniqueSlice('var init_tslib_es6 =');
 const producers = new Map();
 function includeRegion(marker) {
   if (producers.has(marker)) return;
-  const source = uniqueSlice(marker, '//#endregion');
+  const source = uniqueSlice(marker);
   producers.set(marker, source);
   for (const [, initializer] of source.matchAll(/\b(init_\w+)\(\);/g)) {
     if (initializer === 'init_i18n') continue; // Locale is this probe's adapter.
     const declaration = bundle.indexOf(`var ${initializer} =`);
     if (declaration < 0) throw new Error('BROWSER_DEPENDENCY_REGION_UNAVAILABLE');
-    const start = bundle.lastIndexOf('//#region ', declaration);
-    includeRegion(bundle.slice(start, bundle.indexOf('\n', start)));
+    const start = bundle.lastIndexOf(moduleLine, declaration);
+    includeRegion(bundle.slice(start, bundle.indexOf('\n', start + 1) + 1));
   }
 }
-includeRegion('//#region src/transport/index.ts');
+includeRegion('\n// src/transport/index.ts\n');
 // The bundler may hoist this shared module's initialization out of transport.
 // Keep it as an explicit probe root (and initialize it below); renamed regions
 // fail closed, while its dependencies still come from the shipped init chain.
-includeRegion('//#region src/credential-refusals.js');
+includeRegion('\n// src/credential-refusals.js\n');
 const producerBytes = [...producers.values()].join('\n');
 if (!sdk.includes('async function invoke(') || !sdk.includes('function isTauri(')) {
   throw new Error('BROWSER_SDK_REGION_UNAVAILABLE');

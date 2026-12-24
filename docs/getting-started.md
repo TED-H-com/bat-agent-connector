@@ -21,13 +21,15 @@ Use the platform asset on the release page. Separate GitHub Actions candidates m
 
 For Windows, download `better-agent-dashboard_0.1.16_windows_x64.exe`, quit Dashboard through its tray menu, then run the installer. Preserve the existing application data; do not delete the Connector journal or credentials. Existing unsigned test packages cannot use the in-app signed update path. Other platforms use their matching package above.
 
-Current candidate checks build older Connector cores from pinned published 0.2.12 and 0.2.19 sources, then exercise the upgrade to the candidate while checking retained identity, data and original operations. The candidate must have a higher Connector version; same-version comparisons are refused. The published 0.2.19 release used the 0.2.12 and 0.2.18 baselines. These core fixtures do not exercise an old desktop installer upgrading to a new installer or establish recovery on your machine. Final source and passed CI evidence are recorded in [delivery status](product/implementation-status.md).
+Current candidate checks build older Connector cores from pinned published 0.2.12 and 0.2.20 sources, then exercise the upgrade to the candidate while checking retained identity, data and original operations. The candidate must have a higher Connector version; same-version comparisons are refused. The published 0.2.20 release used the 0.2.12 and 0.2.19 baselines. These core fixtures do not exercise an old desktop installer upgrading to a new installer or establish recovery on your machine. Final source and passed CI evidence are recorded in [delivery status](product/implementation-status.md).
 
 ## First launch: your local Connector
 
 Install and open the matching package. On a new installation, choose **Provide a local workspace** or **Both** to prepare the bundled Python Connector, its private data and your personal identity. **Use existing services** joins an existing Connector without creating a local one. Existing installations retain their saved connection and identity. You do not install Python / uv, enter an actor, edit credential files or copy an API token for this path. With no BAT host configured, the initial Dashboard opens **Settings → Connection**, with **Get ready to work → 1. Connect BAT** expanded.
 
-1. Paste the connection URL copied from BAT into the masked field. It fills the connection details locally.
+In builds that support connection sharing, open Better Agent Terminal’s **Dashboard** dialog on the computer running Connector and allow sharing. Setup lists **This computer** first. If it is the only available connection, go straight to **Review connection**. If sharing stops, allow it again in the same dialog.
+
+1. If you have no shared connection or saved profile, paste the connection URL copied from BAT into the masked field. It fills the connection details locally.
 2. Check the **Host ID**, choose **Review connection**, inspect the proposed changes, then choose **Apply connection**.
 3. After success, choose **View sessions**. Human sessions remain read-only.
 
@@ -66,6 +68,25 @@ The repository-to-host/workspace association is explicit. A similar project name
 **Save verification command** records the command without executing it. Other project commands are preserved; the timeout applies to all configured projects. Use the task's actual project key; it is not automatically mapped from a Dashboard project ID or title. If central configuration changed while editing, reload the saved verification settings, review the preserved draft and save again. Verification runs later only through the existing task, ownership and execution gates.
 
 ### 4. Start and follow work
+
+In **Start a new session**, choose a host and workspace, then select **Claude**,
+**Codex**, **Antigravity (preview)** or **Grok (preview)** under **Agent**.
+Antigravity and Grok are previews; you can start them only when the host's Better
+Agent Terminal offers them. The host catalog shows
+which choices are unavailable and why. For example, a host may have Antigravity
+installed but lack the option to start it in a new worktree. Leave **Model**
+blank to use the default if the host has no model list.
+
+Antigravity and Grok decide when to ask for approval. In an idle session,
+**Session permissions** changes how BAT answers those requests. A confined
+start requires a host account verified by Connector. You can use Antigravity or Grok for a batch
+or maintenance repair if the host supplies turn IDs for these agents, and Claude if it supplies
+them for Claude. On other hosts, start the package as a single session or choose Codex.
+
+If the host withdraws an agent or cannot find its program, Connector refuses
+the start before creating a worktree. If the host reports an unexpected
+session, Connector keeps it and withholds the instructions. Check the original
+operation before taking further action.
 
 Open **Projects**, associate the project with the configured repository, choose the bound host/workspace and review a fixed source commit before dispatching instructions, a model and optional attachment revisions. Same-host continuation can use a fixed local checkpoint; another host uses an explicitly published commit through the bound repository. Manual source work stays read-only.
 
@@ -193,6 +214,21 @@ version and operation. Human checkouts and manual sessions remain read-only.
 These steps describe available product actions, not a claim that full
 lifecycle live acceptance has run. Record actual operation, source, runtime and
 delivery receipts separately from offline tests and CI.
+
+### Check where BAT registered a session
+
+Open a session and choose **Results**. Expand **Registration locations in this profile**
+and choose **Check registration locations**. Expanding the section alone sends no request.
+You need observation access to the session and its sources.
+
+Check the profile and observation time. BAT reads registrations sequentially.
+A row can come from memory or a saved profile. If several rows match, all are shown
+and none is selected. An empty result applies only to this profile. An unsupported
+host or a failed check leaves registration unknown.
+
+A registration cannot confirm whether a window is open or an agent is running.
+The check leaves **Open in BAT** and its profile selection unchanged. Closing the
+section clears the result. See [Session registration locations](design/session-placement.md).
 
 ### Read saved conversations and request a PM summary
 
@@ -338,6 +374,12 @@ Import writes `~/.config/bat-agent-connector/hosts.toml` with writes disabled. I
 Keep shared defaults in a public `hosts.toml` and private host definitions in untracked `hosts.d/90-private.toml` beside the effective config file (selected by `BATC_CONFIG`, or `BATC_CONFIG_DIR` when unset); the base file may be absent if fragments exist. Non-hidden `*.toml` fragments load in lexical filename order: tables merge recursively, while later scalars and arrays replace earlier values; defining a host in multiple files is an error. Fragments must be private regular files, not symlinks, owned by the current user where supported, with no group/other permissions on POSIX (`chmod 600`); use only `token_ref`, never token values. `batc import-bat` continues to write only `hosts.toml`.
 
 For a different profile location, use `batc import-bat --profiles-dir /path/to/profiles`. Preview generated configuration with `--output -`. Do not add `--force` merely to bypass an existing configuration.
+
+`batc import-bat --follow` writes `follow_profile = true`. If the BAT application profile moves to a different address or port, the next connection uses it as long as the certificate pin matches. The host keeps its name, sessions and history. Check the current address with `batc hosts`. The Git SSH alias is configured separately and SSH checks its host key.
+
+A changed pin stops new connections immediately (`PROFILE_DRIFT`). To trust the new certificate, create a new host from the profile under a different name. An earlier send whose connection was lost still has an unknown outcome. `--follow` skips profiles that cannot be followed, including SSH routes, linked profile directories and conflicting profile IDs. Check the names and reasons in the import notes. Omit `--follow` to copy their addresses. Both modes accept IPv6 addresses with or without brackets.
+
+The Dashboard offers the same choice. In **Settings → Connection → Get ready to work**, each host made from a BAT connection profile shows whether it follows the profile or copied its address, and explains when the profile no longer matches. A following host shows the new address after a move. If the certificate changes, choose **Create a new host from this profile**, enter a new name and review the connection. For the same profile, **Follow the BAT connection profile** shows the current choice. When you import a different profile, it starts off. Entering a new credential ends following. **Review connection** shows when following will end before you choose **Apply connection**. Even a permission change requires a matching profile while following is on. You can turn following off if the profile changes or disappears. You cannot start following a profile with an SSH route. With an older Connector these lines and the choice do not appear.
 
 Without local BAT profiles, configure [hosts.example.toml](../examples/hosts.example.toml) with the actual BAT endpoint, trusted fingerprint and an appropriate `token_ref`:
 

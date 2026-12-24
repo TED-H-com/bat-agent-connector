@@ -202,9 +202,9 @@ no additional claim about starting Work and never resubmits setup.
 
 | 首次設定特有行為（現況） | 可核對的輸入／輸出 |
 | --- | --- |
-| UI 選 BAT 來源 | 自動模式沿用可讀 BAT profile，多項時選擇，無可用項目時貼遮蔽連結；parser 拆出 endpoint／pin／token。[managed-setup.js:10](../../desktop/src/managed-setup.js#L10)、[managed-setup.js:360](../../desktop/src/managed-setup.js#L360) |
-| 簡易連線預覽送出值 | writes／orchestrate／shared_clone_worktrees 為 false，managed_roots 為空；advanced 才送 SSH／管理選擇。[managed-setup.js:677](../../desktop/src/managed-setup.js#L677) |
-| UI 恢復原請求及接受收據 | 已知 operation ID 時用 GET 查原操作，否則帶原 request／key 送出；接受收據前核對 operation ID、actor、action、target、params、preconditions 及 key。[managed-setup.js:618](../../desktop/src/managed-setup.js#L618)、[managed-setup.js:635](../../desktop/src/managed-setup.js#L635) |
+| UI 選 BAT 來源 | 自動模式沿用可讀 BAT profile，多項時選擇，無可用項目時貼遮蔽連結；parser 拆出 endpoint／pin／token。[managed-setup.js:21](../../desktop/src/managed-setup.js#L21)、[managed-setup.js:470](../../desktop/src/managed-setup.js#L470) |
+| 簡易連線預覽送出值 | writes／orchestrate／shared_clone_worktrees 為 false，managed_roots 為空；advanced 才送 SSH／管理選擇。[managed-setup.js:889](../../desktop/src/managed-setup.js#L889) |
+| UI 恢復原請求及接受收據 | 已知 operation ID 時用 GET 查原操作，否則帶原 request／key 送出；接受收據前核對 operation ID、actor、action、target、params、preconditions 及 key。[managed-setup.js:781](../../desktop/src/managed-setup.js#L781)、[managed-setup.js:831](../../desktop/src/managed-setup.js#L831) |
 
 2026-10-22 經 owner 授權由整合者決定 D1＝A、D6＝A、D8＝A，角色入口須移至本機服務準備前，
 完整保留與驗收規則只維護於 [已定契約](fleet-configuration.md#已決定的產品契約2026-10-22經-owner-授權)。
@@ -332,6 +332,81 @@ access through flush and close. Native read-only opens retry only sharing violat
 32 for at most 500 ms, pausing up to 20 ms between attempts. Access denial (5) and
 validation failures propagate immediately. The packaged upgrade observer uses this
 same private reader and reports the final winerror without its own storage retry.
+
+### Launcher program and self-description
+
+The launcher has one interface, `LAUNCHER OP --data-dir DIR`, for the operations
+`ensure`, `browser`, `status`, `stop`, `resume` and `serve`. `LAUNCHER` is one of:
+
+- the frozen executable `batc-managed-runtime` inside Connector Desktop's packages;
+- `batc managed-runtime` for a Connector installed as a Python package;
+- `python -m bat_agent_connector.managed_runtime` with the package's interpreter.
+
+All three give the same replies byte for byte, the same exit codes and the same usage
+errors (exit 2, nothing on standard output). `batc managed-runtime` hands its arguments
+to the launcher before `batc` reads configuration, opens the journal or uses the
+network. A detached service is always started as
+`python -m bat_agent_connector.managed_runtime serve` (or the frozen executable).
+
+There is no separate `batc-managed-runtime` program in the Python package. Installed
+Connector updaters accept exactly the entry names `batc`, `bat-agent-connector-mcp`
+and `batc-update` in a candidate's tool receipt and `bin/` directory and link only
+these into `~/.local/bin` (see the [update contract](connector-updates.md)). A fourth
+program would make an interrupted candidate install unrecoverable and would have no
+stable path; `batc` has both.
+
+Each of the six operations requires `--data-dir`; there is no default, and a missing
+one is a usage error (exit 2).
+
+`LAUNCHER describe` takes no `--data-dir` (giving one is a usage error, exit 2). It
+prints one JSON line and exits 0:
+
+```json
+{"protocol": 1, "runtime_version": "<package version>", "features": ["embedded_dashboard"], "data_dir": "<absolute path>"}
+```
+
+- `features` is a list of fixed words. A host program requires the word for the
+  behaviour it relies on and never compares version numbers. `embedded_dashboard`
+  means that the Dashboard this runtime serves signs in through the browser session in
+  any webview, including one that defines Tauri globals such as `window.isTauri`.
+- `data_dir` is the standard location of this user's managed installation, the
+  directory Connector Desktop uses: `io.betteragent.dashboard/managed-central` below
+  the local application data directory, that is `%LOCALAPPDATA%` on Windows,
+  `~/Library/Application Support` on macOS and `$XDG_DATA_HOME` or `~/.local/share`
+  elsewhere. A relative `XDG_DATA_HOME` is ignored, as the desktop framework ignores it.
+  A host passes this value as `--data-dir`; `describe` does not say whether an
+  installation exists there.
+
+`describe` creates, reads and locks nothing in the installation and opens no
+connection. When the location cannot be determined (for example, no
+`LOCALAPPDATA` on Windows or no home directory), it prints the launcher's handled
+failure (`MANAGED_RUNTIME_UNAVAILABLE`) and exits 1. The replies of the six
+operations are unchanged.
+
+### Hosting the Dashboard in another program
+
+Another program, such as a terminal application, can show the Dashboard of the local
+central in a window of its own through the browser entry. A host:
+
+1. runs `LAUNCHER describe`, requires the `embedded_dashboard` word and takes
+   `data_dir`;
+2. runs `LAUNCHER browser --data-dir DIR` and reads `handoff_file` from the reply;
+3. loads that file as the top-level document of its window (`file:` URL); the page posts
+   the one-use sign-in to the central, receives the browser session cookie and is
+   redirected to `/dashboard/`;
+4. keeps the window on that origin and opens other destinations outside it.
+
+The Dashboard chooses its transport from the bundle, not from the page's globals. A
+central stamps the frontend identity slot of the bundle it serves, and a stamped
+bundle always uses the browser transport, even in a webview that defines
+`window.isTauri` and `__TAURI_INTERNALS__`; it makes no native call. Only a bundle
+that no central served (Connector Desktop's own) uses the native transport inside a
+Tauri webview.
+
+A host must not read the sign-in file's ticket, the API token or the installation key;
+start `serve` itself; guess or scan for a port; or relax, rewrite or spoof the request
+checks of the sign-in and the browser session. The sign-in file is a secret, expires
+after 60 seconds and is consumed by its first use.
 
 ## Background recovery and upgrades
 

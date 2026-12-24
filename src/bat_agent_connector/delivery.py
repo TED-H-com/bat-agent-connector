@@ -29,7 +29,6 @@ from .operations import (
 )
 
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
-PENDING_RUN = {"queued", "in_progress", "waiting", "requested", "pending"}
 
 
 def _gh(ops: OperationService) -> GitHubClient:

@@ -23,6 +23,7 @@ from .operations import (
     NeedsAttention,
     OperationError,
     StepFailed,
+    legacy_operation_fields,
 )
 from .orchestrate import registry_permission_fields
 from .safety import Audit, audit_error_outcome, audit_reply_outcome
@@ -412,7 +413,14 @@ async def _invoke(ctx, plan, name, channel, params, *, handoff=False):
     client, fleet, host, sid = ctx.service.context['fleet'].client(plan['host']), ctx.service.context['fleet'], plan['host'], plan['session_id']
     audit = Audit(fleet.config.safety)
     base = {'actor': ctx.actor, 'tool': 'api:session.failover', 'host': host, 'session_id': sid}
-    ctx.set_refs(**{name + '_sent': False})
+    try:
+        ctx.set_refs(**{name + '_sent': False})
+    except sqlite3.Error as exc:
+        # Nothing was sent. A start without the stored fact could never be proven unsent later; a
+        # handoff stays as before, because only that stored fact lets its reviewed resume continue.
+        if handoff:
+            raise
+        raise StepFailed('FAILOVER_NOT_SENT', f'failover frame was not sent: {type(exc).__name__}') from exc
     sent = False
     audit_sent = False
     bindings = None
@@ -673,5 +681,4 @@ async def legacy(ops, caller, request, *, entry):
     await ops.run_due()
     op = await ops.wait(op['operation_id'], 30)
     return {**((op.get('external_refs') or {}).get('failover_result') or {}), **(op.get('result') or {}),
-            'operation_id': op['operation_id'], 'operation_status': op['status'], 'operation_error_code': op['error_code'],
-            'operation_status_reason': op['status_reason'], 'idempotency_key': op['idempotency_key'], 'idempotency_enabled': op['idempotency_enabled']}
+            **legacy_operation_fields(op)}

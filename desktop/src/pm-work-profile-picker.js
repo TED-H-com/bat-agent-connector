@@ -1,3 +1,4 @@
+import {SESSION_KINDS, sessionAgents} from './session-agents.js';
 import {h} from './ui/dom.js';
 import {button} from './ui/components.js';
 import {timeLabel,timeStamp} from './ui/stamps.js';
@@ -13,7 +14,7 @@ const states = ['discovered','signed_in_or_available','can_observe','can_start_o
 const values = ['ready','missing','unknown','unavailable'];
 export function checkedWorkProfile(row) {
   if (!row || !identity(row.profile_id) || !Number.isSafeInteger(row.revision) || row.revision < 1
-      || !/^[0-9a-f]{64}$/.test(row.digest) || !['claude','codex'].includes(row.agent)
+      || !/^[0-9a-f]{64}$/.test(row.digest) || typeof row.agent !== 'string' || !row.agent.trim()
       || row.model !== null && (typeof row.model !== 'string' || !row.model.trim())
       || ![null,'pull_request','reviewable_changes'].includes(row.delivery_goal)
       || ['repository','host','workspace_id'].some(key => typeof row[key] !== 'string' || !row[key])) return null;
@@ -73,11 +74,12 @@ export function workProfilePicker({t,api,alive,namespace,workspaceId,workId,caps
     && caps()?.features?.pm_workspaces?.work_profiles?.available===true && caps()?.scopes?.includes('observe');
   const selected=()=>{try{return checkedWorkProfile(JSON.parse(field.value||'null'));}catch{return null;}};
   const valid=ticket=>{try{alive();return !disposed&&active()&&ticket===serial;}catch{return false;}};
-  const label=row=>[row.agent,row.repository,row.host,row.workspace_id,row.is_default?t('wpf_default'):null,row.model,row.delivery_goal?t('wst_delivery_'+(row.delivery_goal==='pull_request'?'pr':'changes')):null].filter(Boolean).join(' · ');
+  const offered=row=>(caps()?.features?.pm_workspaces?.work_start?.agents ?? SESSION_KINDS).includes(row.agent);
+  const label=row=>[sessionAgents.get(row.agent)?.label ?? row.agent,row.repository,row.host,row.workspace_id,row.is_default?t('wpf_default'):null,row.model,row.delivery_goal?t('wst_delivery_'+(row.delivery_goal==='pull_request'?'pr':'changes')):null].filter(Boolean).join(' · ');
   function options(){
     const value=selected();select.replaceChildren(h('option',{value:''},t('wpf_none')),
-      ...[...rows.values()].map(row=>h('option',{value:row.profile_id},label(row))));
-    if(value&&!rows.has(value.profile_id))select.append(h('option',{value:value.profile_id},label(value)));
+      ...[...rows.values()].filter(offered).map(row=>h('option',{value:row.profile_id},label(row))));
+    if(value&&(!rows.has(value.profile_id)||!offered(value)))select.append(h('option',{value:value.profile_id,disabled:!offered(value)},label(value)));
     select.value=value?.profile_id||'';update();
   }
   function update(){const row=selected();select.value=row?.profile_id||'';if(!row){clearObservation();facts.replaceChildren();announcement.textContent='';verified=null;}
@@ -198,7 +200,7 @@ export function workProfilePicker({t,api,alive,namespace,workspaceId,workId,caps
     finally{if(ticket===serial){loading=false;update();}}
   }
   options();
-  return {box,selected,update,load,verified:()=>{const row=selected();return !row||Boolean(verified&&verified.profile_id===row.profile_id&&verified.revision===row.revision&&verified.digest===row.digest);},
+  return {box,selected,update,load,verified:()=>{const row=selected();return !row||Boolean(offered(row)&&verified&&verified.profile_id===row.profile_id&&verified.revision===row.revision&&verified.digest===row.digest);},
     withdraw(){serial++;clearObservation();loading=false;verified=null;rows.clear();facts.replaceChildren();status.replaceChildren();announcement.textContent='';box.hidden=true;},
     dispose(){disposed=true;serial++;clearObservation();document.removeEventListener('health-display-tick',paintValues);document.removeEventListener('visibilitychange',scheduleExpiry);facts.replaceChildren();},
     focusOnReturn(){try{if(verified&&sessionStorage.getItem(returnKey)===verified.profile_id&&facts.isConnected){sessionStorage.removeItem(returnKey);facts.focus();}}catch{}}};

@@ -1,3 +1,4 @@
+import {agentOptions, sessionAgents} from './session-agents.js';
 import {healthSummaryContent} from './health-summary.js';
 import {managedServiceControls} from "./managed-service.js";
 import {startupRoleChoice} from "./startup-role.js";
@@ -18,7 +19,7 @@ import {lastWorkspace, lastProjectView} from './pm-workbench.js';
 import {searchField, disclosure, emptyState, iconButton, pageHeader, segmented, statusPill, agentMark, inspector, menu, button, sectionCard, errorDetails} from './ui/components.js';
 import {icon} from './ui/icons.js';
 import {cliName} from './pm-agents-trend.js';
-import {actionLabel, formatTime, operationMeta, operationStatusKey, operationStatusLabel, reasonText, workStatusKey} from './global-labels.js';
+import {actionLabel, formatTime, operationErrorText, operationMeta, operationStatusKey, operationStatusLabel, reasonText, workStatusKey} from './global-labels.js';
 import {firstRunCard, inboxRow, settingsFrame, setupGuide} from './global-screens.js';
 import {joinLabel} from './label-text.js';
 import {discussHref, isContextRef} from './pm-discuss-link.js';
@@ -34,7 +35,7 @@ import {mountPmWorkspace, pmAvailable, pmDurableForm} from "./pm-workspace.js";
 import {mountWorkFollowUp, workFollowUpAvailable} from "./pm-work-follow-up.js";
 import {workspaceNavigation} from "./workspace-nav.js";
 import {managedSetupPanel, setupFormValidity} from "./managed-setup.js";
-import {ApiError, errorPresentation, clientActionError, sessionErrorLine} from "./error-presentation.js";
+import {ApiError, errorPresentation, completedEffectsNotice, clientActionError, sessionErrorLine, startRefusal} from "./error-presentation.js";
 import {managedControl, fleetAvailability} from "./transport/index.ts";
 import {restoreBrowserSession, browserSessionToken, forgetBrowserSession, browserCredentialError} from "./transport/index.ts";
 import {setupSidebarResizer, setupMobileSessionLayout} from "./workspace-layout.js";
@@ -44,6 +45,7 @@ import {parsePullRequest} from "./delivery-input.js";
 import {sessionLabelsPanel, validLabels} from "./session-labels.js";
 import {readArtifactContent} from "./transport/artifact-content.ts";
 import {conversationPanel, readingSummary} from "./conversation.js";
+import {sessionPlacementPanel} from './session-placement.js';
 import {sessionArchivePanel} from './session-archive.js';
 import {composerShortcut} from "./composer-shortcut.js";
 import {treeInteractions} from "./tree-interactions.js";
@@ -332,7 +334,7 @@ function retryRememberedTokenButton() {
     catch (error) {if (error.code !== 'CONNECTION_CHANGED') {state.caps = null; state.connectionError = error;}}
     await route();
   }}, t('connection_retry_remembered'));
-  const render = () => {retry.hidden = !state.token || state.token === browserSessionToken || !state.connectionError?.credentialRefused;};
+  const render = () => setHidden(retry, !state.token || state.token === browserSessionToken || !state.connectionError?.credentialRefused);
   render();
   const paint = () => {
     if (!retry.isConnected) connectionPainters.delete(paint);
@@ -383,6 +385,15 @@ function h(tag, attrs = {}, ...children) {
     });
   }
   return el;
+}
+// Display ticks repaint every second. Writing the same text or attribute again
+// is still a DOM change for live regions, selections and observers: skip it.
+function setText(node, text) {if (node.textContent !== text) node.textContent = text;}
+function setAttr(node, name, value) {if (node.getAttribute(name) !== String(value)) node.setAttribute(name, value);}
+function setHidden(node, hidden) {if (node.hidden !== hidden) node.hidden = hidden;}
+function setContent(node, ...children) {
+  const next = h('div', {}, ...children);
+  if (next.innerHTML !== node.innerHTML) node.replaceChildren(...next.childNodes);
 }
 const chip = (text, cls = "") => h("span", { class: `chip ${cls}` }, text);
 const when = value => timeStamp(value, {milliseconds: true, empty: ''});
@@ -442,7 +453,7 @@ function dropKey(scope, namespace) { try { localStorage.removeItem(`batc.key.${n
 async function api(method, path, body, key, collectReceipt, renewalDeadline) {
   const revision=diagnosticRevision, epoch=state.epoch, readHealth=state.health, inventoryRevision=state.health?.inventoryRevision;
   try {
-    const data=await apiRequest(method,path,body,key,collectReceipt);
+    const data=await apiRequest(method, path, {body, key, collectReceipt});
     if(epoch===state.epoch && method==='GET') {
       if (state.health && state.health === readHealth && state.health.inventoryRevision === inventoryRevision) {
         rememberHealthRead(state.health, path, data, {renewalDeadline});
@@ -501,7 +512,7 @@ async function api(method, path, body, key, collectReceipt, renewalDeadline) {
     throw error;
   }
 }
-async function apiRequest(method, path, body, key, collectReceipt) {
+async function apiRequest(method, path, {body, key, collectReceipt, signal} = {}) {
   if (method === "POST") {
     const gate = clientActionGate(state, {post: true});
     if (!gate.allowed) throw clientActionError(gate.reason, t, state.token ? 0 : 401);
@@ -510,14 +521,15 @@ async function apiRequest(method, path, body, key, collectReceipt) {
   const epoch = state.epoch;
   // Source reads survive resume while a view is still loading, too. Readiness
   // gates writes; the shared event reader separately owns its next poll page.
-  const resumable = method === 'GET';
+  // An explicit one-shot read owns its cancellation and cannot replay on resume.
+  const resumable = method === 'GET' && !signal;
   const request = signal => connectorRequest(method, path, body, key, state.token, signal);
   let response;
   try {
     const guard = () => {
       if (epoch !== state.epoch) throw new ApiError(0, "CONNECTION_CHANGED", "Connection changed while the request was in flight");
     };
-    response = !resumable ? await request()
+    response = !resumable ? await request(signal)
       : /^\/events(?:\?|$)/.test(path) ? await retiredRead(request(foregroundReads.signal), foregroundReads.signal)
       : await readThroughResume(request, () => foregroundReads.signal, guard);
   }
@@ -659,7 +671,7 @@ function attachmentDraft(scope, text, initial = [], roles = false, onChange = ()
     : {artifact_id: a.ref.artifact_id, revision: a.ref.revision, digest: a.ref.digest});
   const snapshot = () => JSON.stringify({text: text.value, attachments: refs(), fields: saved.fields});
   const ready = () => pendingSelections === 0 && saved.attachments.every(a => a.ref);
-  const attachmentKeys = new WeakMap();
+  const attachmentKeys = new WeakMap(), uploadWarnings = new WeakMap();
   // Set only by a Retry press, so a file's first upload does not show that button.
   const retrying = new WeakSet();
   let attachmentSerial = 0, catalogBusy = false;
@@ -683,7 +695,8 @@ function attachmentDraft(scope, text, initial = [], roles = false, onChange = ()
     fill(rows, ...visible.map(a => h("div", {class: "row attachment-row", "data-attachment": attachmentKey(a)},
       previews.has(a) ? h("img", {class: "attachment-thumb", src: previews.get(a), alt: a.name || t("attachments")}) : null,
       h("div", {class: "grow"}, a.name, a.ref ? h("div", {class: "muted"}, `${a.ref.artifact_id} · r${a.ref.revision} · ${a.ref.digest.slice(0, 12)}`)
-        : h("div", {class: "muted"}, a.error || (a.native_handle ? t("files_unavailable") : files.has(a) ? t("uploading") : t("choose_again")))),
+        : h("div", {class: "muted"}, a.error || (a.native_handle ? t("files_unavailable") : files.has(a) ? t("uploading") : t("choose_again")),
+          uploadWarnings.get(a))),
       a.ref && roles ? h("select", {"aria-label": t("attachment_role"), "data-attachment-control": "role", onchange: e => {guard(); a.ref.role = e.target.value; persist();}},
         ...["input", "result"].map(role => h("option", {value: role, selected: (a.ref.role || "input") === role}, t(`attachment_${role}`)))) : null,
       a.ref && native ? native.actions(a.ref) : null,
@@ -737,7 +750,7 @@ function attachmentDraft(scope, text, initial = [], roles = false, onChange = ()
   };
   const upload = async a => {
     if (a.busy) return;
-    guard(); a.busy = true; delete a.error; render();
+    guard(); a.busy = true; delete a.error; uploadWarnings.delete(a); render();
     try {
       const file = files.get(a), limit = Math.min(state.caps.artifacts.limits.max_file_bytes,
         nativeDesktop ? 16 * 1024 * 1024 : Number.MAX_SAFE_INTEGER);
@@ -774,7 +787,11 @@ function attachmentDraft(scope, text, initial = [], roles = false, onChange = ()
           throw new ApiError(response.status, response.data.error?.code, response.data.error?.message);
         do {op = await readNext();} while (["accepted", "running", "waiting_external"].includes(op.status));
       }
-      if (op.status !== "succeeded") throw new Error(`${op.error_code || op.status}: ${op.status_reason || ""}`);
+      if (op.status !== "succeeded") {
+        const warning = completedEffectsNotice(op, {h, t});
+        if (warning) uploadWarnings.set(a, warning);
+        throw new Error(`${op.error_code || op.status}: ${op.status_reason || ""}`);
+      }
       acceptUpload(a, op);
     } catch (e) {
       if (connection.epoch !== state.epoch || connection.generation !== generation || !box.isConnected) return;
@@ -1061,17 +1078,17 @@ function paintConnection(waiting = false, paused = false) {
   const projection = healthDisplay(state);
   const {key, tone, connection: status, recoveryKey, freshness} = projection.connection;
   const label = healthLabel(projection.connection, t, {age: false});
-  live.dataset.connection = status;
-  live.dataset.freshness = freshness;
-  live.className = 'live tone-' + (['stale', 'unknown'].includes(freshness) ? 'neutral' : tone);
+  setAttr(live, 'data-connection', status);
+  setAttr(live, 'data-freshness', freshness);
+  setAttr(live, 'class', 'live tone-' + (['stale', 'unknown'].includes(freshness) ? 'neutral' : tone));
   let labelNode = live.querySelector('.central-service-state');
   if (!labelNode) {labelNode = h('span', {class: 'central-service-state'}); live.append(labelNode);}
   if (labelNode.textContent !== label) labelNode.textContent = label;
   const scoped = t('ui_connector_status', {status: label});
-  live.setAttribute('aria-label', scoped);
+  setAttr(live, 'aria-label', scoped);
   const central = document.getElementById('central-service-status');
-  central.title = scoped;
-  central.querySelector('.central-service-scope').textContent = t('ui_connector_scope');
+  setAttr(central, 'title', scoped);
+  setText(central.querySelector('.central-service-scope'), t('ui_connector_scope'));
   let notice = document.getElementById('managed-recovery-notice');
   if (state.managedRecovery && !notice) {
     notice = h('aside', {id: 'managed-recovery-notice', class: 'panel', role: 'status'}, h('p'),
@@ -1079,10 +1096,10 @@ function paintConnection(waiting = false, paused = false) {
     live.closest('header').after(notice);
   }
   if (notice) {
-    notice.hidden = !state.managedRecovery;
-    notice.querySelector('p').textContent = recoveryKey ? t(recoveryKey + '_help') : '';
-    notice.querySelector('summary').textContent = t('connection_details');
-    notice.querySelector('code').textContent = state.managedRecovery || '';
+    setHidden(notice, !state.managedRecovery);
+    setText(notice.querySelector('p'), recoveryKey ? t(recoveryKey + '_help') : '');
+    setText(notice.querySelector('summary'), t('connection_details'));
+    setText(notice.querySelector('code'), state.managedRecovery || '');
   }
   const helpKey = recoveryKey ? recoveryKey + '_help'
     : key === 'ui_not_connected' ? 'ui_not_connected_help'
@@ -1092,7 +1109,7 @@ function paintConnection(waiting = false, paused = false) {
     : key === 'ui_service_error' ? 'error_code_CLIENT_ACTION_SERVICE_ERROR'
     : key === 'ui_invalid_response' ? 'error_code_CLIENT_ACTION_INVALID_RESPONSE'
     : paused ? 'sync_actions_paused' : waiting ? 'sync_waiting' : 'desktop_polling';
-  live.title = scoped + ' — ' + t(helpKey);
+  setAttr(live, 'title', scoped + ' — ' + t(helpKey));
   paintHealthSummary(projection);
   for (const paint of [...connectionPainters]) paint();
   paintVersions();
@@ -1129,8 +1146,8 @@ function paintHealthSummary(projection) {
     });
     healthResize.observe(summary); healthResize.observe(document.querySelector('header.top'));
   }
-  summary.setAttribute('aria-label', t('health_summary'));
-  renderHealthContent(summary, projection); summary.hidden = !summary.children.length;
+  setAttr(summary, 'aria-label', t('health_summary'));
+  renderHealthContent(summary, projection); setHidden(summary, !summary.children.length);
 }
 let healthRenewal = null;
 async function refreshHealthCapabilities() {
@@ -1375,7 +1392,13 @@ function confinementNote(host, agent) {
   const update = () => {
     const account = state.caps?.hosts?.find(x => x.host === host)?.confinement?.host_account;
     const effect = account?.start_effect;
-    if (effect === "refused") {
+    const kind = sessionAgents.get(agent.value);
+    if (kind?.program) {
+      note.textContent = (effect === "refused" ? t("confinement_account_blocked", { reason: account.reason }) + " " : "")
+        + t("confinement_program_note", { agent: kind.label });
+    } else if (!kind) {
+      note.textContent = effect === "refused" ? t("confinement_account_blocked", { reason: account.reason }) : "";
+    } else if (effect === "refused") {
       note.textContent = t("confinement_account_blocked", { reason: account.reason });
       if (agent.value === "codex") note.textContent += " " + t("confinement_codex_note");
     } else if (agent.value === "codex") {
@@ -1457,7 +1480,8 @@ function sessionRow(s, open) {
 const epoch = x => (x ? new Date(x * 1000).toISOString() : "");
 function opStatus(op) {
   const started = op.status === "succeeded" && ["session.start", "repository.continue"].includes(op.action);
-  return h("span", { class: `status-${op.status}` }, t(started ? "start_dispatched" : "op_" + op.status));
+  const notice = completedEffectsNotice(op, {h, t});
+  return h("span", { class: `status-${op.status}` }, t(started ? "start_dispatched" : "op_" + op.status), notice ? [" ", notice] : null);
 }
 function opRow(op, open) {
   const title = actionLabel(op.action);
@@ -1475,13 +1499,14 @@ function opRow(op, open) {
     onOpen: () => open?.(key, title, [
       precise !== "op_" + op.status ? h("p", {}, precise) : null,
       statusPill(operationStatusKey(op.status)),
+      completedEffectsNotice(op, {h, t}),
       meta ? h("p", {class: "muted"}, meta) : null,
       disclosure({label: t("global_details"), body: h("dl", {class: "kv"},
         h("dt", {}, t("global_action_id")), h("dd", {}, h("code", {}, op.action || "—")),
         h("dt", {}, t("global_operation_id")), h("dd", {}, h("code", {}, op.operation_id || "—")),
         h("dt", {}, t("global_col_target")), h("dd", {}, h("code", {}, JSON.stringify(op.target ?? null))),
         op.status_reason ? [h("dt", {}, t("reason")), h("dd", {}, op.status_reason)] : null,
-        op.error_code ? [h("dt", {}, t("global_code")), h("dd", {}, reasonText(op.error_code), " ", h("code", {}, String(op.error_code)))] : null)}),
+        op.error_code ? [h("dt", {}, t("global_code")), h("dd", {}, operationErrorText(op.error_code), " ", h("code", {}, String(op.error_code)))] : null)}),
     ]),
   });
 }
@@ -2079,7 +2104,7 @@ async function viewSession(main, host, sid, context = null) {
     const record = id ? disclosure({label: t("session_send_details"), body: h("p", {}, h("a", {href: `#/op/${encodeURIComponent(id)}`}, id)),
       key: `session-send:${connection.namespace}:${host}:${sid}`}) : null;
     if (record) record.classList.add("session-send-record");
-    status.replaceChildren(...[line, record].filter(Boolean));
+    status.replaceChildren(...[line, completedEffectsNotice(op, {h, t}), record].filter(Boolean));
   };
   const shortcut = composerShortcut({h, t, input: box, button: send,
     storageKey: `batc.composer-shortcut.${connection.namespace}`, guard: () => assertView(connection)});
@@ -2104,7 +2129,16 @@ async function viewSession(main, host, sid, context = null) {
   const details = disclosure({label: t("session_details_session"), body: metadata, key: `session-details:${connection.namespace}:${host}:${sid}`});
   details.classList.add("workspace-evidence");
   details.dataset.sessionDetails = "";
+  const placement = state.caps?.features?.session_placement?.version === 1 ? sessionPlacementPanel({
+    h, t, when, target: {host, session_id: sid},
+    request: signal => apiRequest("GET", path + "/placement", {signal}),
+    guard: () => {
+      assertView(connection);
+      if (disposed || withdrawn) throw new ApiError(410, 'VIEW_CHANGED', 'View retired');
+    }
+  }) : null;
   const results = inspector({title: t("session_results"), dock: true, overlay: isWorkbench,
+    onClose: () => placement?.clear(),
     historyNavigation: isWorkbench, canReopen: () => !disposed && !withdrawn && readReady, returnFocus: () => openResults});
   const openResults = isWorkbench ? button({variant: "secondary", icon: "panel-right", label: t("session_results"), onClick: () => results.open()})
     : iconButton({icon: "inbox", label: t("session_results"), onClick: () => results.open()});
@@ -2145,7 +2179,7 @@ async function viewSession(main, host, sid, context = null) {
     sessionSection("list-checks", t("checkpoints"), cps.box, cps.action),
     sessionSection("check", t("session_delivery"), result),
     sessionSection("inbox", t("session_sources"), sourcesBody),
-    batSlot, permissionsSlot, labels.box, instructions?.box, observations.box, details);
+    batSlot, permissionsSlot, labels.box, instructions?.box, observations.box, placement?.box, details);
   const supporting = h('div', {}, sessionTools);
   const toolsDisclosure = workResultTools ? disclosure({label: t('session_tools_history'),
     body: h('div'), key: `work-result-tools:${connection.namespace}:${workContext.workspaceId}:${selectedAttempt.attempt_id}`}) : null;
@@ -2474,7 +2508,7 @@ async function viewSession(main, host, sid, context = null) {
     if (managed && row.provenance === "connector_managed") {
       const links = [];
       if (state.caps?.actions?.some(a => a.action === "session.relay")) links.push(h("a", {href: `#/orchestrate/relay/${encodeURIComponent(host)}/${encodeURIComponent(sid)}`}, t("orch_relay")));
-      if (row.agent_kind === "claude" && !data.relations_summary?.length && state.caps?.actions?.some(a => a.action === "session.failover"))
+      if (sessionAgents.get(row.agent_kind)?.failover && !data.relations_summary?.length && state.caps?.actions?.some(a => a.action === "session.failover"))
         links.push(h("a", {href: `#/orchestrate/failover/${encodeURIComponent(host)}/${encodeURIComponent(sid)}`}, t("orch_failover")));
       if (links.length) metadata.append(h("div", {class: "actions"}, ...links));
     }
@@ -2617,6 +2651,7 @@ async function viewSession(main, host, sid, context = null) {
     const first = !withdrawn;
     withdrawn = kind;
     archive?.clear();
+    placement?.clear();
     followUp?.suspend();
     fixedResult?.withdraw();
     perspectives?.withdraw();
@@ -2719,7 +2754,7 @@ async function viewSession(main, host, sid, context = null) {
   const syncReady = () => {try {assertView(connection); if (!disposed) updateControls();} catch { /* the view already left */ }};
   const followSync = setTimeout(syncReady, 0);
   const offFollowOnline = onOnline(syncReady);
-  return () => {disposed = true; archive?.dispose(); clearTimeout(followSync); offFollowOnline(); followUp?.dispose(); fixedResult?.dispose(); perspectives?.dispose(); clearTimeout(retryTimer); off(); instructions?.dispose(); batHandoff?.dispose(); conversation.dispose(); mobileLayout?.dispose(); shortcut.dispose();
+  return () => {disposed = true; placement?.clear(); archive?.dispose(); clearTimeout(followSync); offFollowOnline(); followUp?.dispose(); fixedResult?.dispose(); perspectives?.dispose(); clearTimeout(retryTimer); off(); instructions?.dispose(); batHandoff?.dispose(); conversation.dispose(); mobileLayout?.dispose(); shortcut.dispose();
     cps.clear(); results.dispose(); overflow.dispose(); sourcesPanel?.dispose(); wide.removeEventListener("change", syncWide);};
 }
 
@@ -2737,7 +2772,7 @@ function checkpointPanel(host, sid, {namespace = state.namespace, manual = () =>
   const row = cp => rows.get(cp.checkpoint_id) || rows.set(cp.checkpoint_id, buildRow(cp)).get(cp.checkpoint_id);
   const buildRow = cp => {
     const instr = h("textarea", { placeholder: t("continue_placeholder"), "aria-label": t("continue_placeholder") });
-    const agent = h("select", { "aria-label": t("checkpoint_agent") }, h("option", { value: "claude" }, "Claude"), h("option", { value: "codex" }, "Codex"));
+    const agent = h("select", { "aria-label": t("checkpoint_agent") }, ...agentOptions(h, {t}));
     const out = h("div", { class: "muted session-checkpoint-result" });
     const draft = attachmentDraft(`continue.${cp.checkpoint_id}`, instr, cp.artifacts || []);
     draft.bindFields({agent});
@@ -2759,7 +2794,8 @@ function checkpointPanel(host, sid, {namespace = state.namespace, manual = () =>
         const resultHost = op.result?.host || cp.host;
         const opened = op.result?.session_id && resultHost
           ? h("a", {href: `#/session/${encodeURIComponent(resultHost)}/${encodeURIComponent(op.result.session_id)}`}, t("open_new_session")) : null;
-        out.replaceChildren(h("p", {class: "session-checkpoint-op"}, statusPill(operationStatusKey(op.status)), opened ? " " : "", opened || ""),
+        out.replaceChildren(h("p", {class: "session-checkpoint-op"}, statusPill(operationStatusKey(op.status)), opened ? " " : "", opened || "", " ", startRefusal(op, t),
+          completedEffectsNotice(op, {h, t})),
           disclosure({label: t("checkpoint_op_details"), body: h("p", {}, h("a", { href: `#/op/${encodeURIComponent(op.operation_id)}` }, op.operation_id))}));
       } catch (e) { out.replaceChildren(sessionErrorBox(e, {label: t("ui_retry"), run: () => go.click()}, {sourceRefresh:false, within:out})); }
       finally {
@@ -3458,7 +3494,7 @@ function repairControl(op) {
   let repair = null;
   if (conflict && (state.caps?.scopes || []).includes("start")) {
     const agent = h("select", { "aria-label": t("agent") },
-      h("option", { value: "claude" }, "Claude"), h("option", { value: "codex" }, "Codex"));
+      ...agentOptions(h, {t}));
     let starting = false;
     const go = h("button", { class: "secondary", onclick: async () => {
       if (starting) return;
@@ -3469,7 +3505,7 @@ function repairControl(op) {
       try {
         const o = await submit("integration.handoff", { operation_id: op.operation_id }, { agent: agent.value }, {},
           `handoff.${op.operation_id}`);
-        out.append(h("p", {}, opStatus(o), " ", t("handoff_started"), " ",
+        out.append(h("p", {}, opStatus(o), " ", o.status === "succeeded" ? t("handoff_started") : startRefusal(o, t), " ",
           h("a", { href: `#/op/${o.operation_id}` }, o.operation_id)));
       } catch (e) { out.append(errorBox(e, {sourceRefresh:false, within:out})); }
       finally {
@@ -3646,7 +3682,7 @@ async function viewOperation(main, id) {
       const focus = focusedControl();
       freshPage();
       fill(panel, pageHeader({title: actionLabel(op.action), pill: statusPill(operationStatusKey(op.status))}),
-        h("p", { class: "op-status" }, opStatus(op), " ", op.error_code ? chip(reasonText(op.error_code) || t("reason_unavailable"), "bad") : null),
+        h("p", { class: "op-status" }, opStatus(op), " ", op.error_code ? chip(operationErrorText(op.error_code) || t("reason_unavailable"), "bad") : null),
         operationAuditNotice(op, {h, t}),
         connectionOperationNotice(connectionRecovery, {h, t, refresh: readOriginal, busy: controlBusy, readback: needsReadback}),
         ...(linked?.length ? [linkedItems(linked)] : []),
@@ -3752,14 +3788,14 @@ function connectionFacts() {
   const render = () => {
     const projection = healthDisplay(state);
     const {tone, freshness} = projection.connection;
-    statePill.className = `ui-pill tone-${freshness === 'current' ? tone : 'neutral'}`;
-    statePill.textContent = healthLabel(projection.connection, t);
+    setAttr(statePill, 'class', `ui-pill tone-${freshness === 'current' ? tone : 'neutral'}`);
+    setText(statePill, healthLabel(projection.connection, t));
     renderHealthContent(summaryCell, projection);
-    eventCell.replaceChildren(state.lastEventAt ? when(state.lastEventAt) : t("global_no_event"));
-    eventCell.dataset.observedAt = state.lastEventAt ? new Date(state.lastEventAt).toISOString() : '';
+    setContent(eventCell, state.lastEventAt ? when(state.lastEventAt) : t("global_no_event"));
+    setAttr(eventCell, 'data-observed-at', state.lastEventAt ? new Date(state.lastEventAt).toISOString() : '');
     const pollAt = state.lastPoll?.namespace === state.namespace ? state.lastPoll.at : 0;
-    pollCell.replaceChildren(pollAt ? when(pollAt) : '—');
-    pollCell.dataset.observedAt = pollAt ? new Date(pollAt).toISOString() : '';
+    setContent(pollCell, pollAt ? when(pollAt) : '—');
+    setAttr(pollCell, 'data-observed-at', pollAt ? new Date(pollAt).toISOString() : '');
   };
   render();
   const paint = () => {
@@ -3824,8 +3860,8 @@ function openSettings(main, {exclusive = false, refreshButton} = {}) {
   const paintBuild = () => {
     if(!frame.root.isConnected || identityEpoch !== state.epoch){versionPainters.delete(paintBuild);return;}
     const projection=versionProjection(diagnosticsClient());
-    frame.panel('about').querySelector('[data-build-line]').textContent=buildLine(projection,t);
-    frame.panel('about').querySelector('[data-about-versions]').replaceChildren(versionFacts({h,t,projection}));
+    setText(frame.panel('about').querySelector('[data-build-line]'),buildLine(projection,t));
+    setContent(frame.panel('about').querySelector('[data-about-versions]'),versionFacts({h,t,projection}));
   };
   versionPainters.add(paintBuild);paintBuild();
   if(state.token)api('GET','/capabilities').catch(()=>{});
@@ -4196,7 +4232,7 @@ async function change(out, action, target, params, pre, scope) {
     const op = await submit(action, target, params, pre, scope);
     if (op.status === "succeeded") { fill(out); return op; }
     lastFailure = op.error_code || op.status;
-    if (TERMINAL.includes(op.status)) fill(out, problem(op.error_code, op.status_reason));
+    if (TERMINAL.includes(op.status)) fill(out, problem(op.error_code, op.status_reason), completedEffectsNotice(op, {h, t}));
     else fill(out, opStatus(op), " ", h("a", { href: `#/op/${op.operation_id}` }, op.operation_id));
   } catch (e) {
     lastFailure = e.code || "ERROR";
@@ -4826,7 +4862,7 @@ function continueFrom(w, checkpointId, notice, children = []) {
     w.steps.length ? `${t("steps_title")}:\n${w.steps.map(s => `- [${s.done ? "x" : " "}] ${s.text}`).join("\n")}` : ""]
     .filter(Boolean).join("\n\n");
   const instr = h("textarea", { "aria-label": t("start_from_checkpoint") }, text);
-  const agent = h("select", { "aria-label": t("agent") }, h("option", { value: "claude" }, "Claude"), h("option", { value: "codex" }, "Codex"));
+  const agent = h("select", { "aria-label": t("agent") }, ...agentOptions(h, {t}));
   const out = h("div", {"data-work-start-status": ""});
   const draft = attachmentDraft(`continue.${checkpointId}.${w.work_item_id}`, instr, (w.attachments || []).filter(x => x.role === "input"));
   draft.bindFields({agent});
@@ -4859,7 +4895,7 @@ function continueFrom(w, checkpointId, notice, children = []) {
     // Started (or refused for good): this form never starts another agent. Its result stays here; the item lists
     // the run once the form closes and the page reloads.
     const link = h("a", { href: `#/op/${op.operation_id}` }, op.operation_id);
-    fill(out, opStatus(op), " ", link);
+    fill(out, opStatus(op), " ", link, " ", startRefusal(op, t));
     const active = document.activeElement;
     const owned = active === go || active === document.body;
     if (go.isConnected) {

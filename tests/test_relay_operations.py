@@ -198,10 +198,12 @@ async def test_task_frame_gate_keeps_original_command_and_refuses_race(owned, mo
         assert d.journal.get(tid)['paused']
 
 
-@pytest.mark.parametrize('kind', ['claude', 'codex'])
+@pytest.mark.parametrize('kind', ['claude', 'codex', 'agy', 'grok'])
 async def test_lost_child_reply_never_resends_or_repicks(daemon, mock, monkeypatch, kind):
     from bat_agent_connector.errors import InvokeTimeout
-    sid = SID if kind == 'claude' else 'sess-codex-0002'
+    sid = 'sess-codex-0002' if kind == 'codex' else SID
+    if kind in ('agy', 'grok'):
+        mock.ws_doc['terminals'][0]['agentPreset'] = kind + '-agent'
     adopt(sid, agent_preset=kind)
     mock.metas[sid]['isStreaming'] = False
     mock.echo_sends = True
@@ -219,7 +221,7 @@ async def test_lost_child_reply_never_resends_or_repicks(daemon, mock, monkeypat
     assert daemon.ops.get(child_id)['status'] == 'uncertain'
     daemon.ops.db.execute('UPDATE operations SET next_run_at=0 WHERE operation_id=?', (child_id,))
     after = await settle(daemon, out['operation_id'])
-    assert after['status'] == ('succeeded' if kind == 'claude' else 'waiting_external'), after
+    assert after['status'] == ('waiting_external' if kind == 'codex' else 'succeeded'), after
     assert len(api.write_frames(mock)) == 1 and len(daemon.ops.list()['operations']) == 2
     if kind == 'codex':
         cancelled = daemon.ops.cancel(P, out['operation_id'])
@@ -427,3 +429,12 @@ async def test_new_task_ownership_after_manual_selection_refuses_fallback_frame(
     out = await create(d, target={'host': 'h1', 'session_id': source}, params={'message': WORDS, 'start_if_missing': True})
     assert out['status'] == 'failed' and not api.write_frames(mock), out
     assert out['error_code'] == 'TASK_OWNED_CONTROL_REQUIRED'
+
+
+async def test_unsupported_relay_names_all_managed_agents(daemon, mock):
+    mock.ws_doc['terminals'][0]['agentPreset'] = 'unknown'
+    adopt(SID, agent_preset='unknown')
+    out = await create(daemon)
+    assert out['error_code'] == 'RELAY_AGENT_UNSUPPORTED', out
+    assert not api.write_frames(mock)
+    assert out['status_reason'] == 'relay supports managed claude, codex, agy or grok only'

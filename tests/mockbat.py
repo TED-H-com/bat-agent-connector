@@ -9,6 +9,7 @@ import inspect
 import json
 import re
 import ssl
+import uuid
 from collections.abc import Callable
 from typing import Any
 
@@ -36,7 +37,16 @@ class MockBac:
         "bac:workspace-add-terminal": "workspaceAddTerminal",
         "bac:session-locate": "sessionLocate",
         "bac:git-observe": "gitObserve",
+        "bac:agents": "agents",
+        "bac:claude-turn": "claudeTurnIds",
     }
+    # The agents that run in their own programs, as a host with both installed lists them.
+    AGENTS = (
+        {"id": "agy", "name": "Antigravity", "presets": ["agy-agent", "agy-agent-worktree"],
+         "available": True, "signIn": "agy login"},
+        {"id": "grok", "name": "Grok", "presets": ["grok-agent", "grok-agent-worktree"],
+         "available": True, "signIn": "grok login"},
+    )
     _TERMINAL_KEYS = {
         "id",
         "workspaceId",
@@ -55,13 +65,15 @@ class MockBac:
         "claude-code-worktree",
         "codex-agent",
         "codex-agent-worktree",
+        *(preset for row in AGENTS for preset in row["presets"]),
     }
 
     def __init__(self):
         self.advertisement = {"protocol": "bac/1", "minor": 0}
         self.host_id = "h_0123456789abcdef0123456789abcdef"
         self.build = {"product": "bac", "revision": "unknown", "release": "dev", "dirty": None}
-        self.features = dict.fromkeys(self.CHANNELS.values(), False)
+        # A host from before the agents or Claude turn features has no such key and does not know its channel.
+        self.features = {name: False for name in self.CHANNELS.values() if name not in ("agents", "claudeTurnIds")}
         self.limits = {
             "requestBytes": 65536, "resultBytes": 524288, "registrationBytes": 16384,
             "profiles": 256, "terminals": 4096, "locationMatches": 100,
@@ -81,12 +93,32 @@ class MockBac:
         self.locate_error = None
         self.result_override = {}
         self.busy_replies = 0
+        self.locate_gate = None
+        self.disconnect_locate = False
+        self.locate_host_id = None
+        self.failed_profiles = []
         self.drop_feature_replies = False
         self.extra_locations = []
         self.before_append = None
         self.overlay = None
         self.append_error = None
         self.append_fault = None
+        self.agents = []
+        self.agents_error = None
+        # bac:claude-turn records by (sessionId, clientMessageId); a callable computes the reply.
+        self.claude_turns = {}
+        self.meta_agent_id = _BAC_DEFAULT
+        self.models = {}
+
+    def enable_agents(self, agents=None, *, turn_ids=False):
+        if turn_ids:
+            self.features["agentTurnIds"] = True
+        self.features["agents"] = True
+        self.agents = copy.deepcopy(list(self.AGENTS if agents is None else agents))
+
+    def enable_claude_turns(self):
+        """A host that names each Claude turn it starts, as batches and maintenance repairs require."""
+        self.features["claudeTurnIds"] = True
 
     def enable_workspace(self, mock):
         self.workspace_host = mock
@@ -200,6 +232,7 @@ class MockBac:
             "TERMINAL_EXISTS": "Terminal ID has a different registration",
             "REVISION_MISMATCH": "Workspace revision changed",
             "WRITE_FAILED": "Canonical workspace save failed; read back before retry",
+            "AGENT_REQUEST_FAILED": "The host could not do this for the agent",
         }
         return {"ok": False, "error": {"code": code, "message": messages[code],
                                        "retryable": code == "REVISION_MISMATCH", "details": details}}
@@ -257,8 +290,21 @@ class MockBac:
                 return self.error("HOST_MISMATCH", hostId=self.host_id), False
             return {"ok": True, "value": self.hello_value()}, True
         feature = self.CHANNELS.get(channel)
-        if feature is None:
+        if feature is None or feature not in self.features:
             return fail("UNKNOWN_CHANNEL")
+        if channel == "bac:agents" and self.features[feature]:
+            if params:
+                return fail("INVALID_REQUEST", field="params")
+            if self.agents_error:
+                return fail(self.agents_error)
+            return {"ok": True, "value": {"hostId": self.host_id,
+                                          "agents": copy.deepcopy(self.agents)}}, negotiated
+        if channel == "bac:claude-turn" and self.features[feature]:
+            if set(params) != {"sessionId", "clientMessageId"} or not all(
+                    isinstance(value, str) and value for value in params.values()):
+                return fail("INVALID_REQUEST", field="params")
+            turn = self.claude_turns.get((params["sessionId"], params["clientMessageId"]), {"state": "unknown"})
+            return {"ok": True, "value": copy.deepcopy(turn() if callable(turn) else turn)}, negotiated
         if not self.features[feature]:
             return fail("UNSUPPORTED_FEATURE", feature=feature)
         if self.workspace_host is None or channel == "bac:git-observe":
@@ -443,7 +489,7 @@ class MockBac:
             details = (
                 {"maxBytes": 520192}
                 if err == "WORKSPACE_TOO_LARGE"
-                else {"profileIds": []}
+                else {"profileIds": self.failed_profiles}
                 if err == "LOCATION_UNAVAILABLE"
                 else {}
             )
@@ -504,7 +550,7 @@ class MockBac:
         return {
             "ok": True,
             "value": {
-                "hostId": self.host_id,
+                "hostId": self.locate_host_id or self.host_id,
                 "locationRevision": self.revision([["default", "persisted", None, rev]]),
                 "disposition": disposition,
                 "consistency": "sequential",
@@ -540,7 +586,9 @@ class MockBac:
             if self.hello_result is not _BAC_DEFAULT:
                 result = self.hello_result
         elif is_feature:
-            if result is self.CLOSE:
+            if channel == "bac:session-locate" and self.locate_gate is not None:
+                await self.locate_gate.wait()
+            if result is self.CLOSE or (channel == "bac:session-locate" and self.disconnect_locate):
                 await ws.close()
                 return negotiated
             if self.drop_feature_replies:
@@ -556,6 +604,73 @@ class MockBac:
         return negotiated
 
 
+# BAT 3.2.22 remote_history.rs and remote_tool_preview.rs
+_STALE = "History changed. Reload the session."
+_UNAVAILABLE = "Earlier history unavailable. Reopen the original transcript."
+
+
+def _encoded(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def _compact_tool(row):
+    remaining = 32 * 1024
+    marker = "\n… [mobile preview] …\n".encode()
+
+    def preview(value):
+        nonlocal remaining
+        if isinstance(value, list):
+            return [preview(item) for item in value]
+        if isinstance(value, dict):
+            return {k: preview(v) for k, v in value.items()}
+        if not isinstance(value, str) or "data:image/" in value:
+            return value
+        data = value.encode()
+        if len(data) <= 256:
+            return value
+        limit = max(len(marker), min(8192, remaining))
+        if len(data) > limit:
+            avail = limit - len(marker)
+            head = data[:avail * 3 // 4].decode(errors="ignore")
+            tail = data[len(data) - avail // 4:].decode(errors="ignore")
+            value = head + marker.decode() + tail
+        remaining = max(0, remaining - len(value.encode()))
+        return value
+
+    flags = {}
+    for field in ("input", "result"):
+        value = preview(row.get(field))
+        flags[field] = value != row.get(field)
+        if flags[field]:
+            row[field] = value
+    if any(flags.values()):
+        row["payloadPreview"] = flags
+
+
+def _history_row(source, key, index):
+    row = copy.deepcopy(source)
+    if "toolName" in row and "input" in row and row.get("channel") not in {
+        "agent:permission-request", "claude:permission-request", "agent:ask-user", "claude:ask-user",
+    }:
+        _compact_tool(row)
+    if len(_encoded(row)) > 512 * 1024:
+        fields = ("id", "sessionId", "parentToolUseId", "timestamp", "role", "toolName", "status")
+        row = {k: row[k] for k in fields if k in row and len(_encoded(row[k])) <= 4096}
+        if "toolName" in source:
+            row.update(input={}, payloadPreview={"input": True, "result": True})
+        else:
+            content = source.get("content")
+            row["content"] = (content[:4096] if isinstance(content, str) else "") + "…"
+    elif "payloadPreview" not in row:
+        return row
+    row["remoteDetail"] = {"key": key, "index": index}
+    return row
+
+
+def _unsigned(value):
+    return type(value) is int and 0 <= value < 2**64
+
+
 class MockBat:
     def __init__(self, token: str = TOKEN, protocol: str = "bat-remote/v2",
                  *, bac: bool = False) -> None:
@@ -564,9 +679,12 @@ class MockBat:
         self.protocol = protocol
         self.frames: list[dict] = []
         self.invokes: list[dict] = []
+        self.program_sends = {}
         self.auth_frames: list[dict] = []
+        self.silent_auth_closes = 0  # this many sockets end after their auth frame without an auth-result
         self.flood_before_reply = 0
         self.conns: set = set()
+        self.connections = 0  # every accepted TLS WebSocket connection, whatever happens next
         self.handlers: dict[str, Callable[[dict], Any]] = {}
         self.ws_doc = {
             "activeWorkspaceId": "ws-1",
@@ -625,6 +743,10 @@ class MockBat:
             "sess-codex-0002": {"cwd": "/srv/demo", "isStreaming": True, "lastDataAt": 1_790_000_100_000},
             "sess-unload-0003": None,
         }
+        self.paged_sessions: set[str] = set()
+        self.history_tail_sizes: dict[str, int] = {}
+        self.unavailable_rows: set[tuple[str, int]] = set()
+        self._histories: dict[str, tuple[list, str]] = {}
         self.states: dict[str, dict] = {
             "sess-claude-0001": {
                 "isStreaming": False,
@@ -711,6 +833,7 @@ class MockBat:
             await ws.send(json.dumps({"type": "event", "channel": channel, "params": params}))
 
     async def _handle(self, ws) -> None:
+        self.connections += 1
         try:
             raw = await asyncio.wait_for(ws.recv(), 10)
         except Exception:
@@ -721,6 +844,10 @@ class MockBat:
             await ws.close()
             return
         self.auth_frames.append(first)
+        if self.silent_auth_closes:
+            self.silent_auth_closes -= 1
+            await ws.close()
+            return
         if first.get("token") != self.token:
             await ws.send(
                 json.dumps({"type": "auth-result", "id": first.get("id"), "error": "Invalid token"})
@@ -784,6 +911,54 @@ class MockBat:
     def channels(self) -> list[str]:
         return [f["channel"] for f in self.invokes]
 
+    def history(self, params, *, state=False):
+        sid = params["sessionId"]
+        source = self.states[sid]
+        rows = source["messages"]
+        if sid not in self._histories or self._histories[sid][0] is not rows:
+            self._histories[sid] = rows, uuid.uuid4().hex
+        key = self._histories[sid][1]
+        end, limit = len(rows), 120
+        if state:
+            limit = min(limit, self.history_tail_sizes.get(sid, limit))
+            if params.get("probeOnly") is True:
+                return {"sessionId": sid}
+        else:
+            end = params.get("before")
+            if params.get("key") != key or not _unsigned(end) or end > len(rows):
+                raise ValueError(_STALE)
+            offset = params.get("detail")
+            if _unsigned(offset):
+                if not end:
+                    raise ValueError(_STALE)
+                if (sid, end - 1) in self.unavailable_rows:
+                    raise ValueError(_UNAVAILABLE)
+                data = _encoded(rows[end - 1])
+                if offset >= len(data) or data[offset] & 0xC0 == 0x80:
+                    raise ValueError(_STALE)
+                chunk = data[offset:offset + 65536].decode(errors="ignore")
+                pos = offset + len(chunk.encode())
+                return {"text": chunk, "next": pos, "done": pos == len(data)}
+            if _unsigned(params.get("limit")):
+                limit = max(1, min(limit, params["limit"]))
+        messages = []
+        remaining = 1024 * 1024 - 1024
+        for i in reversed(range(max(0, end - limit), end)):
+            if not state and (sid, i) in self.unavailable_rows:
+                raise ValueError(_UNAVAILABLE)
+            row = _history_row(rows[i], key, i)
+            remaining -= len(_encoded(row)) + 1
+            if remaining < 0:
+                break
+            messages.append(row)
+        messages.reverse()
+        start = end - len(messages)
+        if state:
+            if messages:
+                messages[0]["remotePage"] = {"key": key, "before": start, "total": end}
+            return dict(copy.deepcopy({k: v for k, v in source.items() if k != "messages"}), messages=messages)
+        return {"start": start, "end": end, "messages": messages, "hasMore": start > 0}
+
     # ------------------------------------------------------------------ channels
     def dispatch(self, ch: str, p: dict) -> Any:
         if ch in self.handlers:
@@ -805,6 +980,8 @@ class MockBat:
             return True
         if ch == "claude:get-session-meta":
             return copy.deepcopy(self.metas.get(sid))
+        if sid in self.paged_sessions and ch in ("claude:get-session-state", "claude:remote-history"):
+            return self.history(p, state=ch == "claude:get-session-state")
         if ch == "claude:get-session-state":
             return copy.deepcopy(self.states.get(sid))
         if ch == "claude:load-archived":
@@ -815,18 +992,42 @@ class MockBat:
             return {"messages": msgs[start : max(0, end)], "total": len(msgs), "hasMore": start > 0}
         if ch == "claude:list-sessions":
             return [{"sdkSessionId": "sdk-1", "timestamp": 1_790_000_500_000, "messageCount": 5}]
+        if ch in ("claude:start-session", "claude:client-resume"):
+            opts = p["options"]
+            program = next((row for row in self.bac.agents if opts.get("agentPreset") in row["presets"]), None) \
+                if self.bac and self.bac.features.get("agents") else None
+            if program:
+                models = self.bac.models.get(program["id"])
+                if opts.get("model") and models is not None and opts["model"] not in models:
+                    raise RuntimeError("Model unavailable")
+                identity = self.bac.meta_agent_id
+                if identity is _BAC_DEFAULT:
+                    identity = program["id"]
+                meta = {"sdkSessionId": p.get("sdkSessionId") or "sdk-" + sid, "numTurns": 0,
+                        "inputState": {"schema": "bat_input_state_v1", "epoch": "a" * 32, "received": 0, "pending": 0}}
+                if identity is not None:
+                    meta["agent"] = {"id": identity, "name": program["name"], "version": None}
         if ch == "claude:client-resume":
             self.metas[sid] = {"cwd": p["options"]["cwd"], "isStreaming": False,
                                **{k: v for k, v in p["options"].items() if k in
                                   ("permissionMode", "codexSandboxMode", "codexApprovalPolicy")}}
+            if program:
+                self.metas[sid].update(meta, permissionMode=opts.get("permissionMode", "default"))
             return {"ok": True}
         if ch == "claude:send-message":
             mid = p.get("clientMessageId")
-            if mid in self.sent:
+            program = (self.metas.get(sid) or {}).get("agent")
+            if program:
+                if mid and (sid, mid) in self.program_sends:
+                    return {**self.program_sends[sid, mid], "duplicate": True}
+                self.metas[sid]["inputState"]["received"] += 1
+            elif mid in self.sent:
                 return self.sent[mid]
             r = {"ok": True, "accepted": True, "queued": bool((self.metas.get(sid) or {}).get("isStreaming"))}
             self.sent[mid] = r
-            if self.echo_sends and sid in self.states:  # BAT appends the prompt as a user message
+            if program and mid:
+                self.program_sends[sid, mid] = r
+            if (program or self.echo_sends) and sid in self.states:  # BAT appends the prompt as a user message
                 import time as _t
 
                 ts = max([int(_t.time() * 1000)] + [int(m.get("timestamp") or 0) + 1 for m in self.states[sid]["messages"]])
@@ -863,6 +1064,8 @@ class MockBat:
             opts = p["options"]
             cwd = opts.get("worktreePath") if opts.get("useWorktree") else opts["cwd"]
             self.metas[sid] = {"cwd": cwd, "isStreaming": False}
+            if program:
+                self.metas[sid].update(meta)
             if str(opts.get("agentPreset", "")).startswith("codex"):
                 self.metas[sid].update(codexSandboxMode=opts.get("codexSandboxMode", "workspace-write"),
                                        codexApprovalPolicy=opts.get("codexApprovalPolicy", "on-request"))
@@ -922,6 +1125,8 @@ class MockBat:
             return {"ok": True, "existed": True}
         if ch in ("claude:set-permission-mode", "claude:set-codex-sandbox-mode", "claude:set-codex-approval-policy"):
             self.perm_calls.append((ch, p))
+            if (self.metas.get(sid) or {}).get("agent") and ch.startswith("claude:set-codex-"):
+                return False
             key = {"claude:set-permission-mode": "permissionMode", "claude:set-codex-sandbox-mode":
                    "codexSandboxMode", "claude:set-codex-approval-policy": "codexApprovalPolicy"}[ch]
             if self.metas.get(sid):

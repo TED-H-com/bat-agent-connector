@@ -11,15 +11,29 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__, api_auth, lifecycle, orchestrate, resource_policy, service, triage
+from .agent_kinds import SESSION_KINDS
 from .config import default_config_path, load_config
 from .errors import BatError, CentralUnavailable, WriteRefused
 from .fleet import Fleet
-from .importer import import_notes, import_source, read_bat_profiles, render_hosts_toml, unresolved_tokens
-from .operations import OperationError
+from .importer import (
+    follow_refusals,
+    import_notes,
+    import_source,
+    read_bat_profiles,
+    render_hosts_toml,
+    unresolved_tokens,
+)
+from .operations import OperationError, operation_notices
+from .platform_files import PrivatePathLinkError
 from .redact import redact
 
 
 def _print(obj: Any, as_json: bool, render=None) -> None:
+    for notice in operation_notices(obj):
+        print(notice, file=sys.stderr)
+    if isinstance(obj, dict) and "operation_status" in obj and "completed_effects" in obj:
+        # Legacy commands print a flat result with a fixed set of fields.
+        obj = {key: value for key, value in obj.items() if key != "completed_effects"}
     if as_json or render is None:
         print(json.dumps(obj, indent=2, ensure_ascii=False, default=str))
     else:
@@ -61,6 +75,15 @@ def r_hosts(o):
         ],
         ["host", "url", "version", "ping_ms", "mode", "status"],
     )
+    for host in o["hosts"]:
+        source = host.get("source", {})
+        if source.get("state") == "PROFILE_DRIFT":
+            reason = ("different certificate. Create a new host from the profile to connect."
+                      if source["follow"] else "different address or certificate. Keeps the copied address.")
+            print(f"{host['name']}: BAT profile has a {reason}")
+        elif source.get("url") and source["url"] != host["url"]:
+            via = "the connection shared on this computer" if source.get("kind") == "manual" else "the BAT profile"
+            print(f"{host['name']}: connects to {source['url']} via {via}")
 
 
 def r_status(o):
@@ -430,9 +453,12 @@ def cmd_import(args) -> int:
     profs = read_bat_profiles(directory)
     rename = dict(r.split("=", 1) for r in args.rename or [])
     chosen = [p for p in profs if not args.only or p["id"] in args.only]
-    unresolved = unresolved_tokens(directory, chosen)
-    text = render_hosts_toml(profs, profiles_dir=recorded, rename=rename, only=args.only, unresolved=unresolved)
-    notes = import_notes(directory, profs, chosen, unresolved)
+    refused = follow_refusals(directory, chosen) if args.follow else {}
+    emitted = [p for p in chosen if p["id"] not in refused]
+    unresolved = unresolved_tokens(directory, emitted)
+    text = render_hosts_toml(emitted, profiles_dir=recorded, rename=rename, unresolved=unresolved,
+                             follow=args.follow)
+    notes = import_notes(directory, profs, chosen, unresolved, refused=refused)
     if args.output == "-":
         print(text)
     else:
@@ -444,7 +470,7 @@ def cmd_import(args) -> int:
         fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as fh:
             fh.write(text)
-        print(f"wrote {out} ({len(chosen)} hosts, writes disabled)")
+        print(f"wrote {out} ({len(emitted)} hosts, writes disabled)")
     for note in notes:
         print(note, file=sys.stderr)
     return 0
@@ -457,6 +483,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--read-only", action="store_true", help="refuse all write commands regardless of config")
     ap.add_argument("--version", action="version", version=__version__)
     sp = ap.add_subparsers(dest="cmd", required=True)
+    start_agent_help = ("Antigravity (agy) and Grok (grok) are previews; "
+                        "the host's Better Agent Terminal must offer them to start either. "
+                        "Confined starts of either require a verified host account.")
 
     p = sp.add_parser("hosts", help="list configured hosts (+ probe)")
     p.add_argument("--no-probe", action="store_true")
@@ -471,7 +500,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sp.add_parser("sessions", help="list agent sessions, most recent first")
     p.add_argument("host", nargs="?")
     p.add_argument("--workspace")
-    p.add_argument("--agent", choices=["claude", "codex"])
+    p.add_argument("--agent", choices=SESSION_KINDS)
     p.add_argument("--loaded", action="store_true", help="only sessions loaded in the host runtime")
     p.add_argument("--active-within", type=float, metavar="HOURS")
     p.add_argument("--pending", choices=["auto", "all", "none"], default="auto")
@@ -534,14 +563,14 @@ def build_parser() -> argparse.ArgumentParser:
     p = sp.add_parser("triage", help="classify sessions (quota / waiting / working / done), pattern + optional Jev")
     p.add_argument("host", nargs="?")
     p.add_argument("--workspace")
-    p.add_argument("--agent", choices=["claude", "codex"])
+    p.add_argument("--agent", choices=SESSION_KINDS)
     p.add_argument("--state", action="append", choices=list(triage.STATES))
     p.add_argument("--jev", choices=["auto", "always", "never"], default="auto")
     p.add_argument("--loaded-only", action="store_true")
     p = sp.add_parser("quota", help="list sessions stuck on a quota / usage limit (with evidence)")
     p.add_argument("host", nargs="?")
     p.add_argument("--workspace")
-    p.add_argument("--agent", choices=["claude", "codex"])
+    p.add_argument("--agent", choices=SESSION_KINDS)
     p.add_argument("--jev", choices=["auto", "always", "never"], default="auto")
     p.add_argument("--loaded-only", action="store_true")
     p = sp.add_parser("permissions", help="WRITE: set a live session's permission mode (allow_all|default)")
@@ -590,7 +619,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sp.add_parser("fanout-start", help="ORCHESTRATE: start worktrees exactly per a session's bat-fanout block")
     p.add_argument("host")
     p.add_argument("session")
-    p.add_argument("--agent", choices=["claude", "codex"], default="codex")
+    p.add_argument("--agent", choices=SESSION_KINDS, default="codex", help=start_agent_help)
     p.add_argument("--max-items", type=int)
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--confirm", action="store_true")
@@ -607,7 +636,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sp.add_parser("start", help="ORCHESTRATE: start a session (default: in a new worktree)")
     p.add_argument("host")
     p.add_argument("workspace")
-    p.add_argument("--agent", choices=["claude", "codex"], default="claude")
+    p.add_argument("--agent", choices=SESSION_KINDS, default="claude", help=start_agent_help)
     p.add_argument("--prompt", help="initial prompt, or - for stdin")
     p.add_argument("--model")
     p.add_argument("--title")
@@ -661,7 +690,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--start", action="store_true", help="ORCHESTRATE: start one worktree session per task")
     p.add_argument("--host")
     p.add_argument("--workspace")
-    p.add_argument("--agent", choices=["claude", "codex"], default="claude")
+    p.add_argument("--agent", choices=SESSION_KINDS, default="claude", help=start_agent_help)
     p.add_argument("--model")
     p.add_argument("--confirm", action="store_true")
 
@@ -674,7 +703,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--rename", action="append", metavar="PROFILE_ID=NAME")
     p.add_argument("--only", action="append", metavar="PROFILE_ID")
     p.add_argument("--force", action="store_true")
+    p.add_argument("--follow", action="store_true",
+                   help="use the BAT profile’s current address while its certificate pin matches")
     sp.add_parser("mcp", help="run the MCP server on stdio (see bat-agent-connector-mcp --help)")
+    sp.add_parser("managed-runtime", add_help=False,
+                  help="managed installation launcher: OPERATION [--data-dir DIR] (see batc managed-runtime --help)")
     p = sp.add_parser("serve", help="run the loopback task daemon and worker (no deployment is made)")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=18796)
@@ -846,7 +879,7 @@ def build_parser() -> argparse.ArgumentParser:
             c.add_argument("--repository-id", required=True, type=int)
             c.add_argument("--binding-digest", required=True)
             c.add_argument("--prompt", required=True)
-            c.add_argument("--agent", choices=["claude", "codex"], default="claude")
+            c.add_argument("--agent", choices=SESSION_KINDS, default="claude", help=start_agent_help)
             c.add_argument("--title")
             c.add_argument("--model")
             c.add_argument("--artifact", action="append", help="Exact ready ArtifactRef JSON; repeat for each input")
@@ -869,7 +902,7 @@ def build_parser() -> argparse.ArgumentParser:
     g = c.add_mutually_exclusive_group(required=True)
     g.add_argument("--instructions")
     g.add_argument("--instructions-file")
-    c.add_argument("--agent", choices=["claude", "codex"], default="claude")
+    c.add_argument("--agent", choices=SESSION_KINDS, default="claude", help=start_agent_help)
     c.add_argument("--artifact", action="append", help="ArtifactRef JSON; omitted uses the checkpoint set")
     c.add_argument("--source-head", help="observed source HEAD SHA (required with attachments)")
     c.add_argument("--key", help="idempotency key (default: a new one, printed with the result)")
@@ -935,7 +968,7 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("preview_id")
     c = isp.add_parser("handoff", help="start a managed session that resolves an apply's conflict, then Resume")
     c.add_argument("operation_id")
-    c.add_argument("--agent", choices=["claude", "codex"], default="claude")
+    c.add_argument("--agent", choices=SESSION_KINDS, default="claude", help=start_agent_help)
     c.add_argument("--instructions-file", help="your note for the session (optional)")
     c.add_argument("--key", help="idempotency key (default: a new one)")
     c = isp.add_parser("show", help="one preview (ipv_...) or integration operation (op_...)")
@@ -1417,6 +1450,12 @@ def _mutation_requested(args) -> bool:
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["managed-runtime"]:
+        # Before configuration, journal or network: the launcher's own interface and replies.
+        from .managed_runtime import main as managed_main
+
+        managed_main(argv[1:], prog="batc managed-runtime")
+        return 0
     if argv[:1] == ["mcp"]:
         from .mcp_server import main as mcp_main
 
@@ -1509,7 +1548,7 @@ def main(argv: list[str] | None = None) -> int:
         obj, render = asyncio.run(_run(args))
         _print(obj, args.json, render)
         return 1 if args.cmd in {"merge", "record-verification", "failover", "relay", "fanout-plan", "fanout-start", "fanout", "start", "send", "continue", "interrupt", "answer", "permissions"} and obj.get("operation_status") in {"failed", "cancelled"} else 0
-    except (BatError, ValueError, OperationError, CentralUnavailable) as e:
+    except (BatError, ValueError, OperationError, CentralUnavailable, PrivatePathLinkError) as e:
         print(f"error: {redact(e)}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:

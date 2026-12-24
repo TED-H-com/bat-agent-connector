@@ -2,6 +2,35 @@
 
 This document provides a detailed reference for the core Python API of the `bat-agent-connector` library.
 
+## Session registration locations
+
+Use the exact `host` and `session_id` from an observed session. The caller needs
+`observe` and access to the session's sources. The central capability
+`features.session_placement` reports `{"version":1,"scope":"configured_profile","focus":false}`.
+Each host negotiates support independently.
+
+| Interface | Request |
+| --- | --- |
+| HTTP | `GET /api/v1/sessions/{host}/{session_id}/placement` with two encoded segments, no query or body |
+| Daemon RPC | `{"method":"session_placement_get","params":{"host":"demo","session_id":"session-1"}}` |
+| MCP | `session_placement_get(host="demo", session_id="session-1")` using the caller's central credential |
+
+An `available` response includes the bound `profile_id`, a UTC `observed_at` time
+and the ordered `locations`. Each entry identifies the profile, workspace,
+terminal, nullable window and source (`live` for in-memory or `persisted` for saved).
+The scoped `disposition` is `unregistered`, `located` or `ambiguous` for zero,
+one or several matches. The scan is sequential and non-atomic. It cannot
+establish runtime status or confer control.
+
+For `unsupported`, `unaddressable` or `unavailable`, inspect `reason`.
+The location list, disposition and observation time are null. An empty list
+is reserved for a successful check. HTTP returns 401 for missing credentials,
+403 for insufficient or revoked access, 404 for unknown or hidden targets,
+422 for malformed requests and 429 for the shared observation limit. HTTP
+409 `PLACEMENT_TARGET_CHANGED` discards a result after the target changes.
+See the [response and reason tables](design/session-placement.md) and
+[OpenAPI definition](design/session-placement.openapi.yaml).
+
 ## Module: `bat_agent_connector.automation`
 
 This module provides the stable public API for external housekeeping and automation.

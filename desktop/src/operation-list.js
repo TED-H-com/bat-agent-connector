@@ -2,9 +2,9 @@ import {timeStamp} from './ui/stamps.js';
 // Refresh the loaded window through central cursors. A shown count is only the loaded page.
 import {dataTable, disclosure, emptyState, errorDetails, inlineError, inspector, skeleton, statusPill} from './ui/components.js';
 import {joinLabel} from './label-text.js';
-import {actionLabel, formatTime, operationDuration, operationStatusKey, operationStatusLabel, operationTargetText, reasonText} from './global-labels.js';
+import {actionLabel, formatTime, operationDuration, operationErrorText, operationStatusKey, operationStatusLabel, operationTargetText} from './global-labels.js';
 import {viewState} from './ui/view-state.js';
-import {errorPresentation} from './error-presentation.js';
+import {completedEffectsNotice, errorPresentation} from './error-presentation.js';
 import {operationPage} from './operation-page.js';
 
 export function operationList({h, t, api, guard, statuses, namespace}) {
@@ -60,6 +60,7 @@ export function operationList({h, t, api, guard, statuses, namespace}) {
       h('a', {class: 'ui-button secondary ui-sm', href: `#/op/${encodeURIComponent(op.operation_id)}`}, t('global_open_operation')),
       statusPill(operationStatusKey(op.status)),
       target ? h('p', {class: 'muted'}, target) : null,
+      completedEffectsNotice(op, {h, t}),
       facts(op),
       disclosure({label: t('global_details'), key: 'operations.' + op.operation_id, body: h('div', {},
         h('dl', {class: 'kv'},
@@ -67,7 +68,7 @@ export function operationList({h, t, api, guard, statuses, namespace}) {
           h('dt', {}, t('global_operation_id')), h('dd', {}, h('code', {}, op.operation_id || '—')),
           h('dt', {}, t('global_col_target')), h('dd', {}, h('code', {}, JSON.stringify(op.target ?? null))),
           op.status_reason ? [h('dt', {}, t('reason')), h('dd', {}, op.status_reason)] : null,
-          op.error_code ? [h('dt', {}, t('global_code')), h('dd', {}, reasonText(op.error_code), ' ', h('code', {}, String(op.error_code)))] : null),
+          op.error_code ? [h('dt', {}, t('global_code')), h('dd', {}, operationErrorText(op.error_code), ' ', h('code', {}, String(op.error_code)))] : null),
         steps.length ? h('h3', {}, t('steps')) : null,
         ...steps.map(step => h('p', {}, joinLabel([step.name, operationStatusLabel(step.status), step.error?.code]))))}),
     ];

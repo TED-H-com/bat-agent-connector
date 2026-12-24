@@ -17,7 +17,7 @@ existing-operation credential authorization 不變。HTTP body 不能指定私�
 
 第一個效果前保存不可變 plan：host／完整 SID、agent kind、原 registry/runtime identity、mode、
 固定 options 與排序後 channel/params。Task-owned 只綁原 lead/incarnation/control-version 與同一
-permissions command。Claude 一個 mode frame；Codex sandbox、approval 各一個 step。
+permissions command。Claude、Antigravity 與 Grok 各送一個 mode frame，Codex sandbox、approval 各一個 step。
 每個 step 在 transport 前保存 intent，只有 literal `true` ACK 保存成功 receipt；completed receipts
 優先重播。未知 frame 永不重送；一個 ACK 不代表 Codex 整組完成。原 operation ID、actor、command
 與 partial receipts 保留，沒有另一個 queue 或資料 migration step。
@@ -27,7 +27,9 @@ permissions command。Claude 一個 mode frame；Codex sandbox、approval 各一
 每個尚未送出的 frame 都重查 host write/allow-all policy、manual/unknown/retired/cleanup policy、
 原 session/runtime binding、confinement、task pause/version/owner。使用既有 guard_read 在 client
 semaphore 內讀 identity，然後同步執行最後 gates；`on_transport` 才記錄真的送達 transport 的界線。
-Claude 必須有正面 idle evidence；streaming 回 `PERMISSIONS_STREAMING`，不保存 deferred raise。
+Claude、Antigravity 與 Grok 必須有明確的 idle 證據。三者用 `claude:set-permission-mode` 即時套用
+`default` 或 `bypassPermissions`。Antigravity 與 Grok 自行決定何時詢問，模式只決定 BAT 如何回應。
+streaming 回 `PERMISSIONS_STREAMING`，不保存 deferred raise。
 不把缺少 streaming 欄位視為 idle，不暴露 force。未知 agent preset 回 PERMISSIONS_AGENT_UNSUPPORTED，
 不套用 Codex setter；admission 沒有 task owner 也必須保持沒有，不能在執行時自動採用新 owner。
 Audit 以原 actor/operation ID 記錄各實際 dispatch 的 attempt/result；同一輪 Codex batch 只檢查 rate 一次。
@@ -65,13 +67,11 @@ Operation detail 的逐 step status/error 與 external_refs.permission_frames、
 
 ## Legacy bulk/deferred 相容界線
 
-舊內部 `lifecycle.approve_pending` apply 若 `raise_to_allow_all=true`，在回答任何 prompt 前回
-`LEGACY_PERMISSION_RAISE_DISABLED`，指向逐項 `session.answer`／`session.permissions`。
-此內部路徑的 dry-run 保留，明確 answer-only false 不變。公開 MCP/CLI 的 `approve_pending`
-現接[固定 bulk preview／child operations](bulk-approval.md)；apply 必須有原 preview 與明確 selection，
-不再呼叫這條舊 raise 路徑。Parent 使用 operate + observe，各 permission child 仍受本合約約束。
-歷史 `permission_raise_pending` 只提供待處理診斷；`_raise_deferred` 永不重新採用舊 actor/version
-或偷偷產生新 operation，不 auto-apply；回同一 refusal code。新 permissions 不再寫入這種旗標。
+公開 MCP/CLI 的 `approve_pending` 接[固定 bulk preview／child operations](bulk-approval.md)；
+apply 必須有原 preview 與明確 selection。Parent 使用 operate + observe，各 permission child 仍受本合約約束。
+沒有另一條 combined bulk raise 或 deferred raise 路徑。歷史 `permission_raise_pending` 仍可留在舊
+registry entry 中，但沒有程式讀取、重新採用舊 actor/version 或 auto-apply 它；成功套用的
+permission 變更把它清為 null。新 permissions 不再寫入這種旗標。
 
 ## 尚未涵蓋
 

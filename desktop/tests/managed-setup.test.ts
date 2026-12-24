@@ -178,3 +178,10 @@ test('all producer facets use the shared clock and Settings agrees with Work', a
     assert.notEqual(setupStatusLine({hosts:[host],readReady:true,now:at}).key,'setup_ready');
   }
 });
+
+test('the local choice is a flag in drafts and original requests', () => {
+  const draft = {import_local_host: true, intent: {key: 'same-key', request: {action: 'setup.host',
+    target: {host: 'local'}, params: {import_local_host: true}, preconditions: {config_revision: 'a'.repeat(64)}}}};
+  assert.deepEqual(setupDraftForStorage(draft), draft);
+  assert.deepEqual(setupDraftForStorage({import_local_host: 'true'}), {});
+});

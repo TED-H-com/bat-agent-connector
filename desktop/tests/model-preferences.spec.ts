@@ -160,3 +160,43 @@ test('model refresh keeps focus and ignores a second read while reloading', asyn
     await expect(ui.refresh).toBeFocused();
   } finally {ui.readHold.release();}
 });
+
+test('Antigravity and Grok preferences survive editing and reloading', async ({page}) => {
+  const f = fixture();
+  f.state.prefs.initial_agent = 'agy';
+  await mountConversation(page, false, f.dispatch);
+  const panel = page.locator('[data-model-preferences]');
+  for (const visit of [1, 2]) {
+    await page.goto('/dashboard/#/settings');
+    await page.getByRole('tab', {name:'Models'}).click();
+    await panel.locator('summary').click();
+    await expect(panel.getByLabel('Initial agent', {exact:true})).toHaveValue('agy');
+    const last = panel.getByLabel('Last chosen agent', {exact:true});
+    if (visit === 1) {
+      await last.selectOption('grok');
+      await page.reload();
+    } else await expect(last).toHaveValue('grok');
+  }
+});
+
+test('Grok availability appears in catalog, initial and last preferences', async ({page}) => {
+  const f = fixture();
+  const dispatch = async (input:any) => {
+    const res = await f.dispatch(input);
+    if (res.data.model_catalog) res.data.agent_catalog = {status:'available',
+      agents:[{id:'claude'},{id:'codex'},{id:'grok', available:false}]};
+    return res;
+  };
+  await mountConversation(page, false, dispatch);
+  await page.goto('/dashboard/#/settings');
+  await page.getByRole('tab', {name:'Models'}).click();
+  const panel = page.locator('[data-model-preferences]');
+  await panel.locator('summary').click();
+  // The pickers whose saved value decides later starts name the preview agents; the catalog viewer stays plain.
+  for (const [name, preview] of [['Initial agent', ' (preview)'], ['Last chosen agent', ' (preview)'], ['Model catalog agent', '']]) {
+    const select = panel.getByLabel(name, {exact:true});
+    await expect(select.locator('option[value=grok]')).toHaveJSProperty('disabled', true);
+    await expect(select.locator('option[value=grok]')).toHaveText(`Grok${preview} · program not found`);
+    await expect(select.locator('option[value=agy]')).toHaveText(`Antigravity${preview} · not offered on this host`);
+  }
+});

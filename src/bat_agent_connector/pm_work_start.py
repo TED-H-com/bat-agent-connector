@@ -26,6 +26,7 @@ from . import (
 )
 from . import pm_release_baselines as snapshots
 from . import pm_work_package_format as fmt
+from .agent_kinds import SESSION_KINDS, UNLISTED_AGENT
 from .api_auth import Principal
 from .operations import TERMINAL as OP_TERMINAL
 from .operations import ActionDef, NeedsAttention, OperationError, OperationService, Wait
@@ -58,7 +59,6 @@ PARAMS_REQUIRED = frozenset({"instruction", "agent", "delivery", "code_target"})
 PARAMS_OPTIONAL = frozenset({"model", "requirement_ids", "profile_id"})
 CODE_TARGET_KEYS = ("repository", "host", "workspace_id", "source_ref")
 DELIVERY_GOALS = frozenset({"pull_request", "reviewable_changes"})
-AGENTS = frozenset({"claude", "codex"})
 DESIGN_TEXT = (
     "The change is limited to the adopted requirements; "
     "no separate design was authored for this small change."
@@ -312,9 +312,6 @@ def require_latest_attempt_settled(db, workspace_id: str, work_item_id: str) -> 
                 "may have started a session; check the Work's sessions on BAT before starting again",
                 409,
             )
-
-
-require_no_active_attempt = require_latest_attempt_settled
 
 
 def require_expected_latest_attempt(
@@ -830,8 +827,8 @@ def check_work_preconditions(ops, principal: Principal, wid: str, wi_id: str,
     if not _bind_rationale(instruction):
         raise _bad("INVALID_PARAMS", "instruction must contain non-whitespace characters", 422)
     agent = params.get("agent")
-    if not isinstance(agent, str) or agent not in AGENTS:
-        raise _bad("INVALID_PARAMS", "agent must be claude or codex", 422)
+    if agent not in SESSION_KINDS:
+        raise _bad("INVALID_PARAMS", UNLISTED_AGENT, 422)
     model = params.get("model")
     if model is not None and (not isinstance(model, str) or not model.strip() or len(model) > 256):
         raise _bad("INVALID_PARAMS", "model must contain 1-256 characters", 422)
@@ -2188,7 +2185,7 @@ def capabilities(ops=None) -> dict:
         "required_scopes": sorted(REQUIRED_SCOPES),
         "child_actions": ["pm.work.bind", "pm.work_package.create", "repository.continue"],
         "delivery_goals": sorted(DELIVERY_GOALS),
-        "agents": sorted(AGENTS),
+        "agents": sorted(SESSION_KINDS),
         "existing_sessions": "continue_under_original_authority",
     }
 

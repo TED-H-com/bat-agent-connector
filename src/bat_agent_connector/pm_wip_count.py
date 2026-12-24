@@ -165,6 +165,20 @@ LINEAGE_ACTIONS = {
     "work_item.update": "no_hold",
 }
 
+def proven_unsent(db, op, steps=None) -> bool:
+    """The one rule for an execution without an accepted send: it ended failed or cancelled, no external step
+    is still unsettled, and it has no send step or every send step failed with a recorded ``accepted: false``.
+    Error codes alone never prove the dispatch phase. Workspace WIP and repair capacity both read this."""
+    if op["status"] not in {"failed", "cancelled"} or pm_work_start._uncertain_db(db, op["operation_id"]):
+        return False
+    if steps is None:
+        steps = db.execute("SELECT name,status,response FROM operation_steps WHERE operation_id=? AND name='send'",
+                           (op["operation_id"],)).fetchall()
+    sends = [row for row in steps if row["name"] == "send"]
+    return not sends or all(row["status"] == "failed" and
+        pm_evidence._body(row["response"]).get("accepted") is False for row in sends)
+
+
 class _Unavailable(Exception):
     pass
 
@@ -255,11 +269,7 @@ class _Collector:
         return self.rows("SELECT * FROM operation_steps WHERE operation_id=? ORDER BY seq LIMIT ?", (op["operation_id"],))
 
     def unsent(self, op, steps):
-        if op["status"] not in {"failed", "cancelled"} or pm_work_start._uncertain_db(self.db, op["operation_id"]):
-            return False
-        sends = [row for row in steps if row["name"] == "send"]
-        return not sends or all(row["status"] == "failed" and
-            pm_evidence._body(row["response"]).get("accepted") is False for row in sends)
+        return proven_unsent(self.db, op, steps)
 
     def execution(self, wi, op, *, attempt=None):
         self.work(wi)

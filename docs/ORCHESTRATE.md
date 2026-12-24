@@ -6,6 +6,29 @@ Every tool below only acts on sessions the connector started, in folders it owns
 read-only. Merges only target a main checkout inside a configured managed root. See
 [design/resource-policy.md](design/resource-policy.md).
 
+## Choosing a session agent
+
+Use `batc start HOST WORKSPACE --agent agy --confirm` for Antigravity or `--agent grok` for Grok.
+Antigravity and Grok are previews; the host's Better Agent Terminal must offer them before they can start.
+Session filters, fan-out children, repository and checkpoint continuation, and conflict handoff
+accept the same four choices as `session_start`. The planner remains Codex. Task execution and
+review still use Claude or Codex. A supplied model must be available to the program on that host.
+Omitting it leaves the selection to the program.
+
+Before creating a worktree, the Connector checks [the host offer](design/host-contracts.md#program-session-starts).
+Older hosts can silently start Claude for an unfamiliar preset. Missing support or an absent preset
+returns `AGENT_NOT_OFFERED`. An unavailable program returns `AGENT_NOT_INSTALLED`. Neither sends a
+start. After a start, a missing or different agent ID returns `START_SESSION_MISMATCH`. The Connector
+keeps the session and worktree for review and withholds the initial prompt.
+
+Confined Antigravity and Grok starts require a verified host account. Each program decides when to
+ask for approval. BAT's `permissionMode` controls its answer to a request and cannot require a request.
+This also applies to PM work starts and adoption with a start. Subsequent work messages use the exact
+echo ID to identify the turn. Batch execution and maintenance repairs can use these programs
+when the host advertises `agentTurnIds`. Otherwise the child fails before preparation with
+`AGENT_TURN_IDS_NOT_OFFERED`. Claude children need `claudeTurnIds` in the same way and otherwise fail
+with `CLAUDE_TURN_IDS_NOT_OFFERED`. Start the package as a single session or choose Codex.
+
 ## What BAT 3.2.12 does (upstream source)
 
 | Channel | Behaviour | Source |
@@ -47,7 +70,7 @@ The connector therefore:
 | Tool | Tier | Guard rails |
 |---|---|---|
 | `worktree_status`, `session_worktree_status` | read | Only reads (`worktree:status`, `git:status/branch/getRoot`). |
-| `session_start(host, workspace, agent, confirm, prompt?, model?, use_worktree=true, title?)` | orchestrate | A standalone durable start requires a new worktree; `use_worktree=false` is refused with `START_WORKTREE_REQUIRED`. A worktree in a human clone is allowed only while `shared_clone_worktrees = true`; the host-chosen worktree path must be under `.bat-worktrees`. `confirm`, per-host cap `orchestrate_max_sessions` (default 4) counted from the registry, hourly write cap, audit. Rolls back the fresh worktree if the session fails to start. Custom branch names are not supported by BAT 3.2.12. |
+| `session_start(host, workspace, agent, confirm, prompt?, model?, use_worktree=true, title?)` | orchestrate | A standalone durable start requires a new worktree; `use_worktree=false` is refused with `START_WORKTREE_REQUIRED`. A worktree in a human clone is allowed only while `shared_clone_worktrees = true`; the host-chosen worktree path must be under `.bat-worktrees`. `confirm`, per-host cap `orchestrate_max_sessions` (default 4) counted from the registry, hourly write cap, audit. A start identity mismatch retains the worktree for review. Custom branch names are not supported by BAT 3.2.12. |
 | `worktree_merge(host, session_id, confirm)` | orchestrate | Refuses (`DESTINATION_MANUAL`) unless the main checkout is inside a managed root. Merges only if `mergedKind == ahead`, session idle, worktree clean, main checkout clean **and already on the source branch** (so BAT never switches branches there). Otherwise returns the reason and changes nothing. Never forced. |
 | `worktree_remove(host, session_id, confirm, delete_branch=false, allow_unmerged=false, discard_uncommitted=false)` | orchestrate | Disabled legacy action: after its existing tier and resource checks, it refuses with `LEGACY_WORKTREE_REMOVE_DISABLED`. Use `cleanup_preview` / `cleanup_apply` or `batc resource-cleanup preview` / `apply`. |
 | `batc fanout PLAN.md [--start ...]` | CLI helper | Splits a markdown plan (`- [ ]` items, numbered items, `##` headings) into task prompts; `--start` needs `--confirm` and is capped by `max_start_per_call`. |

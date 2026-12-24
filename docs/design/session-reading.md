@@ -10,8 +10,9 @@ effective principal（actor／scopes／admin digest）、完整 host／session I
   **個人閱讀 index** 只存 ID／digest／順序，不保存正文。另由 Connector 背景維護的
   [對話保存庫](session-retention.md)保存已觀察的文字及不可變版本；兩者的用途與 revision 不混用。
   工具呼叫不計入對話未讀數，也不會取得 human read receipt。
-  `include_tools=true` 時工具佔用頁面 offset；回傳的位置以該次請求的 filter 計算，
-  不借用另一個並行請求的頁碼。
+  單一視窗沿用原有篩選後的位置，`include_tools=true` 時工具佔用頁面 offset。
+  主機分多頁提供 live 訊息時，位置改用從最新往回數的來源列號，涵蓋隱藏工具與
+  封存交界重複列。還原位置及翻頁都使用中央回傳的 offset，詳見[對話讀取](session-observation.md)。
 - 同一 ID 的文字改變會有新 revision，舊 receipt 不會清除新版未讀。沒有唯一穩定 ID
   的訊息仍可閱讀，但不虛構閱讀 ID，`complete` 為 `false` 並於 `incomplete_reasons` 記為 `message_ids`。
 - `messages` 回傳個別 `reading={revision,unread,can_mark}` 與整體 `reading`；後者包含
@@ -19,12 +20,23 @@ effective principal（actor／scopes／admin digest）、完整 host／session I
   `incomplete_reasons`（由 `archive_unconfirmed`、`archive_budget`、`message_ids` 組成）與
   缺少唯一字串 ID 的可見訊息數 `unindexed_count`（`> 0` 時附帶）。列表／詳情／project work／bootstrap
   也讀取同一狀態。沒有觀察過的 session 回傳 null 未讀數，不冒稱為零。
-- 數字是**上次觀察的訊息版本**，不是 BAT 即時精確總數。每次觀察保留原有 deadline 與
-  archive 3,000 raw items 掃描上限：BAT 省略 `hasMore`、回傳非物件或方法不可用時記為
-  `archive_unconfirmed`；掃描達到 3,000 則上限記為 `archive_budget`；缺 ID 或有重複 ID
+- 數字是**上次觀察的訊息版本**，不是 BAT 即時精確總數。每次觀察保留原有 deadline，
+  索引每次最多取 3,000 筆原始列、25 個較早頁面，多頁 live 訊息與 archive 共用此上限。
+  主機分多頁提供 live 訊息時，中央記住主機的分頁鍵、已建立索引的連續列範圍與每則訊息的
+  主機列號。同一分頁鍵下，之後的讀取只取比範圍新的列，再往開頭補一批；內容預覽先還原
+  緊鄰範圍的列（較新列從範圍上界往上，較早批次從下界往下），範圍內已建立索引的列最後，
+  因此預覽多到用完預算時，每次讀取仍能延伸範圍。範圍抵達第 0 列後
+  才讀一次 archive。分頁鍵改變或主機不分頁時，沿用從最新列開始的有界掃描；receipt 與位置
+  仍以 message ID 為鍵而保留。索引另有預算，不改變也不會清空顯示頁。範圍抵達第 0 列且
+  archive 已讀完之前，數字是下界並記為 `archive_budget`。若主機分頁不連續、
+  內容預覽無法還原、BAT 省略 `hasMore`、回傳非物件或方法不可用，記為
+  `archive_unconfirmed`。archive 超過列數或請求上限，也記為 `archive_budget`。
+  `page_offset` 保持原意（上次觀察時距最新列的位置），分頁鍵、範圍與列號另存獨立表，
+  回復較早版本後仍可讀寫同一份索引。
+  觀察不完整時保留未讀到的索引列，預覽不建立文字 revision。一般訊息缺 ID 或有重複 ID
   記為 `message_ids` 並附 `unindexed_count`。完整讀取的 `incomplete_reasons` 為 `[]`。
   對話列與工作階段詳情依原因安靜提示（僅 `message_ids` 且 archive 完整時顯示 `N+` 未讀下界並在詳情說明
-  部分訊息無 ID；`archive_budget` 與 `archive_unconfirmed` 也保留 `N+` 未讀下界，分別附顯示最近 3,000 則訊息與較早訊息可能未載入
+  部分訊息無 ID；`archive_budget` 與 `archive_unconfirmed` 也保留 `N+` 未讀下界，分別附較早的訊息未計入與較早訊息可能未載入
   並在詳情說明 BAT 未確認歷史結尾；舊版 central 未附原因時顯示中性提示），不使用錯誤色或「部分紀錄」字樣。
   BAT live／archive 不是 atomic snapshot；不從 idle、時間、event ACK 推算完整對話。
 - 觀察請求在網路 I/O 前取得中央遞增序號。較舊請求晚回來仍可顯示其原版本，但不得
@@ -50,6 +62,7 @@ receipt 或位置。保存面板的分頁與「此版本的最新訊息」只作
 不會標記訊息已讀。資料留在中央，關閉 UI、重啟中央與 token 輪替後保留。
 
 進入同一 session 時，使用中央目前的 message offset 讀取包含 anchor 的視窗並恢復位置；
+多頁主機上，訊息一旦建立索引，即使早於最新 3,000 列，也由其主機列號算出 offset。
 找不到原訊息時保留明確提示，不猜替代訊息。使用者可直接回到最新或載入較早歷史。
 刷新保持原文字選取、焦點、對話 anchor 與輸入草稿；其他入口保存的位置不會在當前閱讀中
 突然拉動捲軸。操作完成後讀回中央狀態，不以 accepted 代替成功。

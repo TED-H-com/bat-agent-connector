@@ -146,7 +146,7 @@ async def read_sources(ops, principal, workspace_id, *, repository, commit_sha, 
     request = {**binding, "managed_root": binding["config"]["managed_root"], "commit_sha": commit_sha, "paths": paths,
                "phase": "read.spec-sources"}
     payload = base64.b64encode(zlib.compress(json.dumps(request).encode())).decode()
-    command = "python3 -c " + shlex.quote(_host_source()) + " " + shlex.quote(payload)
+    command = "python3 -I -S -B -c " + shlex.quote(_host_source()) + " " + shlex.quote(payload)
     try:
         raw = await ops.context["git_runner"].run(binding["target"]["host"], command, timeout_s=60)
     except OperationError:

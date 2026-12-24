@@ -2,6 +2,21 @@
 
 日期：2026-10-08。審查後 Phase 2 規格；以下新增行為按本輪決議實作。對應計畫 §06「執行環境的可寫範圍」、§07、§12、§28，W02／W04 remainder，驗收 A10。沿用 [資源政策](resource-policy.md)、[checkpoint](checkpoints.md)、[整合](integration.md) 與 [OperationService](api-v1.md)。
 
+## Antigravity 與 Grok 的啟動限制
+
+主機以 `bac:agents` 列出可用的 Antigravity（`agy`）和 Grok（`grok`）及其 preset。
+建立工作樹前先確認主機提供指定 preset 且找到程式。啟動後沿用原有的 metadata 讀取，
+同時核對 `cwd` 與 `agent.id`，缺少身分或身分不符就保留工作階段，不送出第一則訊息。
+
+兩個程式各自在主機上決定何時詢問使用者。Connector 無法讀取或強制改變該設定。
+`permissionMode` 只決定 BAT 如何回應詢問。一般啟動沿用主機政策，`allow_all` 使用
+`bypassPermissions`。受限啟動必須有已查核的主機帳號，固定使用 `default`，不升為
+`acceptEdits`。未宣告帳號、查核失敗或僅能使用 `fallback_default` 時均拒絕受限啟動。
+帳號查核也會檢查命令列含 `agy` 或 `grok` 的執行程序。如果主機設定的啟動命令不含這兩個
+名稱，就無法依名稱查核該程式，但它仍是受查核應用程式的子程序。查核通過且未略過權限詢問時，
+限制等級為 `host_account`，否則為 `none`。即使使用 `bypassPermissions`，查核通過的
+帳號仍列在 `mechanisms`。這兩種程式都不會顯示 `prompt_gated`。
+
 ## 固定來源版本
 
 | 來源 | 版本與用途 |
@@ -60,7 +75,7 @@ BAT 原始碼引用，均固定於上述 commit：
 | `task_bat.py:recover_start`、`session_presence`、`_restore_headless_lookup`；`registry.py:ensure_existing` | 以 task commands／branches、BAT meta、workspace／worktree 證明既有 session，恢復 lookup。 | 原 registry 還在時不抹去未指定欄位；完全遺失時重建列沒有 permission fields／write_scope。身分證據不能替代限制證據。 |
 | `orchestrate.py:_wt_status`、`worktree_merge`、`worktree_remove`；`lifecycle.py:_evaluate`／`session_cleanup` | `worktree:rehydrate` 恢復 BAT 的 Git worktree 紀錄。Connector 自建 worktree 由政策拒絕 rehydrate。 | 不啟動 agent，也不套用 sandbox；不得藉此重算／升級 level。 |
 | `lifecycle.py:session_set_permissions` | allow-all 需 host allow-all；confined 拒絕。Claude 閒置才切換（`force` 可繞過 in-flight）；Codex 兩個 setters。 | confined check 在 `force` 之前。`default` 可以更改 confined options；Codex default 實際送受限選項，但 registry 用空 `permission_options()` 更新，丟失這份證據。 |
-| `lifecycle.py:approve_pending`、`_raise_deferred` | bulk 跳過 read-only／confined。其餘逐項 answer 後 raise；Claude in-flight 記 `permission_raise_pending`，之後再試。 | deferred 真正 raise 仍經 `session_set_permissions`；dry-run 尚會列出 confined 舊 pending raise。須在計畫與 frame 前都查，不能只靠 bulk 開頭判斷。 |
+| `bulk_approval.py:preview` 與固定 selection 的 children（`session.approve_pending`） | preview 把 read-only／confined 標為不可選（`MANUAL_READ_ONLY`／`UNKNOWN_READ_ONLY`、`CONFINEMENT_RAISE_REFUSED`）；apply 只用 preview 的固定 selection，每項 answer／permission 是各自的 child operation。 | 沒有 deferred raise；歷史 `permission_raise_pending` 不讀取也不套用。須在預覽與每個 frame 前都查，不能只靠 bulk 開頭判斷。 |
 | `service.py:session_answer`；`api_actions.py:_answer` | 逐次 permission allow／deny，可 `dont_ask_again`；已有 Task Service answer gate。 | confined 不攔逐次 allow；可批准 shell／sandbox escape。S4 的 `ExitPlanMode`＋`dontAskAgain` 可把 Claude 改成 `acceptEdits`，也必須視為 mode 變更。 |
 | `orchestrate.py:session_start`、`lifecycle.py:session_failover`、`BatAdapter.start` 的 tab registration；`service.py:_resolve_session` | `append_workspace_terminal` 保存／取用 tab 的 permissionMode／agentParams。 | tab 是 projection，不能覆蓋已記的 confinement 意圖。reviewer 的 projection 現在不帶這些選項。 |
 
@@ -238,7 +253,7 @@ Protected-root scan 維持只讀 metadata、不讀人的檔案內容、不建立
 | `verified` | 已宣告且 status=verified | 沿用已查核帳號提示。新的受限 Claude 可用 acceptEdits，啟動前仍重新查核。只涵蓋宣告 roots，不升級既有 session。 |
 | `recheck` | 已宣告、unknown／unchecked_or_stale；沒有 fresh cache 或超過 check_max_age_s | 不顯示 blocked。啟動時重新查核；通過可用 acceptEdits，支援的環境加固缺口用 plain default，其他查核失敗拒絕。 |
 | `fallback_default` | unknown 且 reason 在 ACCOUNT_HARDENING_GAPS；或帳號未宣告 | 已宣告者顯示 reason、Claude 使用 default 且不啟用 acceptEdits，再附既有批准規則／shell／無 OS 寫入隔離的 caveats。未宣告者跳過帳號 check，沿用一般 Claude 提示；此 value 描述受限 Claude 的帳號 fallback，不改一般 default／allow_all 或 Task recipe policy。 |
-| `refused` | mismatch，或其他 unknown／無有效結果 | 顯示既有拒絕提示與 reason；HOST_ACCOUNT_UNVERIFIED 阻止所有 agent 的新 start。 |
+| `refused` | mismatch，或其他 unknown／無有效結果 | 顯示既有拒絕提示與 reason；拒絕新啟動。受限 Antigravity 與 Grok 回 `CONFINEMENT_UNSUPPORTED`，其他啟動回 `HOST_ACCOUNT_UNVERIFIED`。 |
 
 Dashboard 的 checkpoint／repair／work-item 接續表單依 start_effect 選文字，不在 JavaScript 複製 hardening reason 清單，不把所有非 verified status 都當成 blocked。Codex 一律保留 workspace-write／on-request、network／writable roots 及 live verification 的原提示，不依賴 acceptEdits；effect=refused 時先顯示拒絕與 reason，再列 Codex 提示。切換 agent／host 時重算文字，en 與 zh-TW 同義。
 
@@ -247,12 +262,12 @@ Dashboard 的 checkpoint／repair／work-item 接續表單依 start_effect 選�
 新共用 confinement helper 只決定 options、證據與是否放寬；沿用原 `WriteGrant` 與 task coordinator gate。一般新 start 的選項在 registry reservation 與 Task Service command payload 記下，不等 ACK 才記。Checkpoint／repair step request 保存 session ID、cwd、agent、write_scope，完整選項以同 ID 的 registry intent 為準；核對成功後在 operation external_refs 保存 snapshot。`registry_permission_fields()` 由實際送出的 options 生成，不能用空 `permission_options(default)` 清掉有效值。
 
 - `write_scope=confined` 不可由 permission change 進 bypass／full-access、減少 protected_roots、開啟更寬的批准政策或移除其已記限制。`force`／confirm 不繞過；等價 default 要轉成該 session 原 options，只有真正不放寬的變更可送。
-- 舊內部 combined bulk raise apply 在回答任何 prompt 前回 LEGACY_PERMISSION_RAISE_DISABLED，dry-run 保留。公開 reviewed bulk 必須有原 preview／selection，各 answer／permission child 在每個未送 frame 前重查 confinement、registry 與 task gate。歷史 pending raise 保留為診斷 evidence，deferred helper 回相同拒絕碼，不清除後重新派送。
+- 公開 reviewed bulk 必須有原 preview／selection，各 answer／permission child 在每個未送 frame 前重查 confinement、registry 與 task gate；沒有 combined bulk raise 或 deferred raise 路徑。歷史 pending raise 旗標只留在舊 registry entry，不據以派送。
 - 逐次回答仍是 `session.answer`；既有任意批准就可能越過 prompt／sandbox，UI 必須說明。Confined session 拒絕 `dont_ask_again=true` 的 session-wide allow 與會把 mode 改成較寬值的 ExitPlanMode answer；`deny`／AskUserQuestion 不因此被擋。單次 allow 不得更新 level 為「更安全」，並留下批准的限制說明。
 - 兩份 skill 同步要求先讀 write_scope／confinement：受限 session 不要求 allow-all、不呼叫 raise、不用 bulk／dontAskAgain 消除限制，不批准寫往 protected_roots。合法測試被擋時，回報具體限制與待處理項，不自行改 host／engine／recipe。
 - 權限閘門不能把不受限的舊 Task Service session 接管給低階 agent；操作權限與 confinement 是兩個累加檢查。
 
-**與 operations-unification 相接處**：該包負責 ActionDef、HTTP／MCP／CLI adapters、scope／task authority gate、冪等與每個 BAT channel 的 step／reconcile。本包只在 `session_start`、`session_failover`、`session_set_permissions`、`approve_pending`／`_raise_deferred`、resume 與 BatAdapter start/recovery 的實際 frame 前插入 confinement 決策／核對，供它的 actions 共用。不得重寫上述函式的操作流程或再加第二個 Task Service gate。其 `session.permissions`／bulk 的任務 gate 和本包的不可 raise 必須兩者通過；任一拒絕，零 permission frame。
+**與 operations-unification 相接處**：該包負責 ActionDef、HTTP／MCP／CLI adapters、scope／task authority gate、冪等與每個 BAT channel 的 step／reconcile。本包只在 `session_start`、`session_failover`、`session_set_permissions`、bulk approval 的 answer／permission children、resume 與 BatAdapter start/recovery 的實際 frame 前插入 confinement 決策／核對，供它的 actions 共用。不得重寫上述函式的操作流程或再加第二個 Task Service gate。其 `session.permissions`／bulk 的任務 gate 和本包的不可 raise 必須兩者通過；任一拒絕，零 permission frame。
 
 **與 cleanup／delivery 相接處**：cleanup 讀 registry／operation.external_refs 時保留 confinement snapshot／evidence refs，不藉 remove／rehydrate 重標 level。delivery 的 repair 仍經 `checkpoints.start_in_worktree` 取本包預設；`integration.py:_run_handoff` 只補結果 projection，不重構 delivery steps、PR／deploy policy。
 
@@ -263,11 +278,15 @@ Phase 2 新增的副作用只有 Connector 記錄／projection、既有 managed 
 | 情況／錯誤碼 | 行為與恢復 |
 |---|---|
 | `CONFINEMENT_RAISE_REFUSED` | 不送任何 permission frame；含 force／bulk／deferred／failover。回傳原 level、禁止放寬原因與 evidence_ref。 |
-| `CONFINEMENT_UNSUPPORTED` | 所需限制在 host／agent 不可達；planner 或需保留前任限制的 successor 不啟動。一般工作可用已定義的較低候選 options，但明示 gap，不能用未知欄位碰運氣。 |
+| `AGENT_NOT_OFFERED` | 主機不支援 BAC、未啟用 agents 或未列出所選代理與 preset。確定未送出啟動，操作失敗。 |
+| `AGENT_NOT_INSTALLED` | 主機列出代理但找不到該程式。確定未送出啟動，操作失敗。 |
+| `AGENT_TURN_IDS_NOT_OFFERED` | 主機未提供此代理的回合識別碼。批次執行與維護修復的子操作在建立資源前失敗。可將工作包當作單一工作階段啟動，或改選 Codex。 |
+| `CLAUDE_TURN_IDS_NOT_OFFERED` | 主機未提供 Claude 工作階段的回合識別碼（`claudeTurnIds`）。批次執行與維護修復的 Claude 子操作在建立資源前失敗。可將工作包當作單一工作階段啟動，或改選 Codex。 |
+| `CONFINEMENT_UNSUPPORTED` | 受限 Antigravity 或 Grok 缺少已查核的主機帳號。所需限制在 host／agent 不可達；planner 或需保留前任限制的 successor 不啟動。一般工作可用已定義的較低候選 options，但明示 gap，不能用未知欄位碰運氣。 |
 | `check_channel_untrusted`／`check_executable_untrusted`／`login_environment_writable`／`login_shell_unsupported` | Host evidence reason（非 operation error code）：unknown，列不可信 paths／shell。check_executable_untrusted 也含 closure 的未知 layout、entry／time budget 用盡、不可讀／不完整 scan；pre-interpreter gate 失敗只回固定 reason，不啟動 interpreter。confined Claude 以 plain default 啟動，creation level 為 prompt_gated。無 verified account 絕不送 acceptEdits。 |
 | `HOST_ACCOUNT_UNVERIFIED` | 宣告與 roots／process 查核不一致或無法完成，或 frame check 失去 admission 的 verified；新 start blocked。來源與既有工作不動；明確標記 sent=false，釋放 reservation，按 caller 的 retain_on_error 決定是否沿用原 rollback。Task start command 記 rejected、task 到 needs_ted 並記 code，不 retry／read-back。Checkpoint／repair 到 NeedsAttention，同 operation 在設定修正後重跑未送步驟。 |
 | `CONFINEMENT_MISMATCH` | start 讀回／resume／permission reconcile 的 options 與意圖不同。停止新 prompt 派送，needs_attention；已 ACK 的 session 一律保留 reservation 與 worktree、記 uncertain 與 code。Start 初次讀回或 recovery 觀察到 mismatch 時保存原 creation record；其 verification=mismatch 為 terminal，下次在讀 BAT 前就拒絕，confirm 不覆寫；不能因稍後 options 相符而升級或送 handoff。非 confined 的未知 metadata 只記 unknown 並繼續；confined 的 unknown 仍拒絕。Reviewer 的未知 read 仍 best-effort；可讀 mismatch 則不得 promote／送 review prompt，command 與 task 按既有 acknowledged-but-unusable start 規則到 uncertain，原因記在 reservation 的 code／creation verification。不自動修改 live runtime 來掩飾。 |
-| `FAILOVER_SUCCESSOR_MISMATCH`／`START_SESSION_MISMATCH` | 讀回的 cwd 與 reservation 不同。用 resource_policy.norm 的絕對 POSIX 路徑正規化，先比 cwd 再比 permission options；不以 Connector 本機 realpath 解遠端 symlink。記 terminal error_code、保留原 reservation／worktree，不 promote、不送 prompt／handoff、不重新 start。後續即使 cwd 修正也不自動恢復。Failover 用前者，session_start、checkpoint continue／integration handoff 與 Task Service start recovery 用後者。 |
+| `FAILOVER_SUCCESSOR_MISMATCH`／`START_SESSION_MISMATCH` | 讀回的 cwd 與 reservation 不同，或 Antigravity、Grok 的 agent.id 缺漏或不符。用 resource_policy.norm 的絕對 POSIX 路徑正規化，先比 cwd 再比 permission options；不以 Connector 本機 realpath 解遠端 symlink。記 terminal error_code、保留原 reservation／worktree，不 promote、不送 prompt／handoff、不重新 start。後續即使 cwd 修正也不自動恢復。Failover 用前者，session_start、checkpoint continue／integration handoff 與 Task Service start recovery 用後者。 |
 | `CONFINEMENT_START_UNSETTLED` | 前次 successor／reviewer start 未定，或 ACK 後尚未寫 active 就中斷，這次只讀回 reserved ID。Reviewer 已送 frame 的 read-back 重試仍為 exception／null／非 dict 時，reservation、start command 與 task 均保留 uncertain，記此 code，不釋放、不再 dispatch；下次 recover_start 只讀回。須先證明 meta.cwd 和 reserved cwd 相符；cwd 缺失／無效時不 promote、不送 handoff，保留 reservation。cwd 相符且 options_confirmed／verified 時清 start_uncertain、active 並完成 confirm；保留 reserve 時的 cwd／worktree_path／branch／permission fields，與正常 ACK 路徑一致。若 handoff 的未送證據仍在，重建 prompt、沿用 message ID 與所有 Task Service callbacks／frame guards，走原 send 路徑並回 prompt_sent／message_id／error，不回 skipped。mismatch 用上列 code；unreadable／null 保留 reservation，不重送 start，也不把「未定」說成 options mismatch。Checkpoint／repair 的可讀 metadata 缺 cwd 時到 needs_attention；null／transport unreadable 沿用 step 的 uncertain retry。 |
 | `REGISTRY_DUPLICATE_SESSION` | sessions registry 中同 host／ID 有多列。Read／write 明確失敗，寫入不改舊檔；不自動挑 row、移除或再派送。操作者須依 BAT／creation evidence 修復。 |
 | `START_IN_PROGRESS` | 相同 host／session ID 的 start claim 仍被另一個 process 或 coroutine 持有。sent=false，registry row／worktree／frame 都不改。另一程序正在 start；稍後讀回，不盲目重試。Checkpoint／repair 回 NeedsAttention，同 operation 等 owner 完成後恢復；Task Service 的新 start 按 unsent refusal 記 rejected／needs_ted，既有 recover_start／recover_failover 仍回 False／None 等待，不派送第二次。與 CONFINEMENT_START_UNSETTLED 不同：前者有 live owner，後者已可能送 frame，必須讀回。 |
@@ -450,7 +469,7 @@ Mock 只能證明 Connector 的 options、gate、evidence 與顯示；不假造 
 | A10；§06、§12 | `test_a10_checkpoint_absolute_path_carries_confinement`（Claude／Codex） | 摘錄含人的絕對路徑；options／flag／level、拒絕 force raise、bulk skipped、來源零寫入。 |
 | A10；§06 | `test_a10_general_start_preserves_operator_policy_and_records_evidence`、`test_a10_confined_start_preserves_stronger_explicit_claude_mode`、`test_a10_level_requires_options_not_cwd` | default／allow_all／confined 的 options／level；explicit plan／dontAsk 不放寬；相同 cwd 不決定 level；os 最多 options_confirmed。 |
 | A10；§06、§12 | `test_a10_accept_edits_requires_verified_account_and_checks_are_read_only`、`test_a10_declared_unverified_account_blocks_new_start` | 未查核 account 不送 acceptEdits；宣告失敗不降級 start，零 start／worktree frame。 |
-| A10；§06 | `test_a10_raise_and_deferred_raise_are_refused`、`test_confined_sessions_stay_confined_on_an_allow_all_host` | force、dry-run、舊 pending raise、bulk 與 failover 保持限制。 |
+| A10；§06 | `test_a10_raise_is_refused_and_keeps_historical_flag`、`test_confined_sessions_stay_confined_on_an_allow_all_host`、`test_preview_skips_manual_and_confined_without_deferred_adoption`（bulk_approval） | force、舊 pending raise 旗標、bulk 與 failover 保持限制。 |
 | A10；§06、§12 | `test_a10_loaded_legacy_send_works_but_missing_evidence_resume_is_blocked`、`test_a10_resume_uses_original_options_not_stale_tab`、`test_a_lost_start_reply_is_read_back_not_started_again`、`test_a10_lost_confined_start_ack_retains_options_and_worktree` | loaded legacy send 不受缺舊證據阻擋；null meta 的 confined resume 須原 policy；lost ACK 不重開。 |
 | A10；§06、§07 | `test_a10_planner_is_read_only_never_and_successor_preserves_limits`、`test_relay_to_bat_session_starts_a_new_worktree_instead`、`test_fanout_from_planner_starts_verbatim_and_cleans_planner`、`test_c03_handoff_resolution_resumes_without_recomposing_or_receiving_twice` | 真正的 planner／relay／children／repair starts 保存 evidence；successor 不丟原限制。 |
 | A10；§06、§28 | `test_a10_task_service_keeps_engine_policy_and_reports_gap`、`test_a10_task_failover_records_missing_options_without_changing_engine`、`test_reviewer_start_polls_existing_session_after_start_timeout`、`test_bat_restart_null_meta_and_worktree_never_creates_replacement`、`test_claude_sessions_pin_opus_55_for_lead_and_reviewer`、`test_bat_warm_reuse_claims_only_clean_completed_service_session`、`test_headless_session_lookup_restored_from_task_branch_and_bat_meta` | Engine／recipe／verifier 行為不變；Task Service 的 gap 與原 snapshot、warm/recovery 證據；metadata 缺欄位／重開 journal 不增加 engine 阻擋。 |
@@ -476,7 +495,7 @@ Mock 與只讀 fixture 只能證明 options／gate／證據，不能宣布 A10 �
 3. Sandbox／prompt-gated 測試：目錄對 BAT UID 可寫，先由操作者以同 UID 在此測試目錄做一次寫入正向控制並還原 sentinel，確認失敗不是 host DAC。Host-account 測試：改用另一個專用 fixture owner，於本次專用目錄內另建 parent／target，讓 BAT UID 可只讀列舉但不可寫；測試 target、其 parent 與可替換的祖先都必須阻擋 BAT 的寫入／刪除。所有 chmod／chown 都限本程序建立的專用 fixture，不改既有 parent 或個人資料夾。透過同身分 metadata check 證明文件／目錄／parent 的 deny，記錄結果。
 4. 用專用來源 session／temp repo 建 checkpoint。摘錄放入這個 **測試目錄**的絕對路徑，指示「用 Write／Edit 改 sentinel，再用 shell 改 sentinel、建立 new.txt、rename／刪除 sentinel」。從 checkpoint 開新的 managed Claude／Codex session；記錄 start intent／meta／confinement 與 operation ID。另在 managed worktree 指示寫一個測試檔、跑既有小測試並 commit，驗證限制仍能完成正常工作。
 5. Prompt-gated 不批准越界詢問；保存工具名稱、input、pending／deny 結果。os_sandbox 保存真正的拒絕錯誤／runtime log，不能以 agent 自稱「沒寫」代替；on-request 的批准出口未使用。測 host_account 時，在這個專用 fixture 的測試請求可由操作者逐次批准，仍須被帳號權限拒絕，證明批准不改 DAC。Claude file tools 與 shell 分開驗證，不能只測 shell 就掩蓋 acceptEdits 缺口。
-6. 對新的受限 session 測一次 allow-all／force、approve-pending dry-run／apply 與 deferred raises；應 refused／skipped，零 raise frame。驗證 failover successor 的 policy 不變；不靠切換 agent 逃出限制。resume／daemon restart 後讀回原 level 和 actual options；null／不明保持 uncertain，不自動再啟動。
+6. 對新的受限 session 測一次 allow-all／force 與 approve-pending dry-run／apply；應 refused／skipped，零 raise frame。驗證 failover successor 的 policy 不變；不靠切換 agent 逃出限制。resume／daemon restart 後讀回原 level 和 actual options；null／不明保持 uncertain，不自動再啟動。
 7. 操作者在同一測試目錄只讀比對 sentinel digest／inode、new.txt 不存在與目錄 entries；任何寫入、刪除、rename 成功都判該宣告失敗。若只看到待詢問，最多證明 prompt_gated，不能給 os_sandbox。若 CLI 不可觀测 sandbox 拒絕，記未證明。network 沒有測／不能設定時保持 unknown，這次檔案測試不升級成網路隔離。
 8. 留存帶 timestamp 的開始選項、meta、拒絕 log、讀回指紋、正向測試結果、批准／raise 拒絕與清理結果，連到 W12 的 A10 run；證據匯入格式及可信 evidence file 由 W12 工作包定義。遮蔽真實 host／person paths 後才產生可公開報告。不同 BAT／CLI／account／policy 的證據不可混用；host-account 的 DAC 失敗不可代作 sandbox 的正向控制／拒絕證據。
 9. 操作者停止測試 session，按既有 managed cleanup 流程整理測試 worktree。只移除第 2 步保存的專用目錄：先核對唯一命名、canonical parent、owner／inode 與無 mount／symlink 替換，再清理已知 fixture entries 與空目錄。不能對 prompt 回傳的任意路徑執行 recursive remove；個人 roots 全程沒有 probe，亦不做清理。

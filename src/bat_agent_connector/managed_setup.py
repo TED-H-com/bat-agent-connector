@@ -21,22 +21,28 @@ import time
 import urllib.request
 from pathlib import Path
 
-from . import dashboard_sync, hidden_process, platform_files, service
+from . import _bounded, dashboard_sync, platform_files, service
 from .artifact_host import ArtifactHost
 from .client import BatClient
 from .config import git_transport, normalize_fingerprint, parse_config, tomllib
 from .connection_contract import VERSION as CONNECTION_VERSION
 from .connection_endpoints import setup_endpoint
 from .connection_sources import (
+    PROFILE_FOLLOW_VERSION,
+    PROFILE_SOURCE_STATES,
     SourceUnavailable,
     TokenMode,
-    read_profile_index,
+    host_source,
+    profile_reference,
+    profile_source,
+    read_profile_catalog,
     read_token_store,
     select_profiles_directory,
 )
 from .errors import ConfigError, TokenUnavailable
 from .github import GitHubClient
 from .inventory import _observation_reason
+from .local_host import read_local_host, select_data_directory
 from .operations import RERUN, TERMINAL, ActionDef, NeedsAttention, OperationError, Uncertain
 from .redact import redact, redact_secrets, register_secret
 from .task_verifier import parse_settings
@@ -115,12 +121,20 @@ def _text(value, field, maximum=256):
     return value
 
 
-def _profiles(document):
+def _profiles(document, *, catalogs=None, hosts=None):
+    """Listed application profiles. With ``hosts`` (the configured host tables), each
+    row also says whether it has an SSH route and which central hosts refer to it."""
     try:
         directory = _profile_directory(document)
     except SourceUnavailable as error:
         return [], str(error)
-    listing = read_profile_index(directory)
+    if catalogs is None:
+        catalog = read_profile_catalog(directory)
+    elif directory in catalogs:
+        catalog = catalogs[directory]
+    else:
+        catalog = catalogs[directory] = read_profile_catalog(directory)
+    listing = catalog.listing
     if listing.reason in {"PROFILE_INDEX_INVALID", "PROFILE_INDEX_UNAVAILABLE"}:
         return [], "BAT profiles are unavailable; enter the host and its trusted fingerprint"
     store = read_token_store(directory, mode=TokenMode.ADMISSION)
@@ -131,7 +145,11 @@ def _profiles(document):
             "url": profile["endpoint"]["url"], "fingerprint": profile["fingerprint"],
             "profile_id": profile["remote_profile_id"],
             "token_available": token.state == "available", "token_state": token.state})
+        if hosts is not None:
+            result[-1].update(ssh_route=profile["id"] in catalog.ssh_routes, hosts=[
+                name for name, host in hosts.items() if profile_reference(host.token_ref) == profile["id"]])
     return result, (None if result else "No complete remote BAT profiles were found")
+
 
 
 def _busy(daemon, operation_id=""):
@@ -188,7 +206,10 @@ def _connection_observation(daemon, name, host):
     failure = row.get("failure_reason") or "unknown" if row and not row.get("reachable") else None
     for name_ in ("transport", "service", "trust_sign_in"):
         facets[name_] = fact("ready" if reason is None else "unknown", reason)
-    if failure:
+    if failure in PROFILE_SOURCE_STATES:
+        # The profile check refused before any socket; say so by its own code.
+        facets["transport"] = fact("unavailable", failure)
+    elif failure:
         axis = {"transport": "transport", "tls_trust": "trust_sign_in", "auth_or_protocol": "trust_sign_in",
                 "credential_missing": "trust_sign_in", "service_refused": "service", "service_timeout": "service"}.get(failure)
         if axis:
@@ -204,10 +225,18 @@ def _connection_observation(daemon, name, host):
     return {"version": 1, "facets": facets}
 
 
+def _local_host(document, *, credential_digest=None):
+    directory = select_data_directory(document.get("bat", {}).get("profiles_dir"),
+        platform=sys.platform, environment=os.environ, home=Path.home())
+    return read_local_host(directory, credential_digest=credential_digest)
+
+
 def state(daemon, principal):
     _installation(daemon, principal)
     _, _, document, revision = _configuration(daemon)
-    profiles, profiles_error = _profiles(document)
+    catalogs = {}
+    profiles, profiles_error = _profiles(document, catalogs=catalogs, hosts=daemon.fleet.config.hosts)
+    local = _local_host(document)
     hosts = []
     for name, host in daemon.fleet.config.hosts.items():
         hosts.append({"name": name, "url": host.url, "fingerprint": host.fingerprint,
@@ -217,13 +246,19 @@ def state(daemon, principal):
             "managed_roots": list(host.managed_roots), **_connection_state(daemon, name, host),
             "connection_observation": _connection_observation(daemon, name, host),
             "token_available": host.token_available(),
-            "ssh_alias": document.get("managed_setup", {}).get("ssh_hosts", {}).get(name)})
+            "ssh_alias": document.get("managed_setup", {}).get("ssh_hosts", {}).get(name),
+            "source": host_source(host, catalogs, local=local)})
     repos = [{"repository": repo.repository, "bindings": [{"host": host, "workspace_id": workspace}
         for host, workspace in (repo.sync.bindings if repo.sync else ())], "allow_merge": repo.allow_merge,
         "allow_pr_update": repo.allow_pr_update, "allow_integrate": repo.integrate is not None}
         for repo in daemon.fleet.config.github.repos.values()]
     verification = _verification(document)
-    return {"revision": revision, "preview_contract_version": 1, "discovery_contract_version": 1, "connection_contract_version": CONNECTION_VERSION, "hosts": hosts, "repositories": repos, "profiles": profiles,
+    return {"revision": revision, "preview_contract_version": 1, "discovery_contract_version": 1, "connection_contract_version": CONNECTION_VERSION,
+            "local_host_contract_version": 1,
+            "local_host": {"code": local.code, "url": local.url, "fingerprint": local.fingerprint,
+                           "hosts": [name for name, host in daemon.fleet.config.hosts.items()
+                                     if local.token_ref and host.token_ref == local.token_ref]},
+            "profile_follow_contract_version": PROFILE_FOLLOW_VERSION, "hosts": hosts, "repositories": repos, "profiles": profiles,
             "verification": {"commands": {name: list(argv) for name, argv in verification.commands.items()},
                              "timeout_s": verification.timeout_s},
             "profiles_error": profiles_error, "busy": _busy(daemon)}
@@ -284,19 +319,28 @@ def _secret(daemon, ref, kind, *, expired=False):
     return "file:" + str(directory / (ref + ".token"))
 
 
-def _candidate(daemon, action, target, params, *, expired=False):
+def _candidate(daemon, action, target, params, *, expired=False, source_binding=None):
     path, _, source, revision = _configuration(daemon)
     document = copy.deepcopy(source)
     if action == "setup.host":
         name = target.get("host")
         if set(target) != {"host"} or not isinstance(name, str) or not HOST.fullmatch(name):
             raise _error("INVALID_TARGET", "Choose a stable logical host name")
-        allowed = {"url", "fingerprint", "profile_id", "secret_ref", "import_profile_id", "writes", "orchestrate", "managed_roots", "ssh_alias", "shared_clone_worktrees", "git", "local_confirmation", "source_digest"}
+        allowed = {"url", "fingerprint", "profile_id", "secret_ref", "import_profile_id", "import_local_host", "writes", "orchestrate", "managed_roots", "ssh_alias", "shared_clone_worktrees", "git", "local_confirmation", "source_digest", "follow_profile"}
         if set(params) - allowed:
             raise _error("INVALID_PARAMS", "Only reviewed host connection and permission fields are accepted")
+        follow = params.get("follow_profile")
+        if "follow_profile" in params and type(follow) is not bool:
+            raise _error("INVALID_PARAMS", "follow_profile must be a boolean")
+        from .setup_source_discovery import resolve_source, validate_source
         if "source_digest" in params:
-            from .setup_source_discovery import validate_source
-            validate_source(daemon, source, params)
+            descriptor, local = validate_source(daemon, source, params)
+        elif "import_local_host" in params:
+            # Direct previews without discovery must bind the same bytes on Apply.
+            descriptor, local = resolve_source(daemon, source, params)
+            params = {**params, "source_digest": descriptor["source_digest"]}
+        if "import_local_host" in params and source_binding is not None:
+            source_binding["source_digest"] = descriptor["source_digest"]
         existing = document.setdefault("hosts", {}).get(name, {})
         host = copy.deepcopy(existing)
         try:
@@ -313,7 +357,10 @@ def _candidate(daemon, action, target, params, *, expired=False):
         if "git" in params or mode == "local":
             host["git"] = mode
         selected = params.get("import_profile_id")
-        if selected is not None:
+        if "import_local_host" in params:
+            host.update(url=local.url, fingerprint=local.fingerprint, token_ref=local.token_ref,
+                        profile_id=local.profile_id if "profile_id" in params else host.get("profile_id", "default"))
+        elif selected is not None:
             profiles, _ = _profiles(document)
             profile = next((item for item in profiles if item["id"] == selected), None)
             if not profile or not profile["token_available"] or set(params) & {"url", "fingerprint", "secret_ref"} or "profile_id" in params and "source_digest" not in params:
@@ -330,10 +377,22 @@ def _candidate(daemon, action, target, params, *, expired=False):
                 host["token_ref"] = _secret(daemon, params["secret_ref"], "bat", expired=expired)
             if not host.get("token_ref"):
                 raise _error("CREDENTIAL_REQUIRED", "Add a BAT credential before connecting")
+        # Selecting the same profile can change the route, never the accepted identity.
+        if (selected is not None and (follow or existing.get("follow_profile"))
+                and profile_reference(existing.get("token_ref", "")) == selected):
+            host["url"] = _url(existing["url"])
         if existing and (_url(existing["url"]) != host["url"]
                          or normalize_fingerprint(existing["fingerprint"]) != host["fingerprint"]
                          or existing.get("profile_id", "default") != host["profile_id"]):
-            raise _error("HOST_IDENTITY_CHANGED", "Use a new host name when changing its endpoint, trust or profile", 409)
+            raise _error("HOST_IDENTITY_CHANGED", "Use a new host name when changing its endpoint, certificate or profile", 409)
+        if follow is True:
+            if profile_reference(str(host.get("token_ref", ""))) is None:
+                raise _error("INVALID_PARAMS", "Only a host created from a BAT profile can follow that profile")
+            host["follow_profile"] = True
+        elif follow is False or host.get("token_ref") != existing.get("token_ref"):
+            host.pop("follow_profile", None)
+        if existing and host.get("follow_profile"):
+            host.update(url=existing["url"], fingerprint=existing["fingerprint"])
         for key in ("writes", "orchestrate", "shared_clone_worktrees"):
             value = params.get(key, host.get(key, False))
             if type(value) is not bool:
@@ -407,6 +466,14 @@ def _candidate(daemon, action, target, params, *, expired=False):
             raise ValueError
     except (ValueError, TypeError, KeyError, ConfigError) as error:
         raise _error("INVALID_CONFIGURATION", "The reviewed configuration is invalid: " + type(error).__name__) from None
+    if action == "setup.host" and config.host(target["host"]).follow_profile:
+        # Preview, admission and apply also check inherited following.
+        found = profile_source(config.host(target["host"]))
+        if found is None or found.state:
+            code = found.state if found else "PROFILE_MISSING"
+            if code == "PROFILE_DRIFT":
+                raise _error(code, "The BAT profile has a different certificate. Use a new host name to connect.", 409)
+            raise _error(code, "The BAT profile cannot be followed now", 409)
     if action == "setup.host" and "source_digest" in params:
         validate_source(daemon, source, params)
     return config, document, encoded, revision, hashlib.sha256(encoded).hexdigest()
@@ -426,12 +493,13 @@ def _review_candidate(daemon, principal, action, target, params, pre, *, reviewe
     if _busy(daemon):
         raise _error("SETUP_BUSY", "Wait for Connector operations and tasks to settle before changing connections", 409)
     try:
-        candidate = _candidate(daemon, action, target, params)
+        source_binding = {}
+        candidate = _candidate(daemon, action, target, params, source_binding=source_binding)
     except ConfigError:
         raise _error("INVALID_CONFIGURATION", "Check the selected host trust, roots and connection settings") from None
     if candidate[3] != pre["config_revision"]:
         raise _error("CONFIGURATION_CHANGED", "Configuration changed; review setup again", 409)
-    return candidate
+    return (*candidate, source_binding)
 
 
 def _review_digest(daemon, principal, action, target, params, before, after):
@@ -448,12 +516,15 @@ def preview(daemon, principal, body):
             or body["action"] != "setup.host"):
         raise _error("INVALID_PARAMS", "Preview accepts only a typed setup.host request")
     action, target, params = body["action"], body["target"], body["params"]
-    config, document, _, before, after = _review_candidate(daemon, principal, action, target, params, body["preconditions"])
+    config, document, _, before, after, source_binding = _review_candidate(daemon, principal, action, target, params, body["preconditions"])
     _, _, original, revision = _configuration(daemon)
     if revision != before:
         raise _error("CONFIGURATION_CHANGED", "Configuration changed; review setup again", 409)
     name = target["host"]
-    fields = ("url", "fingerprint", "profile_id", "git", "writes", "orchestrate", "shared_clone_worktrees", "managed_roots", "ssh_alias")
+    followed = original.get("hosts", {}).get(name, {}).get("follow_profile", False)
+    show_follow = "follow_profile" in params or followed != config.host(name).follow_profile
+    fields = ("url", "fingerprint", "profile_id", "git", "writes", "orchestrate", "shared_clone_worktrees", "managed_roots", "ssh_alias",
+              *(("follow_profile",) if show_follow else ()))
     def projection(doc):
         host = doc.get("hosts", {}).get(name)
         if host is None:
@@ -462,8 +533,11 @@ def preview(daemon, principal, body):
                    for key in fields if key != "ssh_alias"},
                 "ssh_alias": doc.get("managed_setup", {}).get("ssh_hosts", {}).get(name)}
     old, new = projection(original), projection(document)
-    if params.get("import_profile_id"):
-        source = {"kind": "bat_profile", "reference": params["import_profile_id"], "available": True}
+    if params.get("import_local_host"):
+        source = {"kind": "bat_local_host", "reference": "local-host", "available": True}
+    elif params.get("import_profile_id"):
+        source = {"kind": "bat_profile", "reference": params["import_profile_id"], "available": True,
+                  **({"follow": params["follow_profile"]} if "follow_profile" in params else {})}
     elif params.get("secret_ref"):
         source = {"kind": "staged_secret", "reference": params["secret_ref"], "available": True}
     else:
@@ -471,7 +545,7 @@ def preview(daemon, principal, body):
                   "available": config.host(name).token_available()}
     return {"preview": {"contract_version": 1, "action": action, "target": target,
         "config_revision": before, "after_revision": after,
-        "review_digest": _review_digest(daemon, principal, action, target, params, before, after),
+        "review_digest": _review_digest(daemon, principal, action, target, {**params, **source_binding}, before, after),
         "changes": [{"field": key, "before": old[key], "after": new[key]} for key in fields if old[key] != new[key]],
         "source": source, "warnings": ["READ_ONLY_VERIFICATION_ON_APPLY"],
         "effects": {"configuration_written": False, "operation_created": False, "probe_started": False,
@@ -482,10 +556,10 @@ def preview(daemon, principal, body):
 def _admit(action):
     def admit(ops, principal, target, params, pre):
         daemon = ops.context["daemon"]
-        config, document, _, before, after = _review_candidate(daemon, principal, action, target, params, pre, reviewed=True)
-        binding = {**dashboard_sync.identity(ops.journal, principal), "before_revision": before, "after_revision": after}
+        config, document, _, before, after, source_binding = _review_candidate(daemon, principal, action, target, params, pre, reviewed=True)
+        binding = {**dashboard_sync.identity(ops.journal, principal), **source_binding, "before_revision": before, "after_revision": after}
         if "review_digest" in pre:
-            digest = _review_digest(daemon, principal, action, target, params, before, after)
+            digest = _review_digest(daemon, principal, action, target, {**params, **source_binding}, before, after)
             if not secrets.compare_digest(digest, pre["review_digest"]):
                 raise _error("SETUP_REVIEW_CHANGED", "Settings changed; review again", 409)
             binding["review_digest"] = digest
@@ -561,16 +635,16 @@ async def _probe_host(config, name):
 
 async def _probe_ssh(alias):
     # Use the existing known_hosts decision; never accept a new host key or execute caller commands.
-    process = await hidden_process.create_subprocess_exec("ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
-        "-o", "ConnectTimeout=10", alias, "true", stdin=asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
-    try:
-        if await asyncio.wait_for(process.wait(), 15) != 0:
-            raise _error("SSH_NOT_VERIFIED", "Authorize the selected SSH alias and host key before connecting", 409)
-    finally:
-        if process.returncode is None:
-            process.kill()
-            await process.wait()
+    argv = (
+        "ssh", "-o", "BatchMode=yes",
+        "-o", "StrictHostKeyChecking=yes",
+        "-o", "ConnectTimeout=10", alias, "true",
+    )
+    code, _, _ = await _bounded.exchange(
+        argv, timeout_s=15, stdin=_bounded.DEVNULL, stdout_limit=None, stderr_limit=None,
+    )
+    if code:
+        raise _error("SSH_NOT_VERIFIED", "Authorize the selected SSH alias and host key before connecting", 409)
 
 
 async def _probe_repository(config, repository, host, workspace):
@@ -641,6 +715,8 @@ def _activate(daemon, config, document, revision=None, *, runner=None):
         fleet.config = config
     daemon._config = config
     daemon.deploy_status.bindings = config.deploy_status
+    from .usage_host import UsageHost
+    daemon.usage_collector.remote = UsageHost(aliases)
     daemon.usage_collector.config = config.usage
     daemon.history_collector.config = config.session_history
     daemon.inventory.config = config
@@ -676,6 +752,8 @@ async def _run(ctx, *, action=None, target=None, params=None, source_guard=None)
     daemon = ctx.service.context["daemon"]
     root = _installation(daemon)
     binding = ctx.admission_binding or {}
+    if "import_local_host" in params:
+        params = {**params, "source_digest": binding["source_digest"]}
     _require_setup_identity(daemon, binding)
     lock = ctx.service.context.setdefault("managed_setup_lock", asyncio.Lock())
     async with lock:
@@ -725,9 +803,9 @@ async def _run(ctx, *, action=None, target=None, params=None, source_guard=None)
                 source_guard()
             if _busy(daemon, ctx.operation_id) or _configuration(daemon)[3] != before:
                 raise _error("CONFIGURATION_CHANGED", "Work or configuration changed during verification; review again", 409)
-            if "source_digest" in ctx.params:
+            if "source_digest" in params:
                 from .setup_source_discovery import validate_source
-                validate_source(daemon, document, ctx.params)
+                validate_source(daemon, document, params)
             # Equal revisions mean these exact bytes are already on disk.
             if before != after:
                 platform_files.atomic_write(path, encoded)

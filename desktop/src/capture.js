@@ -1,3 +1,4 @@
+import {completedEffectsNotice} from './error-presentation.js';
 import {timeStamp} from './ui/stamps.js';
 // A reviewed remote read, never a local file picker or a directory browser.
 const record = value => value && typeof value === "object" && !Array.isArray(value);
@@ -200,7 +201,8 @@ export function capturePanel({h, t, api, caps, guard, onEvents, errorBox, storag
     }
     if (saved.intent) evidence.append(h("p", {}, saved.operation ? `${t("op_" + saved.operation.status)} ` : t("capture_unknown"),
       saved.intent.operation_id ? h("a", {href: `#/op/${saved.intent.operation_id}`}, saved.intent.operation_id) : null,
-      saved.operation?.status_reason ? ` · ${saved.operation.status_reason}` : ""));
+      saved.operation?.status_reason ? ` · ${saved.operation.status_reason}` : "",
+      completedEffectsNotice(saved.operation, {h, t})));
     if (saved.result) evidence.append(h("p", {class: "pre"}, t("capture_saved"), " ", `${saved.result.artifact_id} · r${saved.result.revision} · ${saved.result.digest}`));
     update();
   }

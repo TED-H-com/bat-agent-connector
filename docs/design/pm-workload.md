@@ -76,11 +76,15 @@ Maintainer work; future repair exclusions require trusted maintenance lineage.
 
 Only server-owned PM run/session bindings justify excluding PM activity. A
 verified task result may establish that its unloaded/not-streaming session or
-twice-enumerated-gone session is retained historical work. The observed test
-commit/tree and reviewer commit/tree must match, and unknown command effects
-remain blockers. Session idle, no tab, no tokens, a checked task list, work-item
-approval, archive, or an existing worktree alone do not prove completed work.
-Manual resources are read only. No worktree cleanup is needed to observe them.
+twice-enumerated-gone session is retained historical work. A linked `done` task
+is verified when the latest trusted-runner result observed for it exited 0 on
+its recorded full `verification_commit` and `verification_tree`; this is how
+tasks finish today, without a reviewer. A task from an earlier release that has
+a reviewer commit/tree also needs a passed review of that same commit and tree.
+Unknown command effects remain blockers. Session idle, no tab, no tokens, a
+checked task list, work-item approval, archive, or an existing worktree alone do
+not prove completed work. Manual resources are read only. No worktree cleanup is
+needed to observe them.
 
 `outside_scope` explicitly includes manual sessions unavailable to enumeration,
 other adapters, background Git activity and unlinked remote work. It never

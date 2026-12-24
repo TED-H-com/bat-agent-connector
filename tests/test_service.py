@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 
 import pytest
 
 from bat_agent_connector import service
 from bat_agent_connector.config import SafetyConfig
-from bat_agent_connector.errors import WriteRefused
+from bat_agent_connector.errors import ConnectionLost, WriteRefused
 from bat_agent_connector.safety import Audit, audit_path
 from tests.conftest import adopt, controller_scope
 from tests.mockbat import TOKEN
@@ -107,6 +108,63 @@ async def test_session_wait_event_and_idle(fleet_factory, mock):
     assert r["status"] == "event" and r["event"] == "agent:turn-end"
     r = await service.session_wait(f, "h1", "sess-codex-0002", timeout_s=1)
     assert r["status"] == "timeout"
+    await f.close()
+
+
+async def test_session_wait_rides_out_failed_reconnects(fleet_factory, mock, monkeypatch):
+    async def no_pause(delay):
+        await asyncio.sleep(0)
+
+    monkeypatch.setattr("bat_agent_connector.client._retry_pause", no_pause)
+    f = fleet_factory()
+
+    async def interrupt():
+        loop = asyncio.get_running_loop()
+        until = loop.time() + 30
+        # The wait has subscribed and read the session's meta and state; the last reply is already on the wire.
+        while "claude:get-session-state" not in mock.channels():
+            assert loop.time() < until, f"the wait did not start within 30 s (host saw {mock.channels()})"
+            await asyncio.sleep(0.01)
+        before = set(mock.conns)
+        mock.silent_auth_closes = 2  # the next two connections end before the host answers
+        await mock.drop_all()
+        # Broadcast only once the client has authenticated again after both silent closes.
+        until = loop.time() + 30
+        while mock.silent_auth_closes or not mock.conns - before:
+            assert loop.time() < until, (
+                f"no new authenticated connection within 30 s (silent closes left: {mock.silent_auth_closes}, "
+                f"accepted connections: {mock.connections}, authenticated: {len(mock.conns - before)})")
+            await asyncio.sleep(0.01)
+        await mock.broadcast("agent:turn-end", {"sessionId": "sess-codex-0002"})
+
+    t = asyncio.create_task(interrupt())
+    r = await service.session_wait(f, "h1", "sess-codex-0002", timeout_s=30)
+    await t
+    assert r["status"] == "event" and r["event"] == "agent:turn-end"
+    assert mock.silent_auth_closes == 0  # both failed attempts came before the one that connected
+    await f.close()
+
+
+async def test_session_wait_stops_reconnecting_at_its_own_timeout(fleet_factory, mock, monkeypatch):
+    async def short_pause(delay):
+        await asyncio.sleep(min(delay, 0.05))
+
+    monkeypatch.setattr("bat_agent_connector.client._retry_pause", short_pause)
+    f = fleet_factory()  # the reconnect grace keeps its default of 120 s
+
+    async def take_down():
+        await asyncio.sleep(0.2)
+        mock.silent_auth_closes = 10**6
+        await mock.drop_all()
+
+    t = asyncio.create_task(take_down())
+    started = time.monotonic()
+    with pytest.raises(ConnectionLost):
+        await service.session_wait(f, "h1", "sess-codex-0002", timeout_s=1)
+    await t
+    grace = f.client("h1").host.reconnect_grace_s
+    elapsed = time.monotonic() - started
+    assert grace >= 120 and elapsed < grace / 2, f"reconnecting ended after {elapsed:.1f} s (grace {grace} s)"
     await f.close()
 
 

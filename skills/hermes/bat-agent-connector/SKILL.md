@@ -1,7 +1,7 @@
 ---
 name: bat-agent-connector
-description: Use this when you need to check on, read, wait for, or (only when explicitly enabled and asked) nudge Claude Code / Codex agent sessions running in Better Agent Terminal (BAT), or fan a project plan out into parallel BAT worktree sessions.
-version: 0.2.20
+description: Use this when you need to check on, read, wait for, or (only when explicitly enabled and asked) nudge Claude Code, Codex, Antigravity or Grok sessions running in Better Agent Terminal (BAT), or fan a project plan out into parallel BAT worktree sessions.
+version: 0.2.21
 license: MIT
 metadata:
   workflow_version: "2026-10-18.2"
@@ -11,9 +11,9 @@ metadata:
   generator_version: "1"
   adapter: "hermes"
   canonical_source: "skills/bat-agent-connector/SKILL.md"
-  canonical_sha256: "c626a89308b725245aab9e759d6b590de8254253957c8aeb0d2e56a677db9a7e"
+  canonical_sha256: "0bc7683e30ee19de555818078e21a2274ddc04f89346191ca4429ce8474cb9d5"
   hermes:
-    tags: [bat, better-agent-terminal, claude-code, codex, mcp, supervision, worktree, orchestration]
+    tags: [bat, better-agent-terminal, claude-code, codex, antigravity, grok, mcp, supervision, worktree, orchestration]
     category: autonomous-ai-agents
     related_skills: [claude-code, codex]
 ---
@@ -64,6 +64,15 @@ may still expose direct Fleet tools that do not enforce API principal scopes.
    a short or empty page is not the end. Look up the original operation this way after a lost reply;
    replay only the identical request with the original key and actor to recover its receipt. Never use a new key,
    restart a session, or clear a claim to resolve an uncertain result. Preserve reserved IDs and external refs.
+   On failure, check `completed_effects` for confirmed results, including those within the failed step.
+   A host write counts after explicit acceptance or when a successful step accepts an otherwise
+   unclassified valid reply. A read-back settlement adds `reconciled`. The list can be incomplete.
+   A missing name or field proves nothing. Starting again with a new key may repeat an action.
+   Resends, retries and cleanup never consult this list.
+   失敗時請查看 `completed_effects` 內各步驟已確認的結果。主機寫入須明確獲接受，或由成功的步驟
+   接受未另行判定的有效回覆。清單可能不完整，缺少名稱或欄位不能證明動作未發生。以新 key
+   重新開始可能重複執行。重送、重試與清理都不讀取清單。
+   Keep the original ID and key and inspect the saved operation before deciding what to do.
    An operation that succeeded with `external_refs.audit_results` / `AUDIT_RESULT_WRITE_FAILED` is still
    the original accepted effect. Do not send it again. Read the warning and repair the audit storage.
    The Connector explicitly checks the effect's transport signal at each audit site; a recovery fence
@@ -1283,6 +1292,7 @@ attempt. The server assigns `message_id` as `batc-<operation_id>`; do not send
 `queue` or `message_id`. Read the queue with
 `pm_work_inputs_list(workspace_id, work_item_id, attempt_id?, after?, limit?)`
 or `GET /api/v1/pm/workspaces/{workspace_id}/work/{work_item_id}/inputs`.
+Claude, Antigravity and Grok support follow-up when the exact user echo identifies the turn.
 A Codex work session is refused with `PM_WORK_CODEX_FOLLOW_UP_UNSUPPORTED`.
 If a receipt stays `unknown`, reconcile that same operation with `operation_resume`
 or `POST /api/v1/operations/{operation_id}/resume`. Never resend it and never
@@ -1290,7 +1300,7 @@ mint a new message id for it. Cancel applies only while the receipt is `queued`.
 
 ## Concept
 
-- **BAT** (Better Agent Terminal, github.com/tony1223/better-agent-terminal) runs agent sessions (Claude Code or Codex)
+- **BAT** (Better Agent Terminal, github.com/tony1223/better-agent-terminal) runs agent sessions (Claude Code, Codex, Antigravity or Grok)
   on one or more **hosts**. Sessions live in **workspaces** (a project folder). A session can be **loaded** (live in
   the host runtime), **streaming** (working on a turn), or **blocked** on a question (`pending`: ask-user or permission).
 - This connector is unofficial. It reaches hosts over BAT's remote protocol through the MCP server `bat`
@@ -1321,7 +1331,16 @@ and `inventory_session` for observation, `work_status` for task detail and centr
 `operation_submit` actions such as `session.start`, `session.send`, `session.answer`, `session.interrupt` and `session.permissions`
 only when allowed in capabilities. The central `session_relay`, `fanout_plan_session` and
 `fanout_from_plan` and `session_failover` adapters also retain this principal. Preserve their operation IDs and keys.
-Central `session_read` and `session_wait` require observe and remain available with `--read-only`.
+Central `session_read`, `session_wait` and `session_placement_get` require observe and remain available with `--read-only`.
+When `features.session_placement.version == 1`, use `session_placement_get(host, session_id)`
+only on explicit request with the exact observed pair. It checks registrations in the
+configured profile. Present all matches equally. Only an available, unregistered result
+establishes that the scan found none there. Registration cannot prove a window or agent
+is active, grant control or focus a window.
+
+僅在使用者要求時，以已觀測的完整主機與會話識別碼查詢此連線設定的註冊位置。
+列出所有符合項目。只有查詢成功且查無註冊才能回報沒有符合項目。
+結果無法證明視窗或 Agent 的狀態，也不提供控制或聚焦權限。
 `session_record_verification` records external testimony through the same central principal;
 Connector-only labels use `operation_submit(action="session.labels.set", ...)` with manage scope.
 `worktree_merge` also uses the central principal and requires integrate scope plus the configured
@@ -1352,7 +1371,7 @@ For a permission change, submit `session.permissions` with the exact host/sessio
 `params={mode: "default" | "allow_all"}`. `allow_all` bypasses ordinary approval prompts and
 still requires the host policy and confinement checks to permit it. Keep the same key and
 operation ID after an unknown result: Codex's sandbox and approval settings have separate
-receipts, and success for one does not prove the other. A Claude turn-in-flight refusal does
+receipts, and success for one does not prove the other. A turn-in-flight refusal for Claude, Antigravity or Grok does
 not queue a later change. Once idle, make an authorized new request with a new key. Historical
 deferred flags are not authority to apply a setting under a new caller or session incarnation.
 
@@ -1362,6 +1381,7 @@ deferred flags are not authority to apply a setting under a new caller or sessio
 | Host health and counts | `host_status(host)` | `batc status HOST` |
 | Workspaces | `workspaces_list(host?)` | `batc workspaces [HOST]` |
 | Sessions, newest activity first | `sessions_list(host?, workspace?, agent?, active_within_hours?)` | `batc sessions [HOST] --active-within 24` |
+| Check registrations | `session_placement_get(host, session_id)` | MCP or Dashboard |
 | Read recent messages | `session_read(host, session_id, last_n, offset, after?)` | `batc read HOST SID -n 20 [--after MARKER]` |
 | Wait for turn end / question | `session_wait(host, session_id, timeout_s, after?)` | `batc wait HOST SID --timeout 600 [--after MARKER]` |
 | Worktree state / diff | `worktree_status(host)`, `session_worktree_status(host, session_id, include_diff)` | `batc worktrees HOST`, `batc wt-status HOST SID --diff` |
@@ -1440,7 +1460,14 @@ Read `workspaces_list(host)` (observe) and select the exact host/workspace. Use
 `operation_submit(action="session.start", target={host, workspace}, params={agent, prompt, model?, title?},
 idempotency_key, confirm=true)` or the advertised `session_start` adapter with the same key.
 The CLI is `batc start HOST WORKSPACE --prompt TEXT --key KEY --confirm`. Preserve the original
-prompt; omit it for a prompt-free session. Claude/Codex options follow the discovered schema.
+prompt; omit it for a prompt-free session. Follow the discovered schema. For Antigravity (`agy`) and Grok (`grok`),
+the selected host must offer the exact preset and have the program installed. `AGENT_NOT_OFFERED`
+and `AGENT_NOT_INSTALLED` mean no start was sent. A failed discovery read also blocks the start.
+`START_SESSION_MISMATCH` keeps the session without sending the prompt. Inspect the original
+operation before taking any further action. For batches and maintenance repairs with these
+programs, the host must advertise `agentTurnIds`. Otherwise the child fails before preparation
+with `AGENT_TURN_IDS_NOT_OFFERED`. Claude children need `claudeTurnIds` in the same way and otherwise
+fail with `CLAUDE_TURN_IDS_NOT_OFFERED`. Start the package as a single session or choose Codex.
 The new session uses an independent worktree; `use_worktree=false` is refused. Do not supply a
 session ID, task ID or local cwd, or move work to another host implicitly.
 
@@ -1464,7 +1491,7 @@ Preserve the original send's `turn_marker` as `after` for both reads and waits. 
 `status=timeout` only ends the wait; it does not interrupt work or prove completion. Client
 cancellation releases only the observer. Revocation, overload or a transport deadline is a
 read failure, not evidence that the remote session stopped. Manual/unknown sessions can be
-read, but observation grants no write authority. Inspect turn attribution: Claude queued
+read, but observation grants no write authority. Inspect turn attribution: queued Claude, Antigravity and Grok
 output needs its boundary; Codex timestamp fallback remains weaker evidence.
 
 ## Legacy operator reference: supervising running sessions
@@ -1517,7 +1544,7 @@ or the target is read-only (`no_session` / `read_only`), retry with `start_if_mi
 session in its own worktree with the same text. If the target is busy or quota-stopped use `fanout_plan_session`
 instead, wait, then `fanout_from_plan` on the planner. It stops the managed planner only with `confirm=true`
 after every planned task starts. Refused or incomplete fan-out keeps the planner loaded for retry; its worktree
-always stays for `batc resource-cleanup`. After a relay or send, pass its `turn_marker` as `after=` to `session_wait` and `session_read`. For Claude, this matches BAT's exact echo ID. Check `turn_phase` and `turn_attribution`; queued output stays unconfirmed until the previous-turn boundary is observed. BAT Codex currently uses a weaker timestamp fallback, so do not claim its output is definitively tied to the send.
+always stays for `batc resource-cleanup`. After a relay or send, pass its `turn_marker` as `after=` to `session_wait` and `session_read`. For Claude, Antigravity and Grok, this matches BAT's exact echo ID. Check `turn_phase` and `turn_attribution`; queued output stays unconfirmed until the previous-turn boundary is observed. BAT Codex currently uses a weaker timestamp fallback, so do not claim its output is definitively tied to the send.
 Read the session's
 last `BAT-STATUS:` line: MILESTONE → report, CONTINUE → nudge (`session_continue`), NEED-<HUMAN> → ask the human.
 
@@ -1561,18 +1588,21 @@ the existing artifact review and integration flow.
    uses `default` unless a verified host account supports `acceptEdits`; BAT's acceptEdits file callback has no path
    check. Existing approvals and shell commands may still permit outside writes. Codex `workspace-write/on-request`
    records options, with live enforcement unverified until W12. A host account covers only its declared roots.
+   Confined Antigravity and Grok starts require a verified host account. Each program decides when to
+   ask for approval. The session mode controls how BAT answers. It cannot force a prompt.
+   受限的 Antigravity 與 Grok 必須使用已查核的主機帳號。代理程式自行決定何時詢問，模式只控制 BAT 如何回應。
    Never request raises for a confined session, call allow-all/bulk/deferred raises, or use `dont_ask_again` or an
    ExitPlanMode allow to remove its limits. Never approve a write to a person's protected roots. If tests are blocked,
    report the exact limitation; do not change host policy, Task Service engine or recipes. Existing running sessions
    retain their recorded level; inspect current verification for drift.
    For a new start, read capabilities `hosts[].confinement.host_account.start_effect` and `reason`.
    `recheck` runs a fresh check at start; `fallback_default` uses plain default for confined Claude (also the
-   undeclared-account path), and `refused` blocks Claude and Codex. Never treat every non-verified status as blocked.
+   undeclared-account path), and `refused` blocks all starts. Neither fallback permits confined Antigravity or Grok.
    Host-account verification requires an operator-declared trusted auditor `check_ssh_alias`, a different `check_uid`
    and `bat_account`; the checker never logs in as BAT. `check_channel_untrusted` means fallback_default, not verified.
-   The pre-interpreter closure gate must pass; an unknown layout or incomplete proof uses default.
+   An unknown interpreter layout or incomplete proof leaves confined Claude at default.
    The verdict assumes no hostile BAT-UID process during the check; ptrace_scope is evidence, not isolation.
-   完整 closure gate 未通過就用 default；查核假設沒有同 UID 惡意程序，不把 ptrace_scope 說成隔離。
+   完整 closure gate 未通過時受限 Claude 用 default；查核假設沒有同 UID 惡意程序，不把 ptrace_scope 說成隔離。
    No trusted channel: use Claude default; do not ask to enable acceptEdits or create an auditor/sudo rule yourself.
    沒有可信 auditor 通道時，受限 Claude 用 default；同帳號登入回報的 verified 不算證據，也不自行改 SSH／sudo 設定。
 7. `START_IN_PROGRESS`: another process is starting this session; read it back later, do not retry blindly.
@@ -1629,7 +1659,7 @@ item is done.
 1. Read the project plan. Split it into tasks that can run **independently** (different files/modules, no ordering
    dependency). `batc fanout PLAN.md` prints a first split with ready-made task prompts; edit it, keep tasks small.
 2. Check capacity: `worktree_status(host)` and the per-host cap (default 4 concurrent orchestrated sessions).
-3. For each task: `session_start(host, workspace, agent="claude"|"codex", prompt=<task prompt>, confirm=true)`. Each
+3. For each task: `session_start(host, workspace, agent="claude"|"codex"|"agy"|"grok", prompt=<task prompt>, confirm=true)`. Each
    session gets its own worktree and branch `bat/worktree-<id>` (BAT chooses the name). Record session ids.
 4. Monitor: `sessions_list(host, workspace)` and `session_wait(host, sid, timeout_s=...)`. Handle questions as in the
    vibe-partner workflow.
@@ -1717,7 +1747,7 @@ an independent record, not a replay guarantee. Read-only MCP installations omit 
 - **Permissions**: answer one fixed pending prompt through `session.answer`, and use `session.permissions`
   for an explicit mode change when authorized. For multiple prompts use the reviewed bulk workflow below;
   apply without its fixed preview and explicit selection refuses with `BULK_PREVIEW_REQUIRED`.
-  Claude must be idle; a running turn is not an automatic deferred request. Codex changes apply from its next turn.
+  Claude, Antigravity and Grok must be idle. Changes apply immediately. Codex applies changes on its next turn.
   For confined sessions, never request a raise, persistent approval or
   mode-widening ExitPlanMode answer for them; report blocked tests with their confinement evidence.
 

@@ -13,6 +13,7 @@ from importlib import resources
 from . import (
     artifacts,
     checkpoints,
+    confinement,
     native_carrier,
     registry,
     resource_policy,
@@ -20,6 +21,7 @@ from . import (
     task_control,
     work_items,
 )
+from .agent_kinds import PRESETS, SESSION_KINDS, UNLISTED_AGENT
 from .operations import RERUN, ActionDef, AmbiguousOutcome, NeedsAttention, OperationError, StepFailed
 
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -127,8 +129,8 @@ def admit(ops, principal, target, params, pre):
             or type(pre["repository_id"]) is not int or pre["repository_id"] <= 0
             or not isinstance(pre["binding_digest"], str) or not DIGEST.fullmatch(pre["binding_digest"])):
         raise OperationError("INVALID_PARAMS", "full source SHA, repository ID and binding digest required", 422)
-    if not isinstance(params.get("agent", "claude"), str) or params.get("agent", "claude") not in {"claude", "codex"}:
-        raise OperationError("INVALID_PARAMS", "agent must be claude or codex", 422)
+    if params.get("agent", "claude") not in SESSION_KINDS:
+        raise OperationError("INVALID_PARAMS", UNLISTED_AGENT, 422)
     for key, limit in (("prompt", 12000), ("title", 256), ("model", 256)):
         if key == "prompt" or key in params:
             if not isinstance(params.get(key), str) or not params[key].strip() or len(params[key]) > limit:
@@ -213,10 +215,22 @@ def receipt(ctx, name):
     return json.loads(row[0]) if row else None
 
 
+def _requires_turn_ids(ctx):
+    from . import pm_execution_runtime, pm_maintenance_repair_runtime
+
+    # Validate both private relations, including any unproven claim.
+    batch = pm_execution_runtime.relation(ctx.service, ctx.op)
+    repair = pm_maintenance_repair_runtime._parent_for_execution(ctx.service, ctx.op)
+    return batch is not None or repair is not None
+
+
 async def resolve(ctx):
     from .pm_package_handoff import guard as pm_guard
     pm_guard(ctx)
     project_context(ctx.service, ctx.target, ctx.params, ctx.preconditions, operation_id=ctx.operation_id)
+    agent = ctx.params.get("agent", "claude")
+    await confinement.guard_start_agent(ctx.service.context["fleet"], ctx.target["host"], agent, PRESETS[agent, False],
+                                        operation=True, continuation=True, require_turn_ids=_requires_turn_ids(ctx))
     selected = await source_preview(ctx.service, {**ctx.target, "source_ref": ctx.params["source_ref"]})
     if selected["source_sha"] != ctx.params["source_sha"]:
         raise StepFailed("REPOSITORY_REF_CHANGED", "selected published head changed")
@@ -283,7 +297,7 @@ async def host_call(ctx, plan, phase):
         ctx.require_controller()
     token = checkpoints._LOCKED_CHECK.set(None if phase.startswith("read.") else check)
     try:
-        result = json.loads(await runner.run(ctx.target["host"], "python3 -c " + shlex.quote(source) + " " + shlex.quote(arg),
+        result = json.loads(await runner.run(ctx.target["host"], "python3 -I -S -B -c " + shlex.quote(source) + " " + shlex.quote(arg),
                                             timeout_s=plan["config"]["sync"]["fetch_timeout_s"]))
     finally:
         checkpoints._LOCKED_CHECK.reset(token)
@@ -291,6 +305,7 @@ async def host_call(ctx, plan, phase):
         if result["error"] == "REPOSITORY_HOST_UNCERTAIN":
             raise AmbiguousOutcome("published repository host effect is unproven")
         raise NeedsAttention(result["error"], "published repository carrier requires review")
+    native_carrier.report_preparation(plan, phase, result["result"])
     return result["result"]
 
 

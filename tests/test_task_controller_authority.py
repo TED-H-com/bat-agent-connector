@@ -235,18 +235,6 @@ def test_generic_operation_binding_is_not_a_task_binding(journal):
     assert task_control.check_binding(context) is None
 
 
-def test_failover_commands_keep_original_authority(journal):
-    task = submit(journal)
-    journal.change(task["task_id"], "dispatching")
-    journal.change(task["task_id"], "accepted", fields={"session_id": "lead"})
-    journal.change(task["task_id"], "running")
-    journal.change(task["task_id"], "quota_limited")
-    with ca.use(task_control.authority(task), journal):
-        first, handoff = journal.reserve_failover(task["task_id"], "lead", "successor")
-    assert json.loads(first["controller_authority"]) == task_control.authority(task)
-    assert json.loads(handoff["controller_authority"]) == task_control.authority(task)
-
-
 def test_task_cannot_capture_another_journals_controller(journal, tmp_path):
     other = Journal(tmp_path / "other.db")
     try:

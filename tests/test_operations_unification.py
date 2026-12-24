@@ -1169,17 +1169,9 @@ async def test_a07_other_controls_refuse_pause_while_waiting_for_session_lock(ow
     assert d.journal.get(tid) == paused
 
 
-async def test_a07_approve_pending_deferred_raise_and_relay_do_not_jump_pause(owned, mock):
+async def test_a07_relay_does_not_jump_pause(owned, mock):
     d, tid = owned
     d.journal.pause(tid)
-    mock.states[SID]["pendingPermission"] = {"toolUseId": "permission-1", "toolName": "Bash", "input": {}}
-    registry.update("h1", SID, permission_raise_pending="allow_all")
-    with pytest.raises(WriteRefused, match="LEGACY_PERMISSION_RAISE_DISABLED"):
-        await lifecycle.approve_pending(d.fleet, "h1", confirm=True)
-    result = await lifecycle._raise_deferred(d.fleet, "h1", False)
-    assert result[0]["error_code"] == "LEGACY_PERMISSION_RAISE_DISABLED"
-    assert registry.get("h1", SID)["permission_raise_pending"] == "allow_all"
-    assert not writes(mock)
     with pytest.raises(TaskControlRefused, match="TASK_PAUSED"):
         await lifecycle.session_relay(d.fleet, "h1", "a request", session_id=SID, confirm=True, dry_run=False)
     assert not writes(mock)
@@ -2600,18 +2592,16 @@ async def test_a07_genuine_verifier_error_still_needs_ted(owned, mock, monkeypat
     assert d.journal.events(tid)[-1]["kind"] == "verification_error"
 
 
-@pytest.mark.parametrize("role", ["lead", "reviewer"])
 @pytest.mark.parametrize("control", ["pause", "version", "owner", "binding"])
-async def test_a07_tick_start_control_refusal_preserves_task_control(owned, mock, monkeypatch, role, control):
+async def test_a07_tick_start_control_refusal_preserves_task_control(owned, mock, monkeypatch, control):
     """A07: start adapters must not turn a pre-frame control refusal into an uncertain task."""
     d, tid = owned
     configure_verification_tick(d, tid, monkeypatch)
-    if role == "lead":
-        d.journal.db.execute("UPDATE tasks SET state='queued',session_id=NULL WHERE task_id=?", (tid,))
+    d.journal.db.execute("UPDATE tasks SET state='queued',session_id=NULL WHERE task_id=?", (tid,))
     entered, release = asyncio.Event(), asyncio.Event()
 
     async def starting(task_id):
-        return await d.coordinator._start(d.journal.get(task_id), role=role)
+        return await d.coordinator._start(d.journal.get(task_id))
 
     async def start(task, **kwargs):
         entered.set()
@@ -2637,7 +2627,7 @@ async def test_a07_tick_start_control_refusal_preserves_task_control(owned, mock
         await tick
     result = d.journal.get(tid)
     assert result["paused"] == current["paused"] and result["control_version"] == current["control_version"]
-    assert result["state"] == ("dispatching" if control == "owner" else "verifying" if role == "reviewer" else "queued")
+    assert result["state"] == ("dispatching" if control == "owner" else "queued")
     assert d.journal.commands(tid)[0]["status"] == ("intent" if control == "owner" else "cancelled")
     assert not writes(mock)
 

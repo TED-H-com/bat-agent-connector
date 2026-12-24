@@ -72,7 +72,7 @@ test('reading summary explains incomplete reasons without alarming partial-histo
     detail: '部分訊息沒有 ID，未計入未讀數。',
   });
   assert.deepEqual(readingSummary(zh, {unread_count: 120, complete: false, incomplete_reasons: ['archive_budget']}), {
-    line: '120+ 則未讀 · 顯示最近 3,000 則訊息',
+    line: '120+ 則未讀 · 較早的訊息未計入',
     detail: '',
   });
   assert.deepEqual(readingSummary(zh, {unread_count: 12, complete: false, incomplete_reasons: ['archive_unconfirmed']}), {
@@ -89,7 +89,7 @@ test('reading summary explains incomplete reasons without alarming partial-histo
     detail: 'Some messages have no ID and are not counted.',
   });
   assert.deepEqual(readingSummary(en, {unread_count: 120, complete: false, incomplete_reasons: ['archive_budget']}), {
-    line: '120+ unread · Showing the latest 3,000 messages',
+    line: '120+ unread · Older messages are not counted',
     detail: '',
   });
   assert.deepEqual(readingSummary(en, {unread_count: 12, complete: false, incomplete_reasons: ['archive_unconfirmed']}), {
@@ -108,7 +108,7 @@ for (const lang of ['en', 'zh-TW'] as const) {
     const summary = (reasons: string[], count = 34) => readingSummary(t,
       {unread_count: count, complete: false, incomplete_reasons: reasons, unindexed_count: 2});
     assert.deepEqual(summary(['archive_budget', 'message_ids']), {
-      line: lang === 'en' ? '34+ unread · Showing the latest 3,000 messages' : '34+ 則未讀 · 顯示最近 3,000 則訊息',
+      line: lang === 'en' ? '34+ unread · Older messages are not counted' : '34+ 則未讀 · 較早的訊息未計入',
       detail: ids,
     });
     assert.deepEqual(summary(['archive_unconfirmed', 'message_ids']), {
@@ -116,7 +116,7 @@ for (const lang of ['en', 'zh-TW'] as const) {
       detail: `${t('conversation_archive_unconfirmed_detail')} ${ids}`,
     });
     assert.equal(summary(['archive_budget'], 0).line,
-      lang === 'en' ? '0+ unread · Showing the latest 3,000 messages' : '0+ 則未讀 · 顯示最近 3,000 則訊息');
+      lang === 'en' ? '0+ unread · Older messages are not counted' : '0+ 則未讀 · 較早的訊息未計入');
   });
   test(`complete and unknown reading counts retain their meaning (${lang})`, () => {
     const t = tr(lang);

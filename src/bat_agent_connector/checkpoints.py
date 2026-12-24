@@ -25,10 +25,9 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable
 
-from bat_agent_connector import hidden_process
-
 from . import artifacts, confinement, orchestrate, registry, resource_policy, service
-from ._bounded import capture
+from ._bounded import PIPE, exchange, process_scope
+from .agent_kinds import PRESETS, SESSION_KINDS, UNLISTED_AGENT
 from .api_auth import Principal
 from .errors import BatError
 from .operations import (
@@ -43,6 +42,7 @@ from .operations import (
 )
 from .redact import redact, redact_secrets
 from .resource_policy import norm
+from .safety import report_effect
 
 SHA = re.compile(r"[0-9a-f]{40}")
 CHECKPOINT_ID = re.compile(r"cp_[0-9a-f]{32}")
@@ -98,61 +98,41 @@ async def _run(argv: tuple[str, ...], timeout_s: float | None = None) -> str:
             return await _run_locked(argv, check, timeout_s)
         finally:
             _LOCKED_CHECK.reset(token)
-    proc = await hidden_process.create_subprocess_exec(*argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     try:
-        out, err = await asyncio.wait_for(capture(proc), timeout_s or GIT_TIMEOUT_S)
+        code, out, err = await exchange(argv, timeout_s=timeout_s or GIT_TIMEOUT_S)
     except asyncio.TimeoutError:
         raise AmbiguousOutcome("git script timed out") from None
     except ValueError:
         raise AmbiguousOutcome("git script output exceeds capture limit") from None
-    if proc.returncode == 255 and argv[0] == "ssh":
+    if code == 255 and argv[0] == "ssh":
         raise AmbiguousOutcome("ssh connection failed")
-    if proc.returncode != 0:
+    if code != 0:
         raise GitCommandFailed(redact((err or out).decode(errors="replace").strip()[-800:]) or "git script failed")
     return out.decode(errors="replace").strip()
 
 
 async def _run_locked(argv, check, timeout_s):
     """Keep the host's directory flock while the connector checks BAT; permit only on an explicit reply."""
-    proc = await hidden_process.create_subprocess_exec(*argv, stdin=asyncio.subprocess.PIPE,
-                                               stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-    async def exchange():
-        first = await proc.stdout.readline()
-        if first.strip() == b'{"locked": true}':
-            await check()
-            proc.stdin.write(b'{"proceed": true}\n')
-            await proc.stdin.drain()
+    timeout = timeout_s or GIT_TIMEOUT_S
+    async with process_scope(argv, stdin=PIPE) as proc:
+        async def locked_exchange():
+            first = await proc.stdout.readline()
+            if first.strip() == b'{"locked": true}':
+                await check()
+                return await exchange(proc, timeout_s=timeout, request=b'{"proceed": true}\n')
             proc.stdin.close()
-            return await capture(proc)
-        proc.stdin.close()
-        out, err = await capture(proc)
-        return first + out, err  # a host refusal before the gate, with no mutation
-    try:
-        out, err = await asyncio.wait_for(exchange(), timeout_s or GIT_TIMEOUT_S)
-    except asyncio.TimeoutError:
-        proc.stdin.close()
-        if proc.returncode is None:
-            proc.kill()
-        with contextlib.suppress(ValueError):
-            await capture(proc)
-        raise AmbiguousOutcome("locked git script timed out") from None
-    except ValueError:
-        proc.stdin.close()
-        if proc.returncode is None:
-            proc.kill()
-        with contextlib.suppress(ValueError):
-            await capture(proc)
-        raise AmbiguousOutcome("locked git script output exceeds capture limit") from None
-    except BaseException:
-        proc.stdin.close()
-        if proc.returncode is None:
-            proc.kill()
-        with contextlib.suppress(ValueError):
-            await capture(proc)
-        raise
-    if proc.returncode == 255 and argv[0] == "ssh":
+            code, out, err = await exchange(proc, timeout_s=timeout)
+            return code, first + out, err  # a host refusal before the gate, with no mutation
+
+        try:
+            code, out, err = await asyncio.wait_for(locked_exchange(), timeout)
+        except asyncio.TimeoutError:
+            raise AmbiguousOutcome("locked git script timed out") from None
+        except ValueError:
+            raise AmbiguousOutcome("locked git script output exceeds capture limit") from None
+    if code == 255 and argv[0] == "ssh":
         raise AmbiguousOutcome("ssh connection failed during locked check")
-    if proc.returncode != 0:
+    if code != 0:
         raise GitCommandFailed(redact((err or out).decode(errors="replace").strip()[-800:]) or "locked git script failed")
     return out.decode(errors="replace").strip()
 
@@ -426,8 +406,8 @@ def _admit_continue(ops: OperationService, principal: Principal, target: dict, p
         raise OperationError("INVALID_PARAMS", f"instructions must be 1-{MAX_INSTRUCTIONS} characters", 422)
     if refs and len(_input_instructions(ops.db, text, refs)) > service.MAX_PROMPT_CHARS - 1500:
         raise OperationError("INVALID_PARAMS", "instructions and input manifest exceed the prompt limit", 422)
-    if params.get("agent", "claude") not in {"claude", "codex"}:
-        raise OperationError("INVALID_PARAMS", "agent must be claude or codex", 422)
+    if params.get("agent", "claude") not in SESSION_KINDS:
+        raise OperationError("INVALID_PARAMS", UNLISTED_AGENT, 422)
     if not (cp["workspace_id"] or cp["workspace_name"]):
         raise OperationError("NO_WORKSPACE", "the checkpoint's session has no BAT workspace to start the new "
                              "session in", 409)
@@ -556,7 +536,7 @@ async def start_in_worktree(ctx: OpContext, *, host: str, workspace: str, agent:
 
     ``verify.start``: BAT itself sees the folder at ``head`` (a step, so a replay after the agent committed returns
     this result instead of checking a moved HEAD). ``session.start``: started again only when read-back proves
-    the start frame did not leave. ``send``: settled from the turn record (Claude) or the transcript line starting with
+    the start frame did not leave. ``send``: settled from the turn record (sidecar) or the transcript line starting with
     ``marker`` (Codex), never sent twice."""
     ops = ctx.service
     fleet = ops.context["fleet"]
@@ -588,6 +568,8 @@ async def start_in_worktree(ctx: OpContext, *, host: str, workspace: str, agent:
                 _start_frame_check=frame_check, _creation_fields=creation_fields,
                 _on_reservation=record_reservation if creation_fields is not None else None)
         except confinement.ConfinementRefused as exc:
+            if exc.code in {"AGENT_NOT_OFFERED", "AGENT_NOT_INSTALLED", "AGENT_TURN_IDS_NOT_OFFERED"}:
+                raise  # Final refusal, even if the offer changed after preparation.
             if (exc.sent is False or exc.code in confinement.START_IDENTITY_MISMATCH_CODES
                     or exc.code in {"CONFINEMENT_MISMATCH", "CONFINEMENT_START_UNSETTLED", "START_IN_PROGRESS"}):
                 raise NeedsAttention(exc.code, str(exc)) from exc
@@ -636,7 +618,7 @@ async def start_in_worktree(ctx: OpContext, *, host: str, workspace: str, agent:
                 # Older in-flight rows omitted cwd; the durable start request
                 # still records the exact folder passed to BAT.
                 confinement.guard_start_cwd({"cwd": entry.get("cwd") or _request.get("cwd")}, meta)
-                confinement.guard_start_cwd({"cwd": worktree}, meta)
+                confinement.guard_start_cwd({"cwd": worktree}, meta, agent=agent)
             except confinement.ConfinementRefused as exc:
                 if exc.code in confinement.START_IDENTITY_MISMATCH_CODES:
                     registry.update(host, sid, error_code=exc.code)
@@ -672,7 +654,13 @@ async def start_in_worktree(ctx: OpContext, *, host: str, workspace: str, agent:
 
     async def send() -> dict:
         if before_first_send is not None:
-            await before_first_send(sid, text)
+            try:
+                await before_first_send(sid, text)
+            except (NeedsAttention, OperationError, confinement.ConfinementRefused, StepFailed) as exc:
+                # The capture only reads and records; it refused before any frame of this step left. The
+                # instruction was not sent: fail final with that proven outcome, never leave it uncertain.
+                raise StepFailed(exc.code, getattr(exc, "message", None) or str(exc),
+                                 response={"message_id": mid, "accepted": False}) from exc
         r = await service.session_send(fleet, host, sid, text, confirm=True, message_id=mid,
                                        tool="api:" + ctx.actor, retry_on_disconnect=False,
                                        ensure_loaded=frame_check is None, before_invoke=final_check,
@@ -680,7 +668,7 @@ async def start_in_worktree(ctx: OpContext, *, host: str, workspace: str, agent:
         return {"message_id": mid, "accepted": r.get("accepted"), "turn_marker": r.get("turn_marker")}
 
     async def resend(_request: dict) -> dict | None:
-        if registry.get_turn(host, sid, mid):  # recorded once BAT accepted this clientMessageId (Claude)
+        if registry.get_turn(host, sid, mid):  # recorded once the sidecar accepted this clientMessageId
             return {"message_id": mid, "accepted": True, "turn_marker": mid}
         # Codex has no turn record: the first instruction is in the transcript when it starts with the marker.
         read = await service.session_read(_read_fleet(ops), host, sid, last_n=10)
@@ -712,7 +700,12 @@ async def _run_continue(ctx: OpContext) -> dict:
     ops = ctx.service
     fleet = ops.context["fleet"]
     runner = ops.context["git_runner"]
+    from .delivery import _has_step
     cp = get(ops.db, ctx.target["checkpoint_id"])
+    agent = ctx.params.get("agent", "claude")
+    if not _has_step(ctx, "worktree.prepare"):
+        await confinement.guard_start_agent(fleet, cp["host"], agent, PRESETS[agent, False],
+                                            operation=True, continuation=True)
     refs = artifacts.continuation_refs(ops, cp, ctx.params)
     digest = artifacts.input_manifest(cp, ctx.params, ctx.preconditions, refs)
 
@@ -765,7 +758,10 @@ async def _run_continue(ctx: OpContext) -> dict:
                 raise StepFailed(code, PREPARE_REFUSALS.get(code, f"{code} {detail}".strip()))
         if len(lines) < 2 or not SHA.fullmatch(lines[-2]):
             raise StepFailed("GIT_FAILED", "the worktree script did not report its HEAD")
-        return {"head": lines[-2], "dirty": int(lines[-1]) if lines[-1].isdigit() else -1}
+        dirty = int(lines[-1]) if lines[-1].isdigit() else -1
+        if dirty >= 0:
+            report_effect("git:worktree-add")
+        return {"head": lines[-2], "dirty": dirty}
 
     async def reprepare(_request: dict) -> dict:
         return RERUN  # the script is idempotent: it finds the clone and worktree it made and reports them
@@ -785,7 +781,6 @@ async def _run_continue(ctx: OpContext) -> dict:
         if refs or ctx.preconditions.get("expected_source_head_sha") or ctx.params.get("work_item_id"):
             await artifacts.dispatch_guard(ctx, cp, dest, worktree, branch, refs)
 
-    agent = ctx.params.get("agent", "claude")
     marker = prompt_marker(cp, ctx.operation_id)
     instructions = _input_instructions(ops.db, ctx.params["instructions"], refs)
     if refs and len(instructions) > service.MAX_PROMPT_CHARS - 1500:

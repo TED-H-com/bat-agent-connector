@@ -29,7 +29,6 @@ from bat_agent_connector.pm_attempt_results import (
     canonical_digest_bytes,
     collect_changes_summary,
     collect_head_observation,
-    compute_digest,
     receipts,
     record_receipt,
 )
@@ -195,7 +194,7 @@ def _set_turn_messages(
     }
 
 
-def test_schema_idempotent_no_user_version_and_append_only_triggers(start_ready):
+def test_schema_idempotent_no_user_version_and_append_only_triggers(start_ready, monkeypatch):
     ops = start_ready["d"].ops
     db = ops.db
     before_ver = db.execute("PRAGMA user_version").fetchone()[0]
@@ -226,6 +225,10 @@ def test_schema_idempotent_no_user_version_and_append_only_triggers(start_ready)
         "turn_attribution": None,
         "boundary": "turn_done",
     }
+    def unexpected_probe(db):
+        pytest.fail("Writing a receipt must not recheck schema installation")
+
+    monkeypatch.setattr(pm_attempt_results, "installed", unexpected_probe)
     stored, inserted = record_receipt(
         ops.journal,
         workspace_id=start_ready["workspace_id"],
@@ -503,14 +506,6 @@ def test_deterministic_canonical_digest_bytes_vector():
         b'],"turn_marker":"batc-op_11111111111111111111111111111111"}'
     )
     assert b1 == expected_bytes
-    d1 = compute_digest(
-        source_key="bat:h1:sess-0001",
-        source_generation="0123456789abcdef0123456789abcdef:1790000000.0",
-        turn_marker="batc-op_11111111111111111111111111111111",
-        last_message_id="m-asst-1",
-        turn_items=raw_items,
-    )
-    assert d1 == "sha256:b941973cd7876867ca83e4846d150102bd2a1ce9f32979cb466f576466fa0d0c"
 
 
 async def test_same_position_different_digest_stores_both_and_respects_decoder_version(start_ready, mock):
@@ -975,3 +970,46 @@ async def test_inventory_after_refresh_hook_lifecycle_error_budget_and_unreachab
         mock.handlers.pop("workspace:load", None)
     assert res3.get("reachable") is False
     assert called_on_unreachable is False
+
+
+async def test_receipt_digest_uses_entire_paged_turn(start_ready, mock):
+    att = await _start_managed_attempt(start_ready, mock, key="long-turn")
+    sid = att["session_id"]
+    mock.paged_sessions.add(sid)
+    items = [{"id": str(i), "role": "assistant", "content": f"reply {i}"} for i in range(245)]
+    _set_turn_messages(mock, sid, att["turn_marker"], extra_items=items)
+    collector = start_ready["d"].result_collector
+    assert len(await collector.collect_host("h1")) == 1
+    digested = json.loads(collector.last_digest_bytes)["turn_items"]
+    assert [m["id"] for m in digested] == [str(i) for i in range(245)] + ["m-asst-1"]
+
+
+async def test_unreadable_preview_never_becomes_a_fixed_digest(start_ready, mock):
+    att = await _start_managed_attempt(start_ready, mock, key="preview-turn")
+    sid = att["session_id"]
+    mock.paged_sessions.add(sid)
+    _set_turn_messages(mock, sid, att["turn_marker"], assistant_text="a" * 600000)
+    mock.unavailable_rows.add((sid, 1))
+    collector = start_ready["d"].result_collector
+    assert await collector.collect_host("h1") == []
+    assert collector.last_digest_bytes is None
+
+
+@pytest.mark.parametrize("distance", [30, 500, 3500])
+async def test_long_session_receipt_only_needs_current_turn(start_ready, mock, distance):
+    att = await _start_managed_attempt(start_ready, mock, key="recent-turn")
+    sid = att["session_id"]
+    mock.paged_sessions.add(sid)
+    items = [{"id": f"item{i}", "role": "assistant", "content": "progress"} for i in range(distance - 1)]
+    _set_turn_messages(mock, sid, att["turn_marker"], extra_items=items)
+    earlier = [{"id": f"old{i}", "role": "assistant", "content": "older"} for i in range(4999 - distance)]
+    mock.states[sid]["messages"][:0] = earlier
+    collector = start_ready["d"].result_collector
+    receipts = await collector.collect_host("h1")
+    calls = mock.channels().count("claude:remote-history")
+    if distance > 3000:
+        assert not receipts and collector.last_digest_bytes is None and calls <= 25
+    else:
+        assert len(receipts) == 1
+        assert len(json.loads(collector.last_digest_bytes)["turn_items"]) == distance
+        assert calls == (0 if distance == 30 else 4)

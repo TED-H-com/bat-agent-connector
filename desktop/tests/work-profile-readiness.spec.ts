@@ -351,3 +351,40 @@ for (const locale of ['en', 'zh-TW']) for (const native of [false, true]) test(`
 for (const locale of ['en', 'zh-TW']) test(`${locale} older Connector keeps the typed profile fallback`, async ({page}) => {
   await expectLegacyProfileFallback(page, locale);
 });
+
+test('Antigravity profile keeps the agent supplied by the Work capability', async ({page}) => {
+  const {f, state} = fixture();
+  state.profiles[0].agent = 'agy';
+  const dispatch = f.dispatch;
+  f.dispatch = async input => {
+    const result = await dispatch(input);
+    const caps = result.data.capabilities || result.data;
+    if (caps.features?.pm_workspaces?.work_start)
+      caps.features.pm_workspaces.work_start.agents = ['future', 'agy', 'grok'];
+    return result;
+  };
+  const panel = await mount(page, f);
+  const agent = panel.getByLabel('Agent', {exact: true});
+  await expect(agent.locator('option')).toHaveText(['Antigravity (preview)', 'Grok (preview)', 'future']);
+  await expect(agent).toHaveValue('agy');
+  const profiles = panel.getByLabel('Saved profile', {exact: true});
+  await expect(profiles).toContainText('Antigravity');
+  await profiles.selectOption(first);
+  await expect(agent).toHaveValue('agy');
+  await expect(agent).toBeDisabled();
+  await panel.getByRole('button', {name:'Start work', exact:true}).click();
+  await expect.poll(() => f.state.writes[0]?.body.params.agent).toBe('agy');
+});
+
+test('Grok profile cannot override a Work capability that excludes it', async ({page}) => {
+  const {f, state} = fixture();
+  state.profiles[0].agent = 'grok';
+  const panel = await mount(page, f);
+  // The Work capability offers only Claude and Codex, so the picker shows neither preview agent.
+  const agent = panel.getByLabel('Agent', {exact:true});
+  await expect(agent.locator('option')).toHaveText(['Claude', 'Codex']);
+  await expect(agent.locator('option[value=agy], option[value=grok]')).toHaveCount(0);
+  const profiles = panel.getByLabel('Saved profile', {exact:true});
+  await expect(profiles.locator(`option[value="${second}"]`)).toHaveCount(1);
+  await expect(profiles.locator(`option[value="${first}"]`)).toHaveCount(0);
+});

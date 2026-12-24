@@ -14,7 +14,8 @@ export function sessionBatPanel({h, t, guard, storageKey, session}) {
     && s.opens_bat === true && typeof s.already_running === "boolean" && typeof s.bat_may_open_local_window === "boolean"
     && Array.isArray(s.profiles) && s.profiles.length === 1 && s.profiles[0] === value.profile_id;
   const persist = value => localStorage.setItem(storageKey, JSON.stringify(value));
-  try {
+  // Outside Connector Desktop the panel behaves as if nothing were stored.
+  if (nativeDesktop) try {
     const raw = localStorage.getItem(storageKey);
     if (raw) {
       const saved = JSON.parse(raw);

@@ -1,10 +1,12 @@
 """Conservative parsing: supported observations, never invented resolution or relationships."""
 import json
+import os
 import time
+from pathlib import Path
 
 import pytest
 
-from bat_agent_connector.pm_dependency_parser import Inventory, dependency_key, member_path, workflow
+from bat_agent_connector.pm_dependency_parser import Inventory, MemberMatcher, dependency_key, workflow
 from bat_agent_connector.pm_dependency_paths import allowed_path
 from bat_agent_connector.pm_release_baselines import _size
 
@@ -419,13 +421,35 @@ def test_regression_other_evidence_strings_are_uncapped():
     assert biggest <= 4096, biggest
 
 
-def test_regression_member_glob_backtracking_is_unbounded():
-    pattern = "/".join(["**"] * 15 + ["nomatch"])
-    start = time.perf_counter()
-    member_path("a/b/c/d/e/f/g/h/i", [pattern])
-    elapsed = time.perf_counter() - start
-    print("one member_path call", elapsed)
-    assert elapsed < 0.05, elapsed
+@pytest.mark.parametrize("unit", [["**"], ["**", "*"]])
+def test_regression_member_glob_backtracking_is_unbounded(unit):
+    # Recursive matching tried every way to split the path between `**` segments. Counted exactly
+    # against 40 path parts: 38,622,975 sub-matches for `**/*` seven times, about 8.7e12 for fifteen
+    # `**`. One set of reachable positions per segment needs at most one sub-match per segment and
+    # path part (600 and 640), so the count, not the clock, tells the two apart.
+    parts = [f"d{i}" for i in range(40)]
+
+    def submatches(repeat):
+        segments = unit * repeat + ["nomatch"]
+        pattern, limit, calls = "/".join(segments), len(segments) * len(parts), []
+        matcher = MemberMatcher()
+        matcher.matches("x", [pattern])  # compiles the pattern; count through the matcher's own segments
+
+        class Counted:
+            def __init__(self, segment):
+                self.segment = segment
+
+            def fullmatch(self, value):
+                calls.append(value)
+                assert len(calls) <= limit, f"{pattern}: more than {limit} sub-matches"
+                return self.segment.fullmatch(value)
+
+        matcher.compiled[pattern] = [None if s is None else Counted(s) for s in matcher.compiled[pattern]]
+        assert matcher.matches("/".join(parts), [pattern]) is False
+        return len(calls), len(segments)
+
+    (small, short), (large, long) = submatches(3), submatches(15 // len(unit))
+    assert 0 < small and large <= small * long / short  # at most linear in the pattern length
 
 
 def test_regression_lone_surrogate_script_name_breaks_capture_sizing():
@@ -491,9 +515,9 @@ def test_member_globs_are_cached_for_two_thousand_dependencies():
     contents = {'pyproject.toml': '[tool.uv.workspace]\nmembers=["' + pattern + '"]\n',
         'a/b/c/d/e/f/g/h/pyproject.toml': '[project]\nname="app"\ndependencies=' + json.dumps([f'lib{i}>=1' for i in range(count)]),
         'uv.lock': ''.join(f'[[package]]\nname="lib{i}"\nversion="1"\n' for i in range(count))}
-    start = time.perf_counter()
+    start = time.process_time()  # the work itself: on a busy host the wall clock times the other processes
     result = inventory(contents)
-    assert time.perf_counter() - start < 1
+    assert time.process_time() - start < 1
     assert result['edges'] and all(e['evidence_level'] == 'declared' for e in result['edges'])
 
 
@@ -593,3 +617,237 @@ def test_quoted_shell_separators_do_not_create_tool_invocations(command):
     result = inventory({'package.json': '{"name":"app"}',
         '.github/workflows/ci.yml': 'jobs:\n  t:\n    steps:\n      - run: ' + command + '\n'})
     assert not result['verification_hints']
+
+
+@pytest.mark.parametrize("spare", [-1, 0])
+def test_edge_budget_counts_shared_kinds_and_utf8_bytes(spare):
+    from bat_agent_connector.pm_dependency_budget import trim_inventory
+
+    def capture(count):
+        edges = [{"edge_id": str(i), "dependency_key": "a" if i < 3 else "b", "kind": kind}
+                 for i, kind in enumerate(("runtime", "build", "build", "runtime"))][:count]
+        dependencies = [{"key": "a", "name": "套件", "kinds": ["build", "runtime"]}]
+        if count == 4:
+            dependencies.append({"key": "b", "name": "extra" * 20, "kinds": ["runtime"]})
+        return {"components": [], "dependencies": dependencies, "edges": edges, "verification_hints": [],
+                "parser_reasons": ["capture_budget"], "omitted_edges": 0, "omitted_hints": 0, "omitted_components": 0}
+
+    limit = _size(capture(3)) + 128 + spare
+    result = trim_inventory(capture(4), limit=limit)
+    assert result == {**capture(3 + spare), "omitted_edges": 1 - spare}
+
+
+def test_large_inventory_sizes_edges_without_serializing_trial_prefixes(monkeypatch):
+    from bat_agent_connector import pm_dependency_budget
+
+    sized = set()
+
+    def measure(value):
+        if isinstance(value, dict) and "edges" in value:
+            sized.add(len(value["edges"]))
+        return _size(value)
+
+    monkeypatch.setattr(pm_dependency_budget, "_size", measure)
+    deps = {f"lib{i}": "^1" for i in range(2000)}
+    result = inventory({"package.json": json.dumps({"name": "app", "dependencies": deps})})
+    kept = len(result["edges"])
+    assert 0 < kept < len(deps)
+    assert kept + result["omitted_edges"] == len(deps)
+    assert sized <= {0, kept, len(deps)}
+
+
+GOLDEN = Path(__file__).parent / "fixtures" / "pm-dependency-inventory.json"
+LONG_VITEST = "npx vitest run --reporter=verbose --testNamePattern=" + "x" * 600
+CI_WORKFLOW = """name: CI
+on: push
+defaults:
+  run:
+    working-directory: web
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: install and test
+        run: npm ci && npx vitest run  # trailing comment
+      - run: |
+          cd ..
+          vite build
+          cd ./web && playwright test
+          ctool --check
+      - run: uv run pytest -q; ruff check . | tee lint.txt
+      - name: lint
+        run: npm run check:lint
+  root:
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - run: npm test
+      - name: api
+        working-directory: services/api
+        run: cargo test && cargo build --release
+      - run: cd ../.. && npm run build
+        working-directory: services/api
+      - run: cd $DIR && npm test
+      - run: echo $(pwd) && npm test
+      - run: (cd web && npm test)
+      - run: cd - && npm test
+      - run: cd web extra && npm test
+      - run: cd web/../tools && go test ./...
+      - run: cd tools
+      - run: go build ./...
+      - run: echo '&&' vitest; echo "a;b" | tsc --noEmit
+      - run: LONG
+""".replace("LONG", LONG_VITEST)
+NESTED_WORKFLOW = """jobs:
+  tools:
+    defaults:
+      run: {shell: bash, working-directory: tools}
+    steps:
+      - run: go test ./... && cd .. && npm test
+      - run: >-
+          cd ../web &&
+          vitest run
+      - run: cd .. && cd .. && npm test
+      - run: python -m pytest
+        working-directory: web
+"""
+RELEASE_WORKFLOW = """jobs:
+  build:
+    strategy:
+      matrix:
+        dir: [web, tools]
+    steps:
+      - working-directory: ${{ matrix.dir }}
+        run: npm run build
+      - run: npm run build
+        working-directory: web
+      - run: uv build && uv run mypy src
+        working-directory: web
+"""
+
+
+def characterization_cases():
+    """Inputs whose complete parse results are pinned in the golden file."""
+    web_lock = {"lockfileVersion": 3, "packages": {"": {"name": "web"},
+        "node_modules/vitest": {"version": "3.1.0", "bin": {"vitest": "vitest.mjs"}},
+        "node_modules/custom-tool": {"version": "1.2.0", "bin": {"ctool": "bin.js"}},
+        "node_modules/react": {"version": "19.0.0"}}}
+    workflows = [
+        ("package.json", "1", json.dumps({"name": "root", "version": "1.0.0", "private": True,
+            "devDependencies": {"vitest": "^3", "typescript": "^5", "vite": "^6"},
+            "scripts": {"test": "vitest run", "build": "tsc && vite build", "lint": "eslint ."},
+            "engines": {"node": ">=20"}})),
+        (".github/workflows/ci.yml", "2", CI_WORKFLOW),
+        ("web/package.json", "3", json.dumps({"name": "web", "dependencies": {"react": "^19"},
+            "devDependencies": {"vitest": "^3", "@playwright/test": "^1.50", "eslint": "^9", "custom-tool": "^1"},
+            "scripts": {"test": "vitest", "check:lint": "eslint src", "build": "vite build"}})),
+        ("web/pyproject.toml", "4", '[project]\nname="web-py"\nversion="0.1.0"\ndependencies=["requests>=2"]\n'
+            'requires-python=">=3.10"\n[dependency-groups]\ndev=["pytest>=8","ruff>=0.5"]\n'
+            '[tool.uv]\ndev-dependencies=["mypy>=1"]\n[build-system]\nrequires=["hatchling"]\n'),
+        (".github/workflows/nested.yaml", "5", NESTED_WORKFLOW),
+        ("services/api/Cargo.toml", "6", '[package]\nname="api"\nversion="0.1.0"\nrust-version="1.80"\n'
+            '[dependencies]\nserde="1"\n[dev-dependencies]\ntokio-test="0.4"\n'),
+        ("web/package-lock.json", "7", json.dumps(web_lock)),
+        ("web/uv.lock", "8", '[[package]]\nname="pytest"\nversion="8.3.0"\n[[package]]\nname="requests"\nversion="2.32.0"\n'),
+        ("tools/go.mod", "9", "module example.com/tools\n\ngo 1.22\nrequire example.com/lib v1.0.0\n"),
+        (".nvmrc", "a", "20\n"),
+        (".github/workflows/release.yaml", "b", RELEASE_WORKFLOW),
+        # The same path twice: evidence must keep naming the first row's blob.
+        ("web/package.json", "c", None),
+    ]
+    no_components = [
+        (".github/workflows/ci.yml", "1", "jobs:\n  t:\n    steps:\n      - run: cd $DIR && npm test\n"
+            "      - run: (cd web && npm test)\n"),
+        ("package.json", "2", '{"name": 42}'),
+        (".nvmrc", "3", "20\n"),
+    ]
+    return {"workflows": workflows, "no_components": no_components}
+
+
+def characterize(rows):
+    contents = {path: content for path, _, content in rows if content is not None}
+    files = [{"path": path, "blob_sha": blob * 40, "size": len(contents[path].encode()), "sha256": "b" * 64,
+              "status": "read", "reason": None} for path, blob, _ in rows]
+    result = Inventory("fixture/repo", "c" * 40, files, contents).parse()
+    return {"result": result, "files": files}
+
+
+def test_dependency_inventory_matches_the_pinned_parse_results():
+    cases = {name: characterize(rows) for name, rows in characterization_cases().items()}
+    text = json.dumps(cases, ensure_ascii=True, indent=1) + "\n"
+    # A dependency key is a hash of ecosystem and name; the golden file names it in words, so
+    # secret scanners do not read the keys as credentials. Edge IDs still pin the hashed keys.
+    for case in cases.values():
+        for dependency in case["result"]["dependencies"]:
+            assert dependency["key"] == dependency_key(dependency["ecosystem"], dependency["name"])
+            text = text.replace(dependency["key"], f"pmdepkey({dependency['ecosystem']} {dependency['name']})")
+    assert "pmdepkey_" not in text
+    if os.environ.get("BATC_UPDATE_PM_DEPENDENCY_GOLDEN") == "1":
+        GOLDEN.write_text(text, encoding="utf-8")
+    assert json.loads(text) == json.loads(GOLDEN.read_text(encoding="utf-8"))
+    assert text == GOLDEN.read_text(encoding="utf-8")  # also the key order of every record
+    workflows = cases["workflows"]["result"]
+    assert {h["component_id"] for h in workflows["verification_hints"]} == {
+        c["component_id"] for c in workflows["components"]}
+    assert {"workflow_directory_unknown", "evidence_command_truncated"} <= set(workflows["parser_reasons"])
+    refs = [r for e in workflows["edges"] for r in e["evidence_refs"] if r["path"] == "web/package.json"]
+    assert refs and {r["blob_sha"] for r in refs} == {"3" * 40}
+    # Without components no step is read, so an unknown `cd` target records no reason.
+    assert cases["no_components"]["result"]["parser_reasons"] == []
+
+
+WORKFLOW_FOLDER_FILES = {"package.json": json.dumps({"name": "wf", "devDependencies": {"vitest": "^3"}}),
+                         "pyproject.toml": '[project]\nname="wf"\ndependencies=["requests>=2"]\n',
+                         "Cargo.lock": '[[package]]\nname="serde"\nversion="1.0.0"\n'}
+
+
+@pytest.mark.parametrize("name", list(WORKFLOW_FOLDER_FILES))
+def test_a_json_or_toml_file_in_the_workflow_folder_stays_an_ordinary_file(name):
+    # The path allowlist admits manifest and lock names in every folder, the workflow folder too.
+    # Such a file is read as JSON or TOML, never as a workflow, and must not fail the capture.
+    path = ".github/workflows/" + name
+    rows = [(".github/workflows/ci.yml", "1", "jobs:\n  t:\n    steps:\n      - run: cd $DIR && vitest run\n"
+                 "      - run: " + LONG_VITEST + "\n"),
+            (path, "2", WORKFLOW_FOLDER_FILES[name]),
+            ("package.json", "3", json.dumps({"name": "root", "devDependencies": {"vitest": "^3"}})),
+            ("other/package.json", "4", '{"name": "other"}')]
+    captured = characterize(rows)
+    result = captured["result"]
+    assert {f["status"] for f in captured["files"]} == {"read"}
+    manifests = [c["manifest_path"] for c in result["components"]]
+    assert manifests == ([path] if name != "Cargo.lock" else []) + ["package.json", "other/package.json"]
+    assert [(h["relation"], h["line"], h["command_truncated"]) for h in hints(result, "package.json")] == [
+        ("test", 5, True)]
+    assert result["parser_reasons"] == ["evidence_command_truncated", "workflow_directory_unknown"]
+    # The other components keep exactly the evidence they have without that file.
+    without = characterize([row for row in rows if row[0] != path])["result"]
+    for manifest in ("package.json", "other/package.json"):
+        cid = comp(result, manifest)["component_id"]
+        assert comp(result, manifest) == comp(without, manifest)
+        assert [e for e in result["edges"] if e["component_id"] == cid] == [
+            e for e in without["edges"] if e["component_id"] == cid]
+
+
+def test_workflow_steps_are_split_once_per_inventory_not_per_component(monkeypatch):
+    from bat_agent_connector import pm_dependency_parser
+
+    calls = []
+    split = pm_dependency_parser._commands
+    monkeypatch.setattr(pm_dependency_parser, "_commands", lambda command: calls.append(command) or split(command))
+    commands = [f"npm ci && npm test -- --shard={i}" for i in range(10)]
+    workflow_text = "jobs:\n  test:\n    steps:\n" + "".join(
+        f"      - run: {command}\n        working-directory: pkg{i}\n" for i, command in enumerate(commands))
+
+    def count(n):
+        calls.clear()
+        contents = {f"pkg{i}/package.json": json.dumps({"name": f"p{i}", "dependencies": {"left-pad": "1.3.0"},
+                    "devDependencies": {"jest": "^29"}}) for i in range(n)}
+        result = inventory({**contents, ".github/workflows/ci.yml": workflow_text})
+        return len(calls), sum(call in commands for call in calls), len(result["verification_hints"])
+
+    small, large = count(25), count(100)
+    assert small[1] == large[1] == len(commands)  # every workflow command is split exactly once
+    assert small == large  # four times the components add no shell splitting
+    assert small[2] == len(commands)

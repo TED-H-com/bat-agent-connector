@@ -20,7 +20,7 @@ session 離線、清單不再列出或正文已保存，都不能證明程序已
 
 每次使用自己的 `Fleet(read_only=True, idle_timeout=0)`，沿用 state 安全判斷與
 confinement journal，不啟動、不 resume、不送訊息或改動人工／unknown session 和工作樹。
-單一 session wall deadline 為 30 秒；live state 最多 5 秒、archive 最多 20 秒，
+單一 session wall deadline 為 30 秒；live state（含回填讀取）最多 5 秒、archive 最多 20 秒，
 前後 metadata 查核各最多 2.5 秒，避免其中一路阻擋另一路保存。
 host 間獨立執行；結束或取消時關閉自己的 Fleet，daemon 停止時取消並回收背景工作。
 
@@ -40,18 +40,39 @@ host 間獨立執行；結束或取消時關閉自己的 Fleet，daemon 停止�
 不符合時不推進成功 cursor。archive 後續頁失敗但最新頁或 live 文字可讀時，仍可保存已成功取得的文字，
 並保留舊回填 cursor、標為 `archive_unconfirmed`。較早頁待補時標為 `backfill_pending`。
 
+分頁 live 歷史（`remotePage`）的列索引在同一 `remotePage.key` 內固定。cursor 的 `live`
+部分保存該 key、已保存範圍的上界 `total`（通常是上輪看到的總列數）、下界 `low`
+（已保存的最低絕對列索引）與最舊的已保存 live 訊息 ID；後者讓較早批次排在 BAT archive
+之後。範圍內無法還原的預覽列另列在 `omitted`。同一 key 的下一輪先讀比 `total` 新的列（通常已在 state 快照內，不需分頁），
+再直接跳到 `low` 之下讀至多 1,000 筆，往第 0 列回填；仍有較早列時標為 `backfill_pending`。
+回填抵達第 0 列且 key 與總數不變時，該輪不讀任何歷史頁，快照中已保存列的預覽也不再展開。
+key 改變表示主機重建歷史，從最新列重新回填；兩輪之間新增超過 1,000 筆時亦同。
+已保存的相同 message ID 與 revision 不重複新增。批次序列化資料達 2 MiB 時，
+較早列留待下一輪，不跳過。預覽細節共用每次讀取的預算：新列從 `total` 往較新的列展開，
+較早批次從 `low` 往較舊的列展開，下一輪從預算用完處接續，不會每輪只展開同一批最新預覽。
+預覽因預算用完、連線中斷或逾時而未還原，或較早頁失敗時，範圍停在該列，之後重試，
+期間標為 `archive_unconfirmed`。主機已回覆卻仍無法還原的預覽（例如超過 1 MiB 的列）
+在同一 key 下不再重試：範圍越過該列並記入 `omitted`，之後各輪仍計入 `omitted_messages`
+並標為 `archive_unconfirmed`。沒有分頁的主機維持原行為。
+
 保存範圍為 `observed_user_assistant_text`：
 
 - 只保存具有唯一穩定原 message ID 的 user／assistant 文字；不為缺少或重複 ID 的內容製造 ID。
 - 不保存工具呼叫／結果、附件 bytes、私密思考或完整原始協定 payload。
 - 每則最多 16,000 個文字 codepoint；單次正規化批次的序列化資料最多 2 MiB。
-  live state 每輪最多處理最後 1,000 筆。被截短或省略的來源資料明列覆蓋限制。
+  分頁 live 每輪讀新列（至多 1,000 筆）及一批至多 1,000 筆的較早列；沒有分頁的 live state
+  每輪最多處理最後 1,000 筆。被截短或省略的來源資料明列覆蓋限制。
 - 每個來源身分的 snapshot 最多 20,000 個 message ID；所有正文 revisions、snapshot manifests
   與摘錄共用 256 MiB 的序列化儲存預算。這不是整個 SQLite 檔案或所有 hosts 的磁碟上限。
   達上限標為 `storage_limit`，不刪舊資料，也不推進成功 cursor。
 
 `coverage.history_complete` 與 `atomic_source_snapshot` 均為 `false`。
-`source_end_observed=true` 只表示本輪 BAT archive 確認結尾，不能提升為完整歷史備份。
+`source_end_observed=true` 表示本輪 BAT archive 確認結尾，分頁 live 來源也已在同一 key 下
+（本輪或先前各輪）回填到開頭。尚未讀到的較早 live 列計入 `omitted_messages`。
+若沒有分頁的 live 超過 1,000 筆上限，超出部分計入 `omitted_messages`。若較早頁無法確認
+或 user／assistant 預覽無法還原，保留已讀文字，將已知缺漏計入 `omitted_messages`，
+以 `archive_unconfirmed` 標明缺口。
+預覽不作為正文版本保存。
 `omitted_messages`／`clipped_messages` 是本輪來源出現次數，
 `counts_basis=latest_capture_pass_source_occurrences`，不是歷年遺失總數。
 `generation_known` 揭露是否有原生 session ID 證據；未知時不能猜測 incarnation。
@@ -70,7 +91,7 @@ host 別名相同、路徑相同或標題相同均不轉移舊內容。
 
 | 表 | 用途 |
 | --- | --- |
-| `session_archive_sources` | 該來源的最新 snapshot、成功回填 cursor、嘗試／保存時間與可用狀態。 |
+| `session_archive_sources` | 該來源的最新 snapshot、成功回填 cursor（含分頁 live 的 key 與已保存範圍）、嘗試／保存時間與可用狀態。 |
 | `session_archive_messages` | 以 message ID＋revision 保存的不可變正規化文字正文。 |
 | `session_archive_snapshots` | 依序列出的 exact message ID＋revision、identity、coverage 與摘錄。 |
 

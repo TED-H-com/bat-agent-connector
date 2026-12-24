@@ -27,6 +27,22 @@ function fixture(){
 const resources=(page:any)=>page.locator('[data-pm-resources]');
 async function open(page:any,native:boolean,f:any){await mountConversation(page,native,f.dispatch);await page.goto(route);if((page.viewportSize()?.width||1440)<1000)await page.locator('#workspace-menu').click();await (await revealPmView(page, 'agents')).click();await expect(resources(page).locator('[data-resource-row]')).toHaveCount(3);}
 
+for (const locale of ['en', 'zh-TW']) test(`remote usage labels and unavailable hosts ${locale}`, async ({browser, baseURL}) => {
+  const context = await browser.newContext({baseURL, locale});
+  const page = await context.newPage(), f = fixture();
+  Object.assign(f.state.data, {coverage: 'configured_host_local_files_only'});
+  Object.assign(f.state.data.rows[0], {host: 'example-node'});
+  Object.assign(f.state.data.rows[2], {host: 'example-offline', status: 'host_unreachable'});
+  await open(page, false, f);
+  await expect(resources(page).locator('[data-resource-row="Implementation"]')).toContainText('example-node');
+  const unavailable = resources(page).locator('[data-resource-row="Investigation"]');
+  await expect(unavailable).toContainText('example-offline');
+  await expect(unavailable.locator('[data-status="host_unreachable"]')).toHaveText(locale === 'en' ? 'Unavailable' : '無法取得');
+  await resources(page).getByText(locale === 'en' ? 'Sources and coverage' : '來源與涵蓋範圍', {exact: true}).click();
+  await expect(resources(page)).toContainText(locale === 'en' ? 'Connected host-local files' : '已連接的各主機本機檔案');
+  await context.close();
+});
+
 for(const locale of ['en','zh-TW'])for(const native of [false,true])test(`resource focus handles literal quotes and backslashes ${locale} ${native?'native':'web'}`,async({browser,baseURL})=>{
   const context=await browser.newContext({baseURL,locale,viewport:{width:1440,height:900}}),page=await context.newPage(),f=fixture();
   f.state.data.rows[0].source_id='quoted"source\\';

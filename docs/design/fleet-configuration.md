@@ -67,7 +67,8 @@ Each `hosts` entry has these fields:
 | --- | --- |
 | `name`, `profile`, `label` | Stable logical host ID, BAT profile ID and display label. Host names/profile IDs are unique ignoring case; `connector`/`default` are reserved. |
 | `local`, `target` | Client IPv4 loopback `address:port` and the BAT endpoint reached from the SSH server. Each BAT host needs a distinct local loopback address. |
-| `probe`, `routes`, `provision_route` | Optional top-level probe (`null` allowed); ordered routes (`direct`, `lan`, `cf`) with a literal SSH `alias`; and one configured route kind. `lan` needs a probe endpoint. `direct` is the Tailscale route, requires a `100.64.0.0/10` IPv4 probe, and must match the top-level probe. `cf` needs `access_host` listed in `cloudflare_access_hosts`; configure its SSH ProxyCommand separately. No fallback route is invented. |
+| `probe`, `routes`, `provision_route` | Optional top-level probe (`null` allowed); unique ordered route kinds (`direct`, `lan`, `cf`) with a literal SSH `alias`; and one configured route kind. Default order and preference are direct, LAN, then Cloudflare; host-only boolean `prefer_lan: true` changes both to LAN, direct, then Cloudflare (default false). `lan` needs a probe endpoint. `direct` is the Tailscale route, requires a `100.64.0.0/10` IPv4 probe, and must match the top-level probe. `cf` needs `access_host` listed in `cloudflare_access_hosts`; configure its SSH ProxyCommand separately. No fallback route is invented. |
+| `direct_probe_ms`, `allow_tailscale_relay` | Optional on each host or route. Probe budget is an integer 1–5000 ms: route → host → global. Relay permission is boolean: route → host → false. Office/home/DERP starting budgets: 150/600/1500 ms. See [route eligibility and client recovery](fleet-routes.md). These are inventory keys, not `fleet.json` or `central.json` keys. |
 | `bat` | `remote_profile_id`, `credential_ref`, `fingerprint_ref`, `protocol: "bat-remote/v2"`, and `min_version`. Credential/pin references must resolve to the same BAT profile. |
 | `workspace_bindings` | Array of `{id, workspace_id, required}` using actual BAT workspace IDs; empty is allowed. |
 | `connector_endpoint` | Optional additional BAT endpoint metadata (`null` in the example); when present requires `endpoint`, `remote_profile_id`, `credential_ref`, `fingerprint_ref`. This is separate from the central HTTP connector below. |
@@ -97,7 +98,7 @@ by installation), checks `migration::Store::pending()`, current login and monito
 absence, and requires fresh `FileOwnership::Owned` evidence before each effect.
 An absent file still needs independent creation authority. The mandatory native
 adapter must re-read creation evidence and prove protected state ancestors; this
-core delegates native ownership to the [Windows adapter](../../desktop/fleet-core/src/windows_creation/platform.rs#L148)
+core delegates native ownership to the [Windows adapter](../../desktop/fleet-core/src/windows_creation/platform.rs#L162)
 and supplies no enrollment flow. 原生 ownership 由獨立 Windows adapter 提供；此核心不提供 enrollment 流程。
 
 Publication refuses a symlinked or reparse-point ancestor of any kit, pointer,
@@ -159,9 +160,9 @@ identity。程序被終止後的 recovery 已測試；斷電持久性依據該 A
 仍使用既有發布模式，並保留上述限制。
 
 This module has no Tauri/IPC, UI, Python, durable-operation participant, enrollment,
-startup, tunnel or monitor-launch wiring. The [Windows ownership adapter](../../desktop/fleet-core/src/windows_creation/platform.rs#L148),
+startup, tunnel or monitor-launch wiring. The [Windows ownership adapter](../../desktop/fleet-core/src/windows_creation/platform.rs#L162),
 [guarded creation writer](../../desktop/fleet-core/src/windows_creation/writer.rs#L13)
-and [first-reservation bootstrap](../../desktop/fleet-core/src/windows_creation/writer.rs#L139)
+and [first-reservation bootstrap](../../desktop/fleet-core/src/windows_creation/writer.rs#L150)
 are implemented; they have no production caller, native route, IPC or public Apply
 entrypoint. Native Apply integration and live acceptance remain open.
 Windows ownership adapter、受 guard 保護的 creation writer 與首次 reservation bootstrap
@@ -403,7 +404,7 @@ Dashboard 不需要先設定 Fleet。
 完整共用精靈仍尚未實作；已實作的 managed setup 連線預覽子集見下表，D3 來源政策見決策表與可信來源表。
 本機自有背景服務的獨立停止／啟動已實作；連線協調與中斷關聯已有伺服器契約，
 但本機參與者、Fleet Apply 與中斷關聯的 UI 及實機驗收仍未完成。
-見[服務控制](../../desktop/src/managed-service.js#L30)及[連線操作註冊](../../src/bat_agent_connector/setup_connections.py#L494)。
+見[服務控制](../../desktop/src/managed-service.js#L30)及[連線操作註冊](../../src/bat_agent_connector/setup_connections.py#L499)。
 `file:line` 引用依合併後程式核對。「現況」表示程式可證實；
 「規範」表示後續驗收要求；2026-10-22 經 owner 授權由整合者決定 D1＝A、D6＝A、D8＝A，
 D2／D4／D5／D7 的整合者技術預設維持原文；D3 僅下列來源讀取部分已實作，不代表 enrollment 或實機驗收完成。
@@ -414,14 +415,14 @@ D2／D4／D5／D7 的整合者技術預設維持原文；D3 僅下列來源讀�
 
 | 範圍／驗收列 | 現況與可測契約 |
 | --- | --- |
-| personal 安裝的 `setup.host` | `GET /managed/setup` 宣告 `preview_contract_version:1`；`POST /managed/setup/preview` 沿用 `manage` 與原安裝 personal identity，只接受 action／target／params／preconditions。共用候選 builder 驗 revision、busy、來源及 parser roundtrip，預覽不建立 operation、不寫設定、不執行 BAT／SSH probe。[api_v1.py:255](../../src/bat_agent_connector/api_v1.py#L255)、[managed_setup.py:415](../../src/bat_agent_connector/managed_setup.py#L415)、[managed_setup.py:444](../../src/bat_agent_connector/managed_setup.py#L444) |
-| 預覽 → 明確套用 | 回傳語意 before／after、來源引用及效果界線；不回傳 TOML、token 或解析後的私密憑證路徑。`review_digest` 綁版本、server／principal／actor、原請求及 before／after revisions；Apply 在建 operation 前重算並拒絕 `SETUP_REVIEW_CHANGED`。舊客戶端仍可只送 `config_revision`；repository／verification 不接受此 digest。[managed_setup.py:437](../../src/bat_agent_connector/managed_setup.py#L437)、[managed_setup.py:444](../../src/bat_agent_connector/managed_setup.py#L444)、[managed_setup.py:482](../../src/bat_agent_connector/managed_setup.py#L482) |
-| 新畫面的取消與失效 | 「Review connection／預覽連線」後才可「Apply connection／套用連線」；預覽只在記憶體，欄位、來源、revision 或身分改變及重開即失效。取消不送 operation、不儲存連線；已貼入的憑證可先經既有 staging，畫面另列已發生的暫存與到期清理界線。未宣告版本的 Connector 顯示需更新，沒有 legacy 自動套用 fallback。[managed-setup.js:568](../../desktop/src/managed-setup.js#L568)、[managed-setup.js:574](../../desktop/src/managed-setup.js#L574)、[managed-setup.js:647](../../desktop/src/managed-setup.js#L647)、[managed_setup.py:232](../../src/bat_agent_connector/managed_setup.py#L232) |
-| 套用／回覆遺失／半失敗 | Apply 才保存原 request／key，沿用既有 `setup.host`、`managed_configuration` 與 after／before／第三值對帳；已知 operation ID 只 GET，未知 ID 用同 request／key 查回。不得以歷史成功推導即時 BAT readiness。[managed-setup.js:604](../../desktop/src/managed-setup.js#L604)、[managed-setup.js:633](../../desktop/src/managed-setup.js#L633)、[managed_setup.py:671](../../src/bat_agent_connector/managed_setup.py#L671)、[managed-setup.js:39](../../desktop/src/managed-setup.js#L39) |
-| 自動驗收界線 | 真實 API、暫存 managed 安裝、正式 candidate 與 journal 驗證零預覽效果、過期拒絕、原 key、收據遺失、第三值退避與 no-op；共用 golden 由正式 preview producer 去識別產生，再由雙語 browser fixtures 消費。這些是 CI 替身證據，不能當實機驗收。[test_managed_setup_preview.py:1](../../tests/test_managed_setup_preview.py#L1)、[test_managed_setup_preview_golden.py:1](../../tests/test_managed_setup_preview_golden.py#L1)、[setup-connection-review.spec.ts:1](../../desktop/tests/setup-connection-review.spec.ts#L1) |
+| personal 安裝的 `setup.host` | `GET /managed/setup` 宣告 `preview_contract_version:1`；`POST /managed/setup/preview` 沿用 `manage` 與原安裝 personal identity，只接受 action／target／params／preconditions。共用候選 builder 驗 revision、busy、來源及 parser roundtrip，預覽不建立 operation、不寫設定、不執行 BAT／SSH probe。[api_v1.py:283](../../src/bat_agent_connector/api_v1.py#L283)、[managed_setup.py:482](../../src/bat_agent_connector/managed_setup.py#L482)、[managed_setup.py:512](../../src/bat_agent_connector/managed_setup.py#L512) |
+| 預覽 → 明確套用 | 回傳語意 before／after、來源引用及效果界線；不回傳 TOML、token 或解析後的私密憑證路徑。`review_digest` 綁版本、server／principal／actor、原請求及 before／after revisions；Apply 在建 operation 前重算並拒絕 `SETUP_REVIEW_CHANGED`。舊客戶端仍可只送 `config_revision`；repository／verification 不接受此 digest。[managed_setup.py:505](../../src/bat_agent_connector/managed_setup.py#L505)、[managed_setup.py:512](../../src/bat_agent_connector/managed_setup.py#L512)、[managed_setup.py:556](../../src/bat_agent_connector/managed_setup.py#L556) |
+| 新畫面的取消與失效 | 「Review connection／預覽連線」後才可「Apply connection／套用連線」；預覽只在記憶體，欄位、來源、revision 或身分改變及重開即失效。取消不送 operation、不儲存連線；已貼入的憑證可先經既有 staging，畫面另列已發生的暫存與到期清理界線。未宣告版本的 Connector 顯示需更新，沒有 legacy 自動套用 fallback。[managed-setup.js:726](../../desktop/src/managed-setup.js#L726)、[managed-setup.js:732](../../desktop/src/managed-setup.js#L732)、[managed-setup.js:766](../../desktop/src/managed-setup.js#L766)、[managed_setup.py:267](../../src/bat_agent_connector/managed_setup.py#L267) |
+| 套用／回覆遺失／半失敗 | Apply 才保存原 request／key，沿用既有 `setup.host`、`managed_configuration` 與 after／before／第三值對帳；已知 operation ID 只 GET，未知 ID 用同 request／key 查回。不得以歷史成功推導即時 BAT readiness。[managed-setup.js:827](../../desktop/src/managed-setup.js#L827)、[managed-setup.js:840](../../desktop/src/managed-setup.js#L840)、[managed_setup.py:748](../../src/bat_agent_connector/managed_setup.py#L748)、[managed-setup.js:71](../../desktop/src/managed-setup.js#L71) |
+| 自動驗收界線 | 真實 API、暫存 managed 安裝、正式 candidate 與 journal 驗證零預覽效果、過期拒絕、原 key、收據遺失、第三值退避與 no-op；共用 golden 由正式 preview producer 去識別產生，再由雙語 browser fixtures 消費。這些是 CI 替身證據，不能當實機驗收。[test_managed_setup_preview.py:1](../../tests/test_managed_setup_preview.py#L1)、[test_managed_setup_preview_golden.py:1](../../tests/test_managed_setup_preview_golden.py#L1)、[setup-connection-review.spec.ts:2](../../desktop/tests/setup-connection-review.spec.ts#L2) |
 
 D1 的服務準備前角色入口已實作；四檔重複輸入的退休、native apply 與 D8 實機驗收仍為**已定，尚未實作／驗收**；
-此子集不新增 action、scope、DDL、data step 或啟動行為。[managed_setup.py:749](../../src/bat_agent_connector/managed_setup.py#L749)
+此子集不新增 action、scope、DDL、data step 或啟動行為。[managed_setup.py:828](../../src/bat_agent_connector/managed_setup.py#L828)
 
 暫存憑證請求的草稿隱私規則已更新：`secret_ref` 不再寫入本機草稿；回覆遺失時以
 原 actor/key 讀取 operation 清單，已有 ID 則讀取明細，不重新 POST 刪減過的請求。
@@ -435,9 +436,9 @@ their local projection never stores the handle and is never resubmitted.
 
 | 入口 | 實際資料流與限制（現況） | 收斂規範 |
 | --- | --- | --- |
-| Windows Fleet | `fleet.json` 載入安裝根目錄；native 再讀 inventory、設定用 profile index、Fleet SSH 與使用者 SSH 的原始 bytes。[installation.rs:120](../../desktop/fleet-core/src/installation.rs#L120)、[configuration.rs:170](../../desktop/fleet-core/src/configuration.rs#L170) | 入口共用下述意圖、預覽與收據；一般路徑不再手改四檔。 |
-| 首次設定（#319 路徑） | 共用 UI 選可讀 token 的 BAT profile，無可用項目時要求使用者貼連結；`setup.host` 寫 managed 安裝的 `config/hosts.toml`，不是 Fleet inventory。[managed-setup.js:360](../../desktop/src/managed-setup.js#L360)、[managed_setup.py:67](../../src/bat_agent_connector/managed_setup.py#L67)、[managed_setup.py:671](../../src/bat_agent_connector/managed_setup.py#L671) | 沿用同一來源選擇與驗證，不另做 BAT 登入或 profile store。 |
-| 既有中央 | native 外部中央設定與 credential enrollment 是獨立邊界；現有 `central.json` 不可被首次設定入口覆寫。[bridge.rs:981](../../desktop/src-tauri/src/bridge.rs#L981) | BAT 連線網址不得被解讀為 Connector 中央網址；純 client 依 D1 在本機服務準備前進入既有加入入口。 |
+| Windows Fleet | `fleet.json` 載入安裝根目錄；native 再讀 inventory、設定用 profile index、Fleet SSH 與使用者 SSH 的原始 bytes。[installation.rs:132](../../desktop/fleet-core/src/installation.rs#L132)、[configuration.rs:170](../../desktop/fleet-core/src/configuration.rs#L170) | 入口共用下述意圖、預覽與收據；一般路徑不再手改四檔。 |
+| 首次設定（#319 路徑） | 共用 UI 優先列出「這台電腦」和可讀 token 的 BAT profile，多個來源時由使用者選擇，無可用項目時貼連結；`setup.host` 寫 managed 安裝的 `config/hosts.toml`，不是 Fleet inventory。[managed-setup.js:470](../../desktop/src/managed-setup.js#L470)、[managed_setup.py:73](../../src/bat_agent_connector/managed_setup.py#L73)、[managed_setup.py:748](../../src/bat_agent_connector/managed_setup.py#L748) | 沿用同一來源選擇與驗證，不另做 BAT 登入或 profile store。 |
+| 既有中央 | native 外部中央設定與 credential enrollment 是獨立邊界；現有 `central.json` 不可被首次設定入口覆寫。[bridge.rs:1307](../../desktop/src-tauri/src/bridge.rs#L1307) | BAT 連線網址不得被解讀為 Connector 中央網址；純 client 依 D1 在本機服務準備前進入既有加入入口。 |
 
 ### 責任表與退休條件
 
@@ -446,12 +447,12 @@ their local projection never stores the handle and is never resubmitted.
 
 | 事實／維護責任 | 現行權威及重複／推論點（現況） | 收斂後契約、可退休項目（規範） |
 | --- | --- | --- |
-| 可驗證身分／Connector 認證維護者 | Python journal 產生 server／principal 身分；native 以 credential 驗證 capabilities 與 bootstrap。Fleet 的 BAT pin／profile 是另一種信任證據，不能當中央身分。[dashboard_sync.py:81](../../src/bat_agent_connector/dashboard_sync.py#L81)、[bridge.rs:1203](../../desktop/src-tauri/src/bridge.rs#L1203)、[supervisor_probe.rs:89](../../desktop/fleet-core/src/supervisor_probe.rs#L89) | 身分與 endpoint／route 分離；相同名稱、port 或 `server_id` 字串不單獨授權重綁。退休各畫面以位址推定同身分的邏輯；v1 換址／換 pin 不重綁（D4 預設）。 |
-| 已加入機器與信任／setup 契約維護者 | `setup.host` 與 Fleet inventory 各保存主機／profile 關聯；Fleet 還比對 BAT live index。setup 只接受原安裝 personal identity 的 manage 權限。[managed_setup.py:54](../../src/bat_agent_connector/managed_setup.py#L54)、[managed_setup.py:287](../../src/bat_agent_connector/managed_setup.py#L287)、[inventory.rs:251](../../desktop/fleet-core/src/inventory.rs#L251)、[supervisor_probe.rs:114](../../desktop/fleet-core/src/supervisor_probe.rs#L114) | 同一受保護設定協調入口保存一次意圖，各 consumer 引用；退休手填相同 ID／pin／endpoint。BAT 管登入及 profile，SSH 管 host trust；寫入界面待 D2／D3。 |
-| 執行位置與 routes／來源服務及 native transport 維護者 | Fleet 從 inventory 產生本機 SSH routes；setup 的 Git transport 另外保存 execution binding。兩者不是工作位置的替代證明。[route.rs:44](../../desktop/fleet-core/src/route.rs#L44)、[managed_setup.py:486](../../src/bat_agent_connector/managed_setup.py#L486)、[managed_setup.py:700](../../src/bat_agent_connector/managed_setup.py#L700) | 工作固定在已選服務／workspace；只在明確配置的路線內選擇。退休把 SSH alias、Tailscale peer 或本機 loopback 當 workspace／權限的推論；不新增自動替代路線。 |
-| 本機程序 lifecycle／平台 lifecycle 維護者 | managed `ensure` 用 launcher／service lease；Fleet supervisor／tunnel 另有 ownership 與 migration gate，不能互相取代。adapter 未確認退出回 `STOP_UNCONFIRMED`。[managed_runtime.py:257](../../src/bat_agent_connector/managed_runtime.py#L257)、[fleet_native.rs:171](../../desktop/src-tauri/src/fleet_native.rs#L171)、[windows_tunnel.rs:113](../../desktop/fleet-core/src/windows_tunnel.rs#L113)、[windows_tunnel.rs:62](../../desktop/fleet-core/src/windows_tunnel.rs#L62) | 每種資源只經其正式 ensure／stop owner；退休 UI 自行 spawn、以 PID 或 port 猜所有權的修復。缺乏 exit 證據不得另啟；平台承諾須通過 D8 的五事件驗收。 |
-| health／capabilities 投影／共用讀取契約維護者 | Fleet 有逐層 readiness；setup 有近期 inventory evidence；Work 有細分能力；標頭使用 `centralServiceStatus` 的 Connector 連線投影。[supervisor_status.rs:60](../../desktop/fleet-core/src/supervisor_status.rs#L60)、[managed_setup.py:145](../../src/bat_agent_connector/managed_setup.py#L145)、[pm_work_profiles.py:550](../../src/bat_agent_connector/pm_work_profiles.py#L550)、[app.js:1032](../../desktop/src/app.js#L1032) | 共用下述投影及文案，不用一個 socket bool 代表全部能力。退休每個畫面各自把未知／拒絕寫成離線；投影傳輸形式待 D7。 |
-| 發布／安裝／執行版本／release 與 runtime 維護者 | release parser 驗 manifest；updater status 報 installed 與 next_launch；managed Launch 回報 runtime_version；native build info 另有 desktop version／commit。[update_release.py:88](../../src/bat_agent_connector/update_release.py#L88)、[updater.py:285](../../src/bat_agent_connector/updater.py#L285)、[managed.rs:90](../../desktop/src-tauri/src/managed.rs#L90)、[diagnostics_files.rs:10](../../desktop/src-tauri/src/diagnostics_files.rs#L10) | 診斷並列發布、磁碟安裝、執行中三份證據；缺少就標未知。退休以 release 或安裝成功推定目前程序版本的單欄顯示。 |
+| 可驗證身分／Connector 認證維護者 | Python journal 產生 server／principal 身分；native 以 credential 驗證 capabilities 與 bootstrap。Fleet 的 BAT pin／profile 是另一種信任證據，不能當中央身分。[dashboard_sync.py:81](../../src/bat_agent_connector/dashboard_sync.py#L81)、[bridge.rs:1529](../../desktop/src-tauri/src/bridge.rs#L1529)、[supervisor_probe.rs:89](../../desktop/fleet-core/src/supervisor_probe.rs#L89) | 身分與 endpoint／route 分離；相同名稱、port 或 `server_id` 字串不單獨授權重綁。退休各畫面以位址推定同身分的邏輯；v1 換址／換 pin 不重綁（D4 預設）。 |
+| 已加入機器與信任／setup 契約維護者 | `setup.host` 與 Fleet inventory 各保存主機／profile 關聯；Fleet 還比對 BAT live index。setup 只接受原安裝 personal identity 的 manage 權限。[managed_setup.py:60](../../src/bat_agent_connector/managed_setup.py#L60)、[managed_setup.py:322](../../src/bat_agent_connector/managed_setup.py#L322)、[inventory.rs:251](../../desktop/fleet-core/src/inventory.rs#L251)、[supervisor_probe.rs:114](../../desktop/fleet-core/src/supervisor_probe.rs#L114) | 同一受保護設定協調入口保存一次意圖，各 consumer 引用；退休手填相同 ID／pin／endpoint。BAT 管登入及 profile，SSH 管 host trust；寫入界面待 D2／D3。 |
+| 執行位置與 routes／來源服務及 native transport 維護者 | Fleet 從 inventory 產生本機 SSH routes；setup 的 Git transport 另外保存 execution binding。兩者不是工作位置的替代證明。[route.rs:44](../../desktop/fleet-core/src/route.rs#L44)、[managed_setup.py:568](../../src/bat_agent_connector/managed_setup.py#L568)、[managed_setup.py:782](../../src/bat_agent_connector/managed_setup.py#L782) | 工作固定在已選服務／workspace；只在明確配置的路線內選擇。退休把 SSH alias、Tailscale peer 或本機 loopback 當 workspace／權限的推論；不新增自動替代路線。 |
+| 本機程序 lifecycle／平台 lifecycle 維護者 | managed `ensure` 用 launcher／service lease；Fleet supervisor／tunnel 另有 ownership 與 migration gate，不能互相取代。adapter 未確認退出回 `STOP_UNCONFIRMED`。[managed_runtime.py:394](../../src/bat_agent_connector/managed_runtime.py#L394)、[fleet_native.rs:169](../../desktop/src-tauri/src/fleet_native.rs#L169)、[windows_tunnel.rs:120](../../desktop/fleet-core/src/windows_tunnel.rs#L120)、[windows_tunnel.rs:59](../../desktop/fleet-core/src/windows_tunnel.rs#L59) | 每種資源只經其正式 ensure／stop owner；退休 UI 自行 spawn、以 PID 或 port 猜所有權的修復。缺乏 exit 證據不得另啟；平台承諾須通過 D8 的五事件驗收。 |
+| health／capabilities 投影／共用讀取契約維護者 | Fleet 有逐層 readiness；setup 有近期 inventory evidence；Work 有細分能力；標頭使用 `centralServiceStatus` 的 Connector 連線投影。[supervisor_status.rs:60](../../desktop/fleet-core/src/supervisor_status.rs#L60)、[managed_setup.py:163](../../src/bat_agent_connector/managed_setup.py#L163)、[pm_work_profiles.py:550](../../src/bat_agent_connector/pm_work_profiles.py#L550)、[app.js:1080](../../desktop/src/app.js#L1080) | 共用下述投影及文案，不用一個 socket bool 代表全部能力。退休每個畫面各自把未知／拒絕寫成離線；投影傳輸形式待 D7。 |
+| 發布／安裝／執行版本／release 與 runtime 維護者 | release parser 驗 manifest；updater status 報 installed 與 next_launch；managed Launch 回報 runtime_version；native build info 另有 desktop version／commit。[update_release.py:89](../../src/bat_agent_connector/update_release.py#L89)、[updater.py:308](../../src/bat_agent_connector/updater.py#L308)、[managed.rs:93](../../desktop/src-tauri/src/managed.rs#L93)、[diagnostics_files.rs:10](../../desktop/src-tauri/src/diagnostics_files.rs#L10) | 診斷並列發布、磁碟安裝、執行中三份證據；缺少就標未知。退休以 release 或安裝成功推定目前程序版本的單欄顯示。 |
 | 已排指令與工作執行 | 本輪不動 | 本輪不動。 |
 | CLI transcript／turn／diff | 本輪不動 | 本輪不動。 |
 | 需求接受與 PM 建議 | 本輪不動 | 本輪不動。 |
@@ -465,27 +466,27 @@ their local projection never stores the handle and is never resubmitted.
 
 | 檔案／完整欄位集合 | 分類與來源（規範） | 寫入者 → 引用者；現況依據 |
 | --- | --- | --- |
-| `fleet.json`：`kit_root` | A／R：native 受保護安裝位置，不要求使用者輸入；既有路徑不搬移 | 現為外部配置；擬由 native 協調寫 → `Snapshot`；只接受本機安裝布局。[installation.rs:16](../../desktop/fleet-core/src/installation.rs#L16)、[installation.rs:120](../../desktop/fleet-core/src/installation.rs#L120) |
-| `fleet.json`：`backend` | A／R：新配置明定 Rust；既有 backend 只走 migration，不因加入而轉換 | 擬寫 native／既有 migration → installation；省略目前代表 PowerShell。[installation.rs:10](../../desktop/fleet-core/src/installation.rs#L10)、[migration.rs:398](../../desktop/fleet-core/src/migration.rs#L398) |
-| inventory：`schema_version`、`fleet_version`、`direct_probe_ms` | A／R：版本化產生器與既有設定；probe 預算不由健康錯誤自行放大。`fleet_version` 的版本常數依 D5 預設 | 擬寫 native 設定協調 → inventory validator；route 讀 probe budget。[inventory.rs:189](../../desktop/fleet-core/src/inventory.rs#L189)、[route.rs:44](../../desktop/fleet-core/src/route.rs#L44) |
-| `cloudflare_access_hosts[]` | U 選既有授權 route；A 引用已配置 access host，無配置不補 cf | 擬寫 native → route validator；不能由 BAT 連結取得此 allowlist。[inventory.rs:214](../../desktop/fleet-core/src/inventory.rs#L214)、[inventory.rs:318](../../desktop/fleet-core/src/inventory.rs#L318) |
+| `fleet.json`：`kit_root` | A／R：native 受保護安裝位置，不要求使用者輸入；既有路徑不搬移 | 現為外部配置；擬由 native 協調寫 → `Snapshot`；只接受本機安裝布局。[installation.rs:16](../../desktop/fleet-core/src/installation.rs#L16)、[installation.rs:132](../../desktop/fleet-core/src/installation.rs#L132) |
+| `fleet.json`：`backend` | A／R：新配置明定 Rust；既有 backend 只走 migration，不因加入而轉換 | 擬寫 native／既有 migration → installation；省略目前代表 PowerShell。[installation.rs:10](../../desktop/fleet-core/src/installation.rs#L10)、[migration.rs:488](../../desktop/fleet-core/src/migration.rs#L488) |
+| inventory：`schema_version`、`fleet_version`、`direct_probe_ms` | A／R：版本化產生器與既有設定；probe 預算不由健康錯誤自行放大。`fleet_version` 的版本常數依 D5 預設 | 擬寫 native 設定協調 → inventory validator；route 讀 probe budget。[inventory.rs:189](../../desktop/fleet-core/src/inventory.rs#L189)、[route.rs:82](../../desktop/fleet-core/src/route.rs#L82) |
+| `cloudflare_access_hosts[]` | U 選既有授權 route；A 引用已配置 access host，無配置不補 cf | 擬寫 native → route validator；不能由 BAT 連結取得此 allowlist。[inventory.rs:214](../../desktop/fleet-core/src/inventory.rs#L214)、[inventory.rs:335](../../desktop/fleet-core/src/inventory.rs#L335) |
 | `credentials` 的邏輯鍵、每項 `kind`／`profile_id`／`name` | A／R：BAT profile ID 或獨立 observe credential handle；不含 token 本文 | 擬寫 native 引用 → `CredentialRef`／resolver；BAT token 與 DPAPI 來源分開。[inventory.rs:217](../../desktop/fleet-core/src/inventory.rs#L217)、[credential.rs:152](../../desktop/fleet-core/src/credential.rs#L152)、[credential.rs:221](../../desktop/fleet-core/src/credential.rs#L221) |
 | `fingerprints` 的邏輯鍵、每項 `kind`／`profile_id` | A／R：既有 BAT profile pin 的引用；連結 pin 先由既有可信路徑驗證 | 擬寫 native 引用 → validator／live profile 比對；不得發明新 pin authority。[inventory.rs:239](../../desktop/fleet-core/src/inventory.rs#L239)、[supervisor_probe.rs:140](../../desktop/fleet-core/src/supervisor_probe.rs#L140) |
-| `hosts[]`：`name`、`profile`、`label` | A 產生穩定邏輯 ID／引用選定 BAT profile；U 可改顯示名稱。已有 ID 不重建 | 擬寫 native → inventory、selection、probe；host `name` 不可為 `connector`，`profile` 不可為 `default`（均忽略大小寫）；兩欄各自不得重複。[inventory.rs:271](../../desktop/fleet-core/src/inventory.rs#L271)、[inventory.rs:274](../../desktop/fleet-core/src/inventory.rs#L274) |
-| `hosts[].local` | A／R：保留已驗證 loopback；新端點分配規則待 D5，不由使用者試 port | 擬寫 native → tunnel、profile 檢核；BAT host 使用獨立 loopback IP，啟動前仍驗 listener／bind。[inventory.rs:277](../../desktop/fleet-core/src/inventory.rs#L277)、[windows_tunnel.rs:86](../../desktop/fleet-core/src/windows_tunnel.rs#L86) |
+| `hosts[]`：`name`、`profile`、`label` | A 產生穩定邏輯 ID／引用選定 BAT profile；U 可改顯示名稱。已有 ID 不重建 | 擬寫 native → inventory、selection、probe；host `name` 不可為 `connector`，`profile` 不可為 `default`（均忽略大小寫）；兩欄各自不得重複。[inventory.rs:272](../../desktop/fleet-core/src/inventory.rs#L272)、[inventory.rs:275](../../desktop/fleet-core/src/inventory.rs#L275) |
+| `hosts[].local` | A／R：保留已驗證 loopback；新端點分配規則待 D5，不由使用者試 port | 擬寫 native → tunnel、profile 檢核；BAT host 使用獨立 loopback IP，啟動前仍驗 listener／bind。[inventory.rs:278](../../desktop/fleet-core/src/inventory.rs#L278)、[windows_tunnel.rs:93](../../desktop/fleet-core/src/windows_tunnel.rs#L93) |
 | `hosts[].target` | A：已選服務的可信 endpoint 與 SSH 目的端映射；映射無證據時待 D5 | 擬寫 native → SSH `-L`；不能把 client loopback 或 peer IP 直接當遠端 target。[tunnel.rs:100](../../desktop/fleet-core/src/tunnel.rs#L100) |
-| `hosts[].probe`；`routes[].kind`／`alias`／`probe`／`access_host`；`provision_route` | U 選授權路線；A 讀既有 SSH alias／明確 peer 與路線關聯；R 重填同一 endpoint。新映射待 D5 | 擬寫 native → inventory／route；順序 direct→lan→cf，direct probe 必須為指定範圍 IP 並與頂層相符，provision_route 必須存在。[inventory.rs:284](../../desktop/fleet-core/src/inventory.rs#L284)、[route.rs:124](../../desktop/fleet-core/src/route.rs#L124) |
-| `hosts[].bat.remote_profile_id` | A／R：BAT profile 的 `remoteProfileId`；連結本身不帶此 ID，須查服務可選 profile | 擬寫 native 引用 → BAT probe；setup 已驗 `profile:list`，不能從機器名稱推定。[inventory.rs:335](../../desktop/fleet-core/src/inventory.rs#L335)、[managed_setup.py:557](../../src/bat_agent_connector/managed_setup.py#L557) |
-| `hosts[].bat.credential_ref`／`fingerprint_ref` | A／R：上述引用鍵，必須同一 BAT profile | 擬寫 native → credential／validator；無 Dashboard credential fallback。[inventory.rs:351](../../desktop/fleet-core/src/inventory.rs#L351)、[credential.rs:152](../../desktop/fleet-core/src/credential.rs#L152) |
-| `hosts[].bat.protocol`／`min_version` | A／R：受支援協定與相容性政策；最低版本由產品政策固定，不能複製 live version 當最低值 | 擬寫 native → validator／probe；目前 protocol 固定 `bat-remote/v2`。[inventory.rs:348](../../desktop/fleet-core/src/inventory.rs#L348)、[probe.rs:50](../../desktop/fleet-core/src/probe.rs#L50) |
-| `hosts[].workspace_bindings[].id`／`workspace_id`／`required` | A 穩定 binding ID、服務回傳 workspace ID；U 選 workspace 與必要性；R 手填 ID | 擬寫 native → inventory／BAT probe；workspace 清單由 setup read-only probe 取得。[inventory.rs:359](../../desktop/fleet-core/src/inventory.rs#L359)、[probe.rs:50](../../desktop/fleet-core/src/probe.rs#L50)、[managed_setup.py:545](../../src/bat_agent_connector/managed_setup.py#L545) |
-| `hosts[].connector_endpoint`：`null` 或 `endpoint`／`remote_profile_id`／`credential_ref`／`fingerprint_ref` | A 保留可驗證既有資料；R 退休重填此 metadata；v1 保留 schema 欄位（D5 預設） | 擬寫 native → 現有 validator；此物件與頂層 `connector` 是不同結構，不推定中央 HTTP endpoint。[inventory.rs:369](../../desktop/fleet-core/src/inventory.rs#L369) |
-| `provisioning_profiles[]` | A／R：從 hosts 的 profile 關聯產生，不另問一次 | 擬寫 native → inventory validator，必須逐 host 恰好一項。[inventory.rs:387](../../desktop/fleet-core/src/inventory.rs#L387) |
-| `connector.name`／`label` | A 固定 `connector`；U 顯示名稱 | 擬寫 native → validator／status。[inventory.rs:398](../../desktop/fleet-core/src/inventory.rs#L398) |
-| `connector.local`／`target`／`ssh_alias` | A 引用已選中央的既有 SSH 映射；U 選啟用；未啟用 alias 保持 `null`，新配置待 D5 | 擬寫 native → route／tunnel；無 alias 不納入 connector launch plan。[inventory.rs:419](../../desktop/fleet-core/src/inventory.rs#L419)、[selection.rs:181](../../desktop/fleet-core/src/selection.rs#L181) |
-| `connector.dashboard_path` | A／R：支援服務路徑；保留經驗證既有值 | 擬寫 native → validator；範例為 `/dashboard/`。[inventory.rs:427](../../desktop/fleet-core/src/inventory.rs#L427)、[fleet-inventory.json:58](../../desktop/fleet.example/client/fleet-inventory.json#L58) |
-| `connector.credential_ref` | A／R：只引用獨立 DPAPI observe credential；不是使用者 mutation token | 擬寫 native handle → resolver；API readiness 還需證實 observe scope。[inventory.rs:436](../../desktop/fleet-core/src/inventory.rs#L436)、[credential.rs:182](../../desktop/fleet-core/src/credential.rs#L182) |
-| `connector.supported_api_versions[]`／`min_contract_version`／`required_features[]` | A／R：產品相容性規則與服務能力核對，不能由「連得上」補值 | 擬寫 native → inventory／Connector probe；現有 API versions 僅接受 1。[inventory.rs:439](../../desktop/fleet-core/src/inventory.rs#L439)、[probe.rs:59](../../desktop/fleet-core/src/probe.rs#L59) |
+| `hosts[].probe`；`routes[].kind`／`alias`／`probe`／`access_host`；`provision_route` | U 選授權路線；A 讀既有 SSH alias／明確 peer 與路線關聯；R 重填同一 endpoint。新映射待 D5 | 擬寫 native → inventory／route；順序 direct→lan→cf，direct probe 必須為指定範圍 IP 並與頂層相符，provision_route 必須存在。[inventory.rs:294](../../desktop/fleet-core/src/inventory.rs#L294)、[route.rs:182](../../desktop/fleet-core/src/route.rs#L182) |
+| `hosts[].bat.remote_profile_id` | A／R：BAT profile 的 `remoteProfileId`；連結本身不帶此 ID，須查服務可選 profile | 擬寫 native 引用 → BAT probe；setup 已驗 `profile:list`，不能從機器名稱推定。[inventory.rs:335](../../desktop/fleet-core/src/inventory.rs#L335)、[managed_setup.py:631](../../src/bat_agent_connector/managed_setup.py#L631) |
+| `hosts[].bat.credential_ref`／`fingerprint_ref` | A／R：上述引用鍵，必須同一 BAT profile | 擬寫 native → credential／validator；無 Dashboard credential fallback。[inventory.rs:368](../../desktop/fleet-core/src/inventory.rs#L368)、[credential.rs:152](../../desktop/fleet-core/src/credential.rs#L152) |
+| `hosts[].bat.protocol`／`min_version` | A／R：受支援協定與相容性政策；最低版本由產品政策固定，不能複製 live version 當最低值 | 擬寫 native → validator／probe；目前 protocol 固定 `bat-remote/v2`。[inventory.rs:365](../../desktop/fleet-core/src/inventory.rs#L365)、[probe.rs:50](../../desktop/fleet-core/src/probe.rs#L50) |
+| `hosts[].workspace_bindings[].id`／`workspace_id`／`required` | A 穩定 binding ID、服務回傳 workspace ID；U 選 workspace 與必要性；R 手填 ID | 擬寫 native → inventory／BAT probe；workspace 清單由 setup read-only probe 取得。[inventory.rs:359](../../desktop/fleet-core/src/inventory.rs#L359)、[probe.rs:50](../../desktop/fleet-core/src/probe.rs#L50)、[managed_setup.py:619](../../src/bat_agent_connector/managed_setup.py#L619) |
+| `hosts[].connector_endpoint`：`null` 或 `endpoint`／`remote_profile_id`／`credential_ref`／`fingerprint_ref` | A 保留可驗證既有資料；R 退休重填此 metadata；v1 保留 schema 欄位（D5 預設） | 擬寫 native → 現有 validator；此物件與頂層 `connector` 是不同結構，不推定中央 HTTP endpoint。[inventory.rs:386](../../desktop/fleet-core/src/inventory.rs#L386) |
+| `provisioning_profiles[]` | A／R：從 hosts 的 profile 關聯產生，不另問一次 | 擬寫 native → inventory validator，必須逐 host 恰好一項。[inventory.rs:404](../../desktop/fleet-core/src/inventory.rs#L404) |
+| `connector.name`／`label` | A 固定 `connector`；U 顯示名稱 | 擬寫 native → validator／status。[inventory.rs:415](../../desktop/fleet-core/src/inventory.rs#L415) |
+| `connector.local`／`target`／`ssh_alias` | A 引用已選中央的既有 SSH 映射；U 選啟用；未啟用 alias 保持 `null`，新配置待 D5 | 擬寫 native → route／tunnel；無 alias 不納入 connector launch plan。[inventory.rs:436](../../desktop/fleet-core/src/inventory.rs#L436)、[selection.rs:181](../../desktop/fleet-core/src/selection.rs#L181) |
+| `connector.dashboard_path` | A／R：支援服務路徑；保留經驗證既有值 | 擬寫 native → validator；範例為 `/dashboard/`。[inventory.rs:444](../../desktop/fleet-core/src/inventory.rs#L444)、[fleet-inventory.json:75](../../desktop/fleet.example/client/fleet-inventory.json#L75) |
+| `connector.credential_ref` | A／R：只引用獨立 DPAPI observe credential；不是使用者 mutation token | 擬寫 native handle → resolver；API readiness 還需證實 observe scope。[inventory.rs:453](../../desktop/fleet-core/src/inventory.rs#L453)、[credential.rs:182](../../desktop/fleet-core/src/credential.rs#L182) |
+| `connector.supported_api_versions[]`／`min_contract_version`／`required_features[]` | A／R：產品相容性規則與服務能力核對，不能由「連得上」補值 | 擬寫 native → inventory／Connector probe；現有 API versions 僅接受 1。[inventory.rs:456](../../desktop/fleet-core/src/inventory.rs#L456)、[probe.rs:59](../../desktop/fleet-core/src/probe.rs#L59) |
 
 `client/bat-profiles/index.json` 的完整已知欄位如下。**現況：**native probe 檢查 live
 index 的 profile ID 不得重複（忽略大小寫）；只對選定 profile 比較 `type`、`remoteHost`、
@@ -495,39 +496,40 @@ digest，沒有逐欄比較所有 metadata。[supervisor_probe.rs:103](../../des
 
 | 欄位 | 分類與來源（規範） | 寫入者 → 引用者；現況依據 |
 | --- | --- | --- |
-| `profiles[]`、`profiles[].id`／`type`／`name` | A：已選 BAT profile；U 可選既有 profile；R 再填一次相同 ID | BAT 管 live profile；擬由 native 產生設定用引用 → `ProfileIndex`。[inventory.rs:463](../../desktop/fleet-core/src/inventory.rs#L463)、[managed_setup.py:128](../../src/bat_agent_connector/managed_setup.py#L128) |
-| `remoteHost`／`remotePort` | A／R：既有 BAT profile 或經核對的 Fleet loopback；不可把遠端 BAT 網址直接抄成 tunnel loopback | BAT 管 live index；native 設定引用 → configuration／live drift check。新連結轉 Fleet profile 待 D3／D5。[inventory.rs:535](../../desktop/fleet-core/src/inventory.rs#L535)、[supervisor_probe.rs:129](../../desktop/fleet-core/src/supervisor_probe.rs#L129) |
-| `remoteProfileId`／`remoteProfileName`／`remoteFingerprint` | A／R：可信 BAT profile／使用者貼上的可信 pin 及服務 profile 清單；缺少關聯不可猜 | BAT 管 profile；native 引用 → pin／profile 比對。[inventory.rs:480](../../desktop/fleet-core/src/inventory.rs#L480)、[inventory.rs:535](../../desktop/fleet-core/src/inventory.rs#L535)、[managed_setup.py:557](../../src/bat_agent_connector/managed_setup.py#L557) |
-| `createdAt`／`updatedAt` | A：保留 BAT metadata，不把讀取時間改成建立時間 | BAT → 設定用副本及 parser；不可要求手填。[inventory.rs:480](../../desktop/fleet-core/src/inventory.rs#L480) |
-| `activeProfileIds[]` | U：開啟哪些 BAT 視窗；A 產生對應 ID；與背景連線偏好分開 | 既有 native profile launch 寫 BAT active set；schema 驗引用存在。[inventory.rs:493](../../desktop/fleet-core/src/inventory.rs#L493)、[selection.rs:9](../../desktop/fleet-core/src/selection.rs#L9)、[profile_launch.rs:261](../../desktop/fleet-core/src/profile_launch.rs#L261) |
-| 既有 root 擴充欄位 | A 保留；不提供任意新增 per-profile 欄位 | 擬寫 native 必須保留未負責內容；parser allowed root fields 取自 canonical index。[configuration.rs:218](../../desktop/fleet-core/src/configuration.rs#L218)、[inventory.rs:474](../../desktop/fleet-core/src/inventory.rs#L474) |
+| `profiles[]`、`profiles[].id`／`type`／`name` | A：已選 BAT profile；U 可選既有 profile；R 再填一次相同 ID | BAT 管 live profile；擬由 native 產生設定用引用 → `ProfileIndex`。[inventory.rs:463](../../desktop/fleet-core/src/inventory.rs#L463)、[managed_setup.py:142](../../src/bat_agent_connector/managed_setup.py#L142) |
+| `remoteHost`／`remotePort` | A／R：既有 BAT profile 或經核對的 Fleet loopback；不可把遠端 BAT 網址直接抄成 tunnel loopback | BAT 管 live index；native 設定引用 → configuration／live drift check。新連結轉 Fleet profile 待 D3／D5。[inventory.rs:552](../../desktop/fleet-core/src/inventory.rs#L552)、[supervisor_probe.rs:129](../../desktop/fleet-core/src/supervisor_probe.rs#L129) |
+| `remoteProfileId`／`remoteProfileName`／`remoteFingerprint` | A／R：可信 BAT profile／使用者貼上的可信 pin 及服務 profile 清單；缺少關聯不可猜 | BAT 管 profile；native 引用 → pin／profile 比對。[inventory.rs:480](../../desktop/fleet-core/src/inventory.rs#L480)、[inventory.rs:535](../../desktop/fleet-core/src/inventory.rs#L535)、[managed_setup.py:631](../../src/bat_agent_connector/managed_setup.py#L631) |
+| `createdAt`／`updatedAt` | A：保留 BAT metadata，不把讀取時間改成建立時間 | BAT → 設定用副本及 parser；不可要求手填。[inventory.rs:497](../../desktop/fleet-core/src/inventory.rs#L497) |
+| `activeProfileIds[]` | U：開啟哪些 BAT 視窗；A 產生對應 ID；與背景連線偏好分開 | 既有 native profile launch 寫 BAT active set；schema 驗引用存在。[inventory.rs:510](../../desktop/fleet-core/src/inventory.rs#L510)、[selection.rs:9](../../desktop/fleet-core/src/selection.rs#L9)、[profile_launch.rs:261](../../desktop/fleet-core/src/profile_launch.rs#L261) |
+| 既有 root 擴充欄位 | A 保留；不提供任意新增 per-profile 欄位 | 擬寫 native 必須保留未負責內容；parser allowed root fields 取自 canonical index。[configuration.rs:218](../../desktop/fleet-core/src/configuration.rs#L218)、[inventory.rs:491](../../desktop/fleet-core/src/inventory.rs#L491) |
 
 `client/ssh-config` 不是封閉 JSON schema；下表涵蓋公開範例全部 directives，其餘內容
 只可保留／引用，不因此取得編輯權。[ssh-config:1](../../desktop/fleet.example/client/ssh-config#L1)
 
 | 欄位／directive | 分類與來源（規範） | 寫入者 → 引用者；現況依據 |
 | --- | --- | --- |
-| `Host` | U 選既有 literal alias；A 引用；R 複製同一 alias | 使用者／OpenSSH 管理；native 只產生 owned 引用 → validator 與 SSH。validator 不展開 Include。[inventory.rs:559](../../desktop/fleet-core/src/inventory.rs#L559)、[tunnel.rs:85](../../desktop/fleet-core/src/tunnel.rs#L85) |
-| `HostName`／`User`／`IdentityFile` | A 讀取已授權 SSH 設定的關聯；缺登入先完成 SSH 自有流程，不能從 BAT token 或 peer 推導帳號／key | 使用者／OpenSSH 寫 → system SSH；不生成 key、不搬別人設定。[ssh-config:3](../../desktop/fleet.example/client/ssh-config#L3)、[windows_tunnel.rs:139](../../desktop/fleet-core/src/windows_tunnel.rs#L139) |
-| `StrictHostKeyChecking`／`BatchMode`／`IdentitiesOnly` | A 引用安全政策；不得為通過探測而降級 | 使用者／OpenSSH 寫；setup SSH probe 強制 batch 與 host key 檢核。[ssh-config:5](../../desktop/fleet.example/client/ssh-config#L5)、[managed_setup.py:562](../../src/bat_agent_connector/managed_setup.py#L562) |
+| `Host` | U 選既有 literal alias；A 引用；R 複製同一 alias | 使用者／OpenSSH 管理；native 只產生 owned 引用 → validator 與 SSH。validator 不展開 Include。[inventory.rs:576](../../desktop/fleet-core/src/inventory.rs#L576)、[tunnel.rs:85](../../desktop/fleet-core/src/tunnel.rs#L85) |
+| `HostName`／`User`／`IdentityFile` | A 讀取已授權 SSH 設定的關聯；缺登入先完成 SSH 自有流程，不能從 BAT token 或 peer 推導帳號／key | 使用者／OpenSSH 寫 → system SSH；不生成 key、不搬別人設定。[ssh-config:3](../../desktop/fleet.example/client/ssh-config#L3)、[windows_tunnel.rs:146](../../desktop/fleet-core/src/windows_tunnel.rs#L146) |
+| `StrictHostKeyChecking`／`BatchMode`／`IdentitiesOnly` | A 引用安全政策；不得為通過探測而降級 | 使用者／OpenSSH 寫；setup SSH probe 強制 batch 與 host key 檢核。[ssh-config:5](../../desktop/fleet.example/client/ssh-config#L5)、[managed_setup.py:636](../../src/bat_agent_connector/managed_setup.py#L636) |
 | 註解、其他 directives（含 `Include`／`Port`／`ProxyCommand`）及使用者 `.ssh/config` | A 保留原始 bytes；R 手動同步副本。未知或無法表示的設定只展示差異，不重寫 | 外部 owner 寫 → OpenSSH；native snapshot 綁兩份 SSH bytes，但 tunnel argv 不帶 `-F`。安全引用／owned Include 方案待 D2。[configuration.rs:170](../../desktop/fleet-core/src/configuration.rs#L170)、[tunnel.rs:85](../../desktop/fleet-core/src/tunnel.rs#L85) |
 
 ### 可信來源、用途與權限
 
 | 來源 | 現況可取得／不可推論 | 規範 |
 | --- | --- | --- |
-| 使用者貼上 BAT 連線網址 | UI parser 拆出 endpoint／token／fp；不回傳 workspace／SSH user／中央身分。[managed-setup.js:10](../../desktop/src/managed-setup.js#L10) | 只由使用者貼入遮蔽欄位，不主動讀剪貼簿；秘密只進既有 staging／native credential 邊界，不進草稿或收據。公開範例只寫 `wss://example.invalid:9876?token=…&fp=…`（語法示意，不可連線值）。 |
+| 使用者貼上 BAT 連線網址 | UI parser 拆出 endpoint／token／fp；不回傳 workspace／SSH user／中央身分。[managed-setup.js:21](../../desktop/src/managed-setup.js#L21) | 只由使用者貼入遮蔽欄位，不主動讀剪貼簿；秘密只進既有 staging／native credential 邊界，不進草稿或收據。公開範例只寫 `wss://example.invalid:9876?token=…&fp=…`（語法示意，不可連線值）。 |
+| 這台電腦 | 應用程式經確認後分享[兩個私有檔案](local-host.md#application-sharing-contract)。`import_local_host:true` 使用其中的 loopback 位址與憑證指紋，將權杖路徑存成既有 `file:` 參照。 | 探索、預覽、套用與寫入前檢查同一來源。下次連線會重新讀取權杖，憑證指紋相符時會使用新連接埠。修改已儲存的位址、指紋或伺服器 profile 仍需用新主機名稱。連線不啟用本機 Git。 |
 | BAT 已存 profile | `connection_sources.py` 的 `BAT_SOURCE_POLICY = 1` 統一 Python 目錄及 token 解析。setup 清單的 `token_available` 欄位及新 `import_profile_id` 選擇用 admission：僅 `enc:false`、JSON 字串 `data`、完全相符且無歧義的 key；既存主機的 `HostConfig.token_available()` 直接沿用 `resolve_token()`，共用 legacy runtime，保留 object `data`、缺省／null／數值零 `enc` 與既有 JSON 解碼相容性。[共用政策](../../src/bat_agent_connector/connection_sources.py)、[共享向量](../../tests/fixtures/bat-source-policy-v1.json) | 明確目錄優先；Windows 每次選擇新根目錄，再於其不存在時選舊根目錄。無法讀取或類型錯誤不換來源；setup 寫入選定的明確路徑供 runtime 引用。BAT 管登入／profile，不掃其他帳號、不繞加密、不改寫 store。明確 discovery 與共用設定元件的 profile／workspace 選擇器已接入；native source catalog 與 admission command 仍待後續。 |
 | BAT token key 大小寫差異 | Python admission 要求 exact key，拒絕重複、escape 等價及大小寫競爭 key；Python legacy runtime 保留 exact lookup 與既有 last-key-wins。Rust **legacy Fleet runtime** 保留 PowerShell 相容的 ASCII 忽略大小寫 lookup，`strict_json` 拒絕歧義；同一份向量分欄驗證三者。[native reader](../../desktop/fleet-core/src/credential.rs)、[共享向量](../../tests/fixtures/bat-source-policy-v1.json) | Rust legacy 可讀不代表可供新 admission。未新增未使用的 Rust admission API；後續來源探索在使用點接入。legacy Python 模式待支援 BAT writer 格式證據齊備後另行退休，不靜默改寫或合併 key。 |
-| SSH alias | setup 以 strict host-key probe 驗 alias；Fleet validator 只讀 literal Host。[managed_setup.py:562](../../src/bat_agent_connector/managed_setup.py#L562)、[inventory.rs:559](../../desktop/fleet-core/src/inventory.rs#L559) | 不產生 SSH key、不自動批准 host key；未信任時停在需要 SSH 設定，不以 `StrictHostKeyChecking=no` 繞過。 |
-| Tailscale peer | 現有 parser 對已指定 IP 查 Peer／TailscaleIPs；多 peer 同 IP 為未知，不是自動加入所有 peer。[route.rs:124](../../desktop/fleet-core/src/route.rs#L124) | 只作已授權 route 的候選證據，不當 BAT／Connector 登入；不猜 SSH 帳號、workspace、pin。 |
+| SSH alias | setup 以 strict host-key probe 驗 alias；Fleet validator 只讀 literal Host。[managed_setup.py:636](../../src/bat_agent_connector/managed_setup.py#L636)、[inventory.rs:559](../../desktop/fleet-core/src/inventory.rs#L559) | 不產生 SSH key、不自動批准 host key；未信任時停在需要 SSH 設定，不以 `StrictHostKeyChecking=no` 繞過。 |
+| Tailscale peer | 現有 parser 對已指定 IP 查 Peer／TailscaleIPs；多 peer 同 IP 為未知，不是自動加入所有 peer。[route.rs:182](../../desktop/fleet-core/src/route.rs#L182) | 只作已授權 route 的候選證據，不當 BAT／Connector 登入；不猜 SSH 帳號、workspace、pin。 |
 
 | 用途選擇（規範） | 本機資料／服務 | 完成判準與現況差額 |
 | --- | --- | --- |
 | 只查看與操作既有服務 | 新原生安裝先選「使用既有服務」，再進「加入既有的 Connector」的原生設定與憑證 enrollment；不解包 runtime、不 ensure、不建 Python journal／身分／專案 | 已實作；權限仍由所選 Connector 的 principal 決定，純 client 不額外要求 manage。瀏覽器入口不顯示原生用途選擇。[startup_role.rs](../../desktop/src-tauri/src/startup_role.rs)、[main.rs](../../desktop/src-tauri/src/main.rs) |
 | 本機提供 workspace 執行能力 | 新安裝明確選「提供本機工作區」後，先保存用途，再由原 managed ensure owner 準備一個服務；不因安裝取得 BAT 寫權限 | 已實作用途與啟動邊界；bootstrap 驗證後才將 launch 裝入同一 Bridge，沿用既有 workspace 設定。可開工仍須其完整能力檢查。[managed.rs](../../desktop/src-tauri/src/managed.rs)、[bridge.rs](../../desktop/src-tauri/src/bridge.rs) |
 | 兩者兼有 | 先保存「兩者兼有」並準備本機服務；就緒後沿用設定中的「加入既有的 Connector」，各服務保留自己的 principal、workspace、草稿與原 key | 已實作既有兩種模式的接線；沒有新增來源切換或工作搬移。外部中央選取仍優先，原本機服務只由已有用途／安裝證據恢復。[managed.rs](../../desktop/src-tauri/src/managed.rs)、[bridge.rs](../../desktop/src-tauri/src/bridge.rs) |
-| 已設定安裝 | 無用途紀錄時，只依既有檔案推定一次：managed manifest＝provider、只有 central.json＝client、兩者都有＝both；保留 ID、history、credential refs 及原 key | 已實作並保留空白安裝的原服務。重開不改用途；外部失敗不轉為 provisioning。紀錄不可讀／符號連結會拒絕，絕不 fallback 建服務。獨立停止已接入設定頁並保存停止意圖；中斷連線關聯仍缺本機執行接線與 UI。[startup_role.rs](../../desktop/src-tauri/src/startup_role.rs)、[managed_runtime.py:296](../../src/bat_agent_connector/managed_runtime.py#L296) |
+| 已設定安裝 | 無用途紀錄時，只依既有檔案推定一次：managed manifest＝provider、只有 central.json＝client、兩者都有＝both；保留 ID、history、credential refs 及原 key | 已實作並保留空白安裝的原服務。重開不改用途；外部失敗不轉為 provisioning。紀錄不可讀／符號連結會拒絕，絕不 fallback 建服務。獨立停止已接入設定頁並保存停止意圖；中斷連線關聯仍缺本機執行接線與 UI。[startup_role.rs](../../desktop/src-tauri/src/startup_role.rs)、[managed_runtime.py:341](../../src/bat_agent_connector/managed_runtime.py#L341) |
 
 原生用途紀錄位於 `app_local_data_dir/startup-role/role.json`，格式為
 `{version: 1, installation_ref: <UUID>, generation: 1, role: client|provider|both}`。
@@ -558,7 +560,7 @@ stateDiagram-v2
 
 既有簡易連線預覽刻意關閉 writes／orchestrate／shared_clone；不能把此成功叫作可開工。
 讀歷史只需觀察能力；要開始自有工作時一次檢查其完整必要條件。
-[managed-setup.js:665](../../desktop/src/managed-setup.js#L665)、[pm_work_profiles.py:40](../../src/bat_agent_connector/pm_work_profiles.py#L40)。
+[managed-setup.js:889](../../desktop/src/managed-setup.js#L889)、[pm_work_profiles.py:40](../../src/bat_agent_connector/pm_work_profiles.py#L40)。
 
 ### 預覽 → 套用 → 讀回
 
@@ -566,14 +568,14 @@ stateDiagram-v2
 到 native 收據的伺服器契約已實作，見[持久連線操作](#durable-connection-operations)；
 本機參與者仍待接入，不可假裝現有 `setup.host` 已支援四檔交易。
 現有 setup 是單一 `managed_configuration` step；Fleet migration 只處理 backend／startup，
-不會代寫 inventory。[managed_setup.py:737](../../src/bat_agent_connector/managed_setup.py#L737)、[migration.rs:113](../../desktop/fleet-core/src/migration.rs#L113)
+不會代寫 inventory。[managed_setup.py:811](../../src/bat_agent_connector/managed_setup.py#L811)、[migration.rs:113](../../desktop/fleet-core/src/migration.rs#L113)
 
 | 原步驟讀回／排程（現況） | 實際轉移與限制 |
 | --- | --- |
-| setup 已送步驟：目前 revision 等於 after／before | after 回傳已完成結果；before 回傳 `RERUN`，由原 operation 接續該步，不建立新意圖。[managed_setup.py:682](../../src/bat_agent_connector/managed_setup.py#L682)、[operations.py:286](../../src/bat_agent_connector/operations.py#L286) |
-| setup 已送步驟：目前 revision 既非 before 也非 after | reconcile 回傳 `None`，step 標為 uncertain 並拋出 `Uncertain`；operation 仍為 `uncertain`，按 30／60／120／300／600 秒退避查回。[managed_setup.py:691](../../src/bat_agent_connector/managed_setup.py#L691)、[operations.py:280](../../src/bat_agent_connector/operations.py#L280)、[operations.py:50](../../src/bat_agent_connector/operations.py#L50)、[operations.py:948](../../src/bat_agent_connector/operations.py#L948) |
-| setup 的 Uncertain 重試預算耗盡 | 才轉為 `needs_attention`／`UNCERTAIN_UNRESOLVED`。`uncertain` 及 `needs_attention` 都不屬 TERMINAL；`_busy` 持續阻擋新 setup，受理時回 `SETUP_BUSY`，不是耗盡後即可重新送出。[operations.py:951](../../src/bat_agent_connector/operations.py#L951)、[operations.py:37](../../src/bat_agent_connector/operations.py#L37)、[managed_setup.py:137](../../src/bat_agent_connector/managed_setup.py#L137)、[managed_setup.py:426](../../src/bat_agent_connector/managed_setup.py#L426) |
-| Fleet migration 的 config／startup 讀回第三值 | 此路徑直接拒絕 `MIGRATION_CHANGED`；與上述 setup journal 的退避查回不同。[migration.rs:319](../../desktop/fleet-core/src/migration.rs#L319) |
+| setup 已送步驟：目前 revision 等於 after／before | after 回傳已完成結果；before 回傳 `RERUN`，由原 operation 接續該步，不建立新意圖。[managed_setup.py:761](../../src/bat_agent_connector/managed_setup.py#L761)、[operations.py:427](../../src/bat_agent_connector/operations.py#L427) |
+| setup 已送步驟：目前 revision 既非 before 也非 after | reconcile 回傳 `None`，step 標為 uncertain 並拋出 `Uncertain`；operation 仍為 `uncertain`，按 30／60／120／300／600 秒退避查回。[managed_setup.py:770](../../src/bat_agent_connector/managed_setup.py#L770)、[operations.py:415](../../src/bat_agent_connector/operations.py#L415)、[operations.py:57](../../src/bat_agent_connector/operations.py#L57)、[operations.py:1249](../../src/bat_agent_connector/operations.py#L1249) |
+| setup 的 Uncertain 重試預算耗盡 | 才轉為 `needs_attention`／`UNCERTAIN_UNRESOLVED`。`uncertain` 及 `needs_attention` 都不屬 TERMINAL；`_busy` 持續阻擋新 setup，受理時回 `SETUP_BUSY`，不是耗盡後即可重新送出。[operations.py:1272](../../src/bat_agent_connector/operations.py#L1272)、[operations.py:44](../../src/bat_agent_connector/operations.py#L44)、[managed_setup.py:155](../../src/bat_agent_connector/managed_setup.py#L155)、[managed_setup.py:493](../../src/bat_agent_connector/managed_setup.py#L493) |
+| Fleet migration 的 config／startup 讀回第三值 | 此路徑直接拒絕 `MIGRATION_CHANGED`；與上述 setup journal 的退避查回不同。[migration.rs:409](../../desktop/fleet-core/src/migration.rs#L409) |
 
 以下 UI 轉移是**規範**；顯示差異不得取代上表的原 operation 查回流程。
 
@@ -581,11 +583,11 @@ stateDiagram-v2
 | --- | --- | --- |
 | 辨識中 | 唯讀辨識角色、四檔、BAT／SSH 來源、原操作及 migration 收據；不啟新服務 | 列出來源、版本、原始 bytes digest、owned／external／未知。缺資料→需要資料；完整→可預覽。 |
 | 需要資料 | 只要求用途、可信來源、workspace、權限及自動連線偏好中真正缺少的選擇 | 不以手填 ID／pin 三份副本補洞；不支援來源標 D3／D5 缺口，不能宣稱加入成功。 |
-| 可預覽 | 展示原值→擬值、來源引用、寫入 owner、每一步效果、保留的外部設定、能力缺口及啟動偏好 | 產生固定預覽指紋；取消零設定／啟動效果。取得秘密的 staging 另列，不稱 preview 完全無磁碟寫入。[managed_setup.py:263](../../src/bat_agent_connector/managed_setup.py#L263) |
-| 已受理／套用中 | 保存一次意圖、原 operation key、before／after revision、native 收據引用後，才逐步執行已審範圍；每次 effect 前重核身分、權限、設定及 owner | 每完成一步先落收據；UI pending 不等於已受理。重開 client 查同意圖，不重新發出新 start。沿用 setup 的 revision／step reconciliation 與 Fleet 固定 ID 機制。[managed_setup.py:482](../../src/bat_agent_connector/managed_setup.py#L482)、[managed_setup.py:682](../../src/bat_agent_connector/managed_setup.py#L682)、[migration.rs:398](../../desktop/fleet-core/src/migration.rs#L398) |
+| 可預覽 | 展示原值→擬值、來源引用、寫入 owner、每一步效果、保留的外部設定、能力缺口及啟動偏好 | 產生固定預覽指紋；取消零設定／啟動效果。取得秘密的 staging 另列，不稱 preview 完全無磁碟寫入。[managed_setup.py:298](../../src/bat_agent_connector/managed_setup.py#L298) |
+| 已受理／套用中 | 保存一次意圖、原 operation key、before／after revision、native 收據引用後，才逐步執行已審範圍；每次 effect 前重核身分、權限、設定及 owner | 每完成一步先落收據；UI pending 不等於已受理。重開 client 查同意圖，不重新發出新 start。沿用 setup 的 revision／step reconciliation 與 Fleet 固定 ID 機制。[managed_setup.py:556](../../src/bat_agent_connector/managed_setup.py#L556)、[managed_setup.py:761](../../src/bat_agent_connector/managed_setup.py#L761)、[migration.rs:398](../../desktop/fleet-core/src/migration.rs#L398) |
 | 部分完成／結果未知 | 保留已完成步驟、秘密引用、original／proposed digest、原 key／收據；先讀回已送效果 | 顯示原步驟的完成／待查／衝突及下次查回時間；第三值可展示差異，但不立即把 setup operation 改成需人工處理或另受理新 setup。依上表查回／退避／耗盡結果更新 UI；不得整批重做或清 locks。 |
-| 等待啟動查回 | native 已保存 launch intent，回覆遺失或尚未證明 owner | 只查原 launch；不能以無回覆推定沒啟動。migration 的 LaunchRequested 無 owner 時仍為 unknown。[migration.rs:563](../../desktop/fleet-core/src/migration.rs#L563) |
-| 需要重新檢視／拒絕 | 新受理／新 effect 的 guard 發現 bytes、身分、權限、來源版本或 owner 變動；未知 ownership 不接管 | 保留舊收據與非秘密草稿；可展示新預覽差異，不覆寫使用者後改內容。原 operation 的已送結果仍須查回，未結算不得用新意圖替換。[configuration.rs:250](../../desktop/fleet-core/src/configuration.rs#L250)、[managed_setup.py:686](../../src/bat_agent_connector/managed_setup.py#L686) |
+| 等待啟動查回 | native 已保存 launch intent，回覆遺失或尚未證明 owner | 只查原 launch；不能以無回覆推定沒啟動。migration 的 LaunchRequested 無 owner 時仍為 unknown。[migration.rs:653](../../desktop/fleet-core/src/migration.rs#L653) |
+| 需要重新檢視／拒絕 | 新受理／新 effect 的 guard 發現 bytes、身分、權限、來源版本或 owner 變動；未知 ownership 不接管 | 保留舊收據與非秘密草稿；可展示新預覽差異，不覆寫使用者後改內容。原 operation 的已送結果仍須查回，未結算不得用新意圖替換。[configuration.rs:250](../../desktop/fleet-core/src/configuration.rs#L250)、[managed_setup.py:762](../../src/bat_agent_connector/managed_setup.py#L762) |
 | 已儲存／能力待驗 | 設定與每步收據都讀回吻合，但 health／工作能力未證實 | 顯示「已儲存，正在確認連線／尚缺工作能力」；不能用操作成功代替 readiness。 |
 | 完成 | 讀回所選來源及 workspace、權限、偏好與收據；要求的觀察能力有新鮮證據 | 顯示「已加入」並連回原頁／草稿。若只要求閱讀，進階寫入能力不足不得阻擋加入；仍清楚限制可用動作。 |
 
@@ -593,15 +595,15 @@ stateDiagram-v2
 | --- | --- | --- |
 | 修改標籤、workspace、偏好／權限 | 同 ID 新預覽，顯示受影響引用；自動連線、BAT 視窗、Dashboard、登入啟動各自選，不暗中啟用 managed writes | selection 有三種獨立選擇；有效連線會補視窗依賴，不能只讀 saved connections 推算。[selection.rs:9](../../desktop/fleet-core/src/selection.rs#L9)、[selection.rs:163](../../desktop/fleet-core/src/selection.rs#L163) |
 | 刪除連線 | 依 D6 只解除所選本機連線引用；先預覽 Work／repo／workspace／視窗依賴及未結操作。保留歷史、收據與憑證引用的追溯紀錄，不撤銷憑證、不改服務狀態；不刪遠端服務、BAT profile、SSH key／known_hosts 或共用 credential。busy／未知效果先查回，無法安全解除則拒絕 | 已註冊伺服器 `connection.reference.detach`，重驗相依性並等待本機回執；缺少本機參與者與 UI，仍無法完成中斷。停止或撤銷仍由各資源正式管理入口處理。[connection_detach.py:34](../../src/bat_agent_connector/connection_detach.py#L34)、[connection_detach.py:100](../../src/bat_agent_connector/connection_detach.py#L100) |
-| 同身分更新 credential | 透過同來源 credential 邊界更新，重驗後才發布引用，保留原 principal 隔離及原操作；不把新 token 本文寫進 journal | 現有 setup 可 stage secret 並存 ref，但原 actor／principal 必須相符。[managed_setup.py:232](../../src/bat_agent_connector/managed_setup.py#L232)、[managed_setup.py:329](../../src/bat_agent_connector/managed_setup.py#L329)、[managed_setup.py:500](../../src/bat_agent_connector/managed_setup.py#L500) |
-| 換 endpoint／pin／remote profile／principal／Git transport | v1 不重綁（D4 預設），改變即拒絕並新增連線；不能為保草稿放鬆信任。不同身分使用分離範圍 | 現在 `setup.host` 對既有 host 的 Git transport 模式改變，以及 endpoint／pin／profile 改變，均拒絕 `HOST_IDENTITY_CHANGED`；principal 另受原安裝 personal identity 的授權限制。[managed_setup.py:308](../../src/bat_agent_connector/managed_setup.py#L308)、[managed_setup.py:333](../../src/bat_agent_connector/managed_setup.py#L333)、[managed_setup.py:54](../../src/bat_agent_connector/managed_setup.py#L54) |
-| 已有手寫設定、第三方檔案或套用中被編輯 | 先辨識及比較；不能證明 owned 的檔案只引用，不寫入／刪除；不改其餘 profiles／SSH directives | 現有 snapshot 能偵測 drift，profile replace 會重核 expected bytes；沒有跨檔原子交易保證。[configuration.rs:123](../../desktop/fleet-core/src/configuration.rs#L123)、[profile_files.rs:67](../../desktop/fleet-core/src/profile_files.rs#L67) |
-| 回復／重開／服務未啟動 | 查原操作／migration；只接續未完成步驟。回復另作已審意圖，只有仍等於我們寫入 bytes 才能回寫；原秘密／歷史不抹除 | Fleet restore 是明確反向意圖；setup 遺失最終收據會保留 Uncertain 以 digest 對帳。[migration.rs:501](../../desktop/fleet-core/src/migration.rs#L501)、[managed_setup.py:742](../../src/bat_agent_connector/managed_setup.py#L742) |
+| 同身分更新 credential | 透過同來源 credential 邊界更新，重驗後才發布引用，保留原 principal 隔離及原操作；不把新 token 本文寫進 journal | 現有 setup 可 stage secret 並存 ref，但原 actor／principal 必須相符。[managed_setup.py:267](../../src/bat_agent_connector/managed_setup.py#L267)、[managed_setup.py:376](../../src/bat_agent_connector/managed_setup.py#L376)、[managed_setup.py:574](../../src/bat_agent_connector/managed_setup.py#L574) |
+| 換 endpoint／pin／remote profile／principal／Git transport | v1 不重綁（D4 預設），改變即拒絕並新增連線；不能為保草稿放鬆信任。不同身分使用分離範圍 | 現在 `setup.host` 對既有 host 的 Git transport 模式改變，以及 endpoint／pin／profile 改變，均拒絕 `HOST_IDENTITY_CHANGED`；principal 另受原安裝 personal identity 的授權限制。[managed_setup.py:352](../../src/bat_agent_connector/managed_setup.py#L352)、[managed_setup.py:384](../../src/bat_agent_connector/managed_setup.py#L384)、[managed_setup.py:60](../../src/bat_agent_connector/managed_setup.py#L60) |
+| 已有手寫設定、第三方檔案或套用中被編輯 | 先辨識及比較；不能證明 owned 的檔案只引用，不寫入／刪除；不改其餘 profiles／SSH directives | 現有 snapshot 能偵測 drift，profile replace 會重核 expected bytes；沒有跨檔原子交易保證。[configuration.rs:123](../../desktop/fleet-core/src/configuration.rs#L123)、[profile_files.rs:63](../../desktop/fleet-core/src/profile_files.rs#L63) |
+| 回復／重開／服務未啟動 | 查原操作／migration；只接續未完成步驟。回復另作已審意圖，只有仍等於我們寫入 bytes 才能回寫；原秘密／歷史不抹除 | Fleet restore 是明確反向意圖；setup 遺失最終收據會保留 Uncertain 以 digest 對帳。[migration.rs:501](../../desktop/fleet-core/src/migration.rs#L501)、[managed_setup.py:825](../../src/bat_agent_connector/managed_setup.py#L825) |
 
 禁止假裝跨檔交易：每一步列出 before／after、收據、owner 與查回結果；同一次意圖內
 可停在「Connector 已儲存／Fleet 待套用」。既有 migration 只供 backend／startup 子步驟，
 不得為了加入機器強制遷移 backend。遠端 cold bootstrap 也不是遠端安裝器；固定 entry
-只轉交既有 module，recipe 驗證既有 service／journal。[migration.rs:85](../../desktop/fleet-core/src/migration.rs#L85)、[bat-connector-bootstrap-v1:1](../../scripts/bat-connector-bootstrap-v1#L1)、[fleet_bootstrap.py:116](../../src/bat_agent_connector/fleet_bootstrap.py#L116)
+只轉交既有 module，recipe 驗證既有 service／journal。[migration.rs:85](../../desktop/fleet-core/src/migration.rs#L85)、[bat-connector-bootstrap-v1:1](../../scripts/bat-connector-bootstrap-v1#L1)、[fleet_bootstrap.py:122](../../src/bat_agent_connector/fleet_bootstrap.py#L122)
 
 ### 共用健康投影與文案
 
@@ -612,11 +614,11 @@ stateDiagram-v2
 
 | 面向 | 現有可用事實與限制 | 共用判準（規範） |
 | --- | --- | --- |
-| transport、服務、信任／登入、workspace | Fleet entry 有 selected／level／blocking／code／observed_at／stale／layers；外層有 monitor、revision、readiness freshness。[supervisor_status.rs:60](../../desktop/fleet-core/src/supervisor_status.rs#L60)、[fleet_native.rs:162](../../desktop/src-tauri/src/fleet_native.rs#L162) | 逐層顯示，不由 TCP、tunnel=true 或登入成功推定 workspace／managed start 就緒。 |
-| 網路路徑品質／政策 | route 來源只含已配置的 direct／lan／cf；Tailscale parser 對指定 peer 回傳路徑證據，與 BAT／Connector probe 分開。[route.rs:44](../../desktop/fleet-core/src/route.rs#L44)、[route.rs:124](../../desktop/fleet-core/src/route.rs#L124)、[probe.rs:50](../../desktop/fleet-core/src/probe.rs#L50) | 直連／中繼品質不等於 app readiness。若採 direct-only 政策，明示「路徑政策阻擋」，不說全部服務離線；僅使用已授權路線，不自動新增替代路線。 |
-| 設定頁的 BAT 連線 | setup 已提供版本化 `connection_observation`，分 transport／service／trust_sign_in／connection，帶來源、原因、觀察時間與期限；與 Work 共用 `Inventory.current_source_evidence`，GET 不開第二個 probe；舊 connection_status 僅保留相容性。[managed_setup.py:168](../../src/bat_agent_connector/managed_setup.py#L168) | 保留原時間與來源；沒有支援的 observation 顯示未知，不轉成離線；已認證 socket 只證明 transport，不推導全部能力。 |
-| 歷史讀取、開始自有工作、第二輪、Git／驗證／PR、PM 分析 | Work readiness 有 states、smallest_gap、work_follow_up、pm_analysis 等獨立項；不是 Fleet level 的別名。[pm_work_profiles.py:40](../../src/bat_agent_connector/pm_work_profiles.py#L40)、[pm_work_profiles.py:550](../../src/bat_agent_connector/pm_work_profiles.py#L550) | 逐項使用 server allowed actions／readiness；已加入／可閱讀不代表可開工；PM 能力不由 coding route 猜測。 |
-| 標頭的 Connector 連線 | 目前由 `healthDisplay(state)` 提供 key／tone／connection／recoveryKey，標頭加上 Connector 範圍，沒有涵蓋所有 BAT host。[app.js:1032](../../desktop/src/app.js#L1032)、[app.js:1045](../../desktop/src/app.js#L1045) | 標頭必須寫「Connector：…」（en：`Connector: …`），沿用共用 UI 命名規則。[connector-copy.test.ts:8](../../desktop/tests/connector-copy.test.ts#L8) 機器列寫「host-a 的 BAT：…」。Connector 未登入、BAT 已連線可同時成立；同來源同 principal 同觀察版本不許矛盾。 |
+| transport、服務、信任／登入、workspace | Fleet entry 有 selected／level／blocking／code／observed_at／stale／layers；外層有 monitor、revision、readiness freshness。[supervisor_status.rs:60](../../desktop/fleet-core/src/supervisor_status.rs#L60)、[fleet_native.rs:160](../../desktop/src-tauri/src/fleet_native.rs#L160) | 逐層顯示，不由 TCP、tunnel=true 或登入成功推定 workspace／managed start 就緒。 |
+| 網路路徑品質／政策 | route 來源只含已配置的 direct／lan／cf；Tailscale parser 對指定 peer 回傳路徑證據，與 BAT／Connector probe 分開。[route.rs:82](../../desktop/fleet-core/src/route.rs#L82)、[route.rs:182](../../desktop/fleet-core/src/route.rs#L182)、[probe.rs:50](../../desktop/fleet-core/src/probe.rs#L50) | 直連／中繼品質不等於 app readiness。若採 direct-only 政策，明示「路徑政策阻擋」，不說全部服務離線；僅使用已授權路線，不自動新增替代路線。 |
+| 設定頁的 BAT 連線 | setup 已提供版本化 `connection_observation`，分 transport／service／trust_sign_in／connection，帶來源、原因、觀察時間與期限；與 Work 共用 `Inventory.current_source_evidence`，GET 不開第二個 probe；舊 connection_status 僅保留相容性。[managed_setup.py:186](../../src/bat_agent_connector/managed_setup.py#L186) | 保留原時間與來源；沒有支援的 observation 顯示未知，不轉成離線；已認證 socket 只證明 transport，不推導全部能力。 |
+| 歷史讀取、開始自有工作、第二輪、Git／驗證／PR、PM 分析 | Work readiness 有 states、smallest_gap、work_follow_up、pm_analysis 等獨立項；不是 Fleet level 的別名。[pm_work_profiles.py:40](../../src/bat_agent_connector/pm_work_profiles.py#L40)、[pm_work_profiles.py:557](../../src/bat_agent_connector/pm_work_profiles.py#L557) | 逐項使用 server allowed actions／readiness；已加入／可閱讀不代表可開工；PM 能力不由 coding route 猜測。 |
+| 標頭的 Connector 連線 | 目前由 `healthDisplay(state)` 提供 key／tone／connection／recoveryKey，標頭加上 Connector 範圍，沒有涵蓋所有 BAT host。[app.js:1078](../../desktop/src/app.js#L1078)、[app.js:1087](../../desktop/src/app.js#L1087) | 標頭必須寫「Connector：…」（en：`Connector: …`），沿用共用 UI 命名規則。[connector-copy.test.ts:8](../../desktop/tests/connector-copy.test.ts#L8) 機器列寫「host-a 的 BAT：…」。Connector 未登入、BAT 已連線可同時成立；同來源同 principal 同觀察版本不許矛盾。 |
 
 下列狀態是 UI 語意，**不是准許測試替身新增 wire 欄位或 enum**；後續英／繁中須
 同義呈現。對同一觀察，四個畫面使用相同狀態與 reason，只有詳細程度不同。
@@ -634,7 +636,7 @@ stateDiagram-v2
 
 現有 Fleet wire 允許的 level／blocking／auth 以 sanitizer 為準；unknown reason 保留
 固定 code 並顯示局部問題，不擴寫為所有主機故障。逐 host inventory issue 不應污染
-其他 host。[fleet.rs:788](../../desktop/src-tauri/src/fleet.rs#L788)、[supervisor.rs:655](../../desktop/fleet-core/src/supervisor.rs#L655)
+其他 host。[fleet.rs:794](../../desktop/src-tauri/src/fleet.rs#L794)、[supervisor.rs:792](../../desktop/fleet-core/src/supervisor.rs#L792)
 
 ### 驗收切片（尚未執行的新契約）
 
@@ -651,8 +653,8 @@ stateDiagram-v2
 
 | 測試資料守則 | 現況可用 producer／測試位置 | 後續必要斷言（規範） |
 | --- | --- | --- |
-| Fleet 正式 IPC 形狀 | native status → sanitizer；不是 PowerShell raw `issues` document。[fleet_native.rs:133](../../desktop/src-tauri/src/fleet_native.rs#L133)、[fleet.rs:597](../../desktop/src-tauri/src/fleet.rs#L597) | golden 必須從正式 sanitizer 去識別輸出，含 issue_count、kind、真實 connector layers；不能加 HTTP 不存在的 native identity。 |
-| setup／bootstrap／Work 正式形狀 | setup state、bootstrap sync identity、Work readiness 的原 producer。[managed_setup.py:207](../../src/bat_agent_connector/managed_setup.py#L207)、[dashboard_sync.py:81](../../src/bat_agent_connector/dashboard_sync.py#L81)、[pm_work_profiles.py:550](../../src/bat_agent_connector/pm_work_profiles.py#L550) | 同一份去識別 response 供兩端 contract tests 使用；缺欄位／舊版本／拒絕／過期皆測；不自行塞入方便測試的 desktop-only 欄位。 |
+| Fleet 正式 IPC 形狀 | native status → sanitizer；不是 PowerShell raw `issues` document。[fleet_native.rs:131](../../desktop/src-tauri/src/fleet_native.rs#L131)、[fleet.rs:603](../../desktop/src-tauri/src/fleet.rs#L603) | golden 必須從正式 sanitizer 去識別輸出，含 issue_count、kind、真實 connector layers；不能加 HTTP 不存在的 native identity。 |
+| setup／bootstrap／Work 正式形狀 | setup state、bootstrap sync identity、Work readiness 的原 producer。[managed_setup.py:234](../../src/bat_agent_connector/managed_setup.py#L234)、[dashboard_sync.py:81](../../src/bat_agent_connector/dashboard_sync.py#L81)、[pm_work_profiles.py:550](../../src/bat_agent_connector/pm_work_profiles.py#L550) | 同一份去識別 response 供兩端 contract tests 使用；缺欄位／舊版本／拒絕／過期皆測；不自行塞入方便測試的 desktop-only 欄位。 |
 
 以上未代表 R0–R5 或 A01–A40 通過；維持原矩陣，這些切片只提供其中的加入／恢復證據。
 
@@ -664,9 +666,9 @@ client 與非正式環境 Linux BAT host 的指派由整合者私下保存，不
 
 | 決策／適用範圍 | 已採用選項與契約（2026-10-22） | 採用理由 | 實作／驗收前的限制 |
 | --- | --- | --- | --- |
-| D1 新安裝與既有本機安裝 | 已決定 A；已實作新桌面安裝先選「使用既有服務／提供本機工作區／兩者兼有」，再進各既有流程。用途先持久化，client 不準備本機 Connector；舊安裝依既有檔案推定一次，保留原角色及服務。 | 純 client 不建立第二份 Python journal／身分／專案；provider／both 在 Managed.serial 下 ensure，以 generation guard 安裝到既有 Bridge；中斷後重開沿原安裝恢復。 | 自有閒置服務的停止預覽、停止意圖與明確啟動已實作；設定產生器與逐檔發布核心也已實作，但 Fleet Apply 與中斷關聯仍缺本機執行接線及 UI。Windows／macOS 原生行為只有 CI 證據，同候選實機驗收未完成。[managed-service.js:30](../../desktop/src/managed-service.js#L30)、[managed_runtime.py:296](../../src/bat_agent_connector/managed_runtime.py#L296)、[connection_publish.rs](../../desktop/fleet-core/src/connection_publish.rs) |
+| D1 新安裝與既有本機安裝 | 已決定 A；已實作新桌面安裝先選「使用既有服務／提供本機工作區／兩者兼有」，再進各既有流程。用途先持久化，client 不準備本機 Connector；舊安裝依既有檔案推定一次，保留原角色及服務。 | 純 client 不建立第二份 Python journal／身分／專案；provider／both 在 Managed.serial 下 ensure，以 generation guard 安裝到既有 Bridge；中斷後重開沿原安裝恢復。 | 自有閒置服務的停止預覽、停止意圖與明確啟動已實作；設定產生器與逐檔發布核心也已實作，但 Fleet Apply 與中斷關聯仍缺本機執行接線及 UI。Windows／macOS 原生行為只有 CI 證據，同候選實機驗收未完成。[managed-service.js:30](../../desktop/src/managed-service.js#L30)、[managed_runtime.py:341](../../src/bat_agent_connector/managed_runtime.py#L341)、[connection_publish.rs](../../desktop/fleet-core/src/connection_publish.rs) |
 | D6 移除機器連線的保留範圍 | 已決定 A：只解除本機連線引用；保留歷史、收據及憑證引用的追溯紀錄，不撤銷憑證、不改服務狀態（已停止的仍停止）。後果：遠端與其他 client 不受影響，需另處管理憑證。 | 解除連線的效果最清楚，停止或撤銷留給各資源正式管理入口。 | 伺服器已註冊中斷關聯操作，確定本機回執才更新 detached 並保留其他欄位及收據；不刪來源、不撤銷憑證或停止服務。本機參與者的紀錄與探索核心已實作，關聯執行與 UI 尚未接入，無 client 能完成中斷。[connection_detach.py:82](../../src/bat_agent_connector/connection_detach.py#L82)、[connection_detach.py:100](../../src/bat_agent_connector/connection_detach.py#L100) |
-| D8 整合者、設備與五事件承諾 | 已決定 A：指定一位具名整合者與一組設備（公開示例 `integrator-a`／`client-a`／`host-a`），同候選完成五事件驗收後才承諾：關視窗／鎖屏繼續背景工作；登出／重開機中斷後於支援的正常登入方式恢復原 queue／Work，不重播已送效果；主動停止只停本安裝自有資源且確認退出。後果：完整背景承諾須等五格及平台政策都通過。 | 由同一人負責同一候選的完整證據，避免不同安裝或政策的結果拼成通過。真實指派由整合者私下保存；公開只用示例名稱。 | 五事件逐格記正式安裝／登入方式、OS 政策及原操作讀回；停機期間不承諾運算。未完成五事件實測前只交 fixture 證據、不作平台承諾。程式能證明 lease／owned 邊界，不能證明各 OS 生存性。[managed_runtime.py:257](../../src/bat_agent_connector/managed_runtime.py#L257)、[windows_tunnel.rs:113](../../desktop/fleet-core/src/windows_tunnel.rs#L113) |
+| D8 整合者、設備與五事件承諾 | 已決定 A：指定一位具名整合者與一組設備（公開示例 `integrator-a`／`client-a`／`host-a`），同候選完成五事件驗收後才承諾：關視窗／鎖屏繼續背景工作；登出／重開機中斷後於支援的正常登入方式恢復原 queue／Work，不重播已送效果；主動停止只停本安裝自有資源且確認退出。後果：完整背景承諾須等五格及平台政策都通過。 | 由同一人負責同一候選的完整證據，避免不同安裝或政策的結果拼成通過。真實指派由整合者私下保存；公開只用示例名稱。 | 五事件逐格記正式安裝／登入方式、OS 政策及原操作讀回；停機期間不承諾運算。未完成五事件實測前只交 fixture 證據、不作平台承諾。程式能證明 lease／owned 邊界，不能證明各 OS 生存性。[managed_runtime.py:394](../../src/bat_agent_connector/managed_runtime.py#L394)、[windows_tunnel.rs:120](../../desktop/fleet-core/src/windows_tunnel.rs#L120) |
 
 ### 整合者技術決定（預設建議）
 
@@ -675,11 +677,11 @@ client 與非正式環境 Linux BAT host 的指派由整合者私下保存，不
 
 | 決策 | 預設做法及理由（規範） | 現況依據 | 決定前的限制 |
 | --- | --- | --- | --- |
-| D2 設定協調與收據 | 延伸既有 Python operation／journal 作唯一業務意圖權威，沿既有 action／scope 審查接線；native 只做受限 owned 子步驟並回傳可引用收據。每步綁 expected bytes／revision，未知 SSH 檔只引用。理由：同一原 key 可查回，不增加第二份 journal 或任意寫檔 IPC。 | 連線 registry 已註冊 `connection.reference.apply`、`setup.connection.apply` 及 `connection.reference.detach`，沿既有 operation／journal 協調；native claim、回執及查回已有伺服器契約。[setup_connections.py:494](../../src/bat_agent_connector/setup_connections.py#L494)、[connection_handoff.py](../../src/bat_agent_connector/connection_handoff.py) | 本機參與者與 UI 尚未接入，不能由伺服器契約推定可套用；發布核心逐檔落回執，不保證跨檔原子交易。 |
-| D3 BAT 來源、token 與 enrollment | 在獲授權帳號中選定資料來源；明確 `profiles_dir` 優先，Windows 未指定時每次依新目錄→舊目錄選擇，僅不存在才試下一個；macOS app support 與 Linux 原預設由同一模組處理。新 admission 限 `enc:false`、JSON 字串 `data`、完全相符且無歧義的 token key。 | 已實作 `BAT_SOURCE_POLICY = 1`：setup 清單及新 profile 選擇用 admission；既存主機的 `token_available()` 與 token 引用解析共用同一 legacy runtime 路徑；Rust 未綁 policy 的引用保留 legacy Fleet runtime，`source_policy:1` 用 native admission，bounded catalog 供本機清單讀取。三者差異及目錄規則由同一份 Python 產生期望值／Rust 驗證的向量記錄。[共用政策](../../src/bat_agent_connector/connection_sources.py)、[共享向量](../../tests/fixtures/bat-source-policy-v1.json)、[native admission／catalog](bat-source-catalog.md) | 來源探索、固定 descriptor 與既有 setup picker 已接入（`discovery_contract_version:1`）；純產生器已使用 native catalog 的來源引用，但其 picker／IPC 與 Apply 流程仍待接入。[connection_setup.rs:835](../../desktop/fleet-core/src/connection_setup.rs#L835) legacy Python 相容模式尚未退休。新增 BAT profile 交 BAT 自有流程；未驗 enrollment 不宣稱 Fleet 完成。不繞加密、不掃其他帳號、不寫 BAT store。無共同可讀來源就保留缺口，不猜 fallback。 |
-| D4 v1 不重綁 | endpoint、pin、principal、remote profile 或 Git transport 改變時保留拒絕，要求新增一條連線；不合併舊草稿、歷史、checkpoint 或原 key。理由：v1 不新增可驗證信任遷移，先維持來源隔離；相同 server_id 字串不授權重綁。 | 既有 setup 的拒絕及 principal 邊界見上方共用變更表；中央身分仍須 native 認證／bootstrap。[bridge.rs:1221](../../desktop/src-tauri/src/bridge.rs#L1221) | 不提供換址／pin rotation／principal 遷移；不以保留草稿為由降低信任。不同連線保留各自引用與原操作查回。 |
-| D5 自動配置與 schema | v1 保留必要 schema 及 connector_endpoint，不退役欄位；只從明確可信的既有關聯產生引用，版本常數由整合者版本化。新 loopback 分配須在 native owned 邊界內檢查衝突；沒有已審分配器或 target／route 映射就停在需要資料，不要求使用者手填技術 ID。理由：不把 BAT 連結中沒有的資料補成事實，也避免升級破壞既有設定。 | 純產生器已驗證來源關聯、占用及現有設定，提供有界 loopback 候選分配；版本政策讀自公開範例，輸出仍須通過原 loader。[connection_setup.rs:373](../../desktop/fleet-core/src/connection_setup.rs#L373)、[connection_setup.rs:835](../../desktop/fleet-core/src/connection_setup.rs#L835) | 候選位址不同於已證實的 forward 時仍拒絕，不能自改 SSH 映射；native owned 發布與 UI 尚未接入，手動設定流程仍保留。 |
-| D7 共用健康投影 | 四畫面共用唯讀投影／formatter，以服務、principal、workspace 與 revision 區分；保留原生 IPC／HTTP producer schema，缺失 metadata 顯示未知。標頭只呈 Connector 範圍，reason 對照與版本規則集中維護。理由：共用語意而不創造第二本 health 帳或讓替身發明欄位。 | producer、來源差異及標頭判準只維護於上方責任表與健康投影表；正式 IPC sanitizer 是資料形狀邊界。[fleet.rs:597](../../desktop/src-tauri/src/fleet.rs#L597) | metadata／envelope 接線未完成前不宣稱已有完整共同 payload；golden 取正式 producer 的去識別輸出，不補 native-only 欄位到 HTTP。 |
+| D2 設定協調與收據 | 延伸既有 Python operation／journal 作唯一業務意圖權威，沿既有 action／scope 審查接線；native 只做受限 owned 子步驟並回傳可引用收據。每步綁 expected bytes／revision，未知 SSH 檔只引用。理由：同一原 key 可查回，不增加第二份 journal 或任意寫檔 IPC。 | 連線 registry 已註冊 `connection.reference.apply`、`setup.connection.apply` 及 `connection.reference.detach`，沿既有 operation／journal 協調；native claim、回執及查回已有伺服器契約。[setup_connections.py:499](../../src/bat_agent_connector/setup_connections.py#L499)、[connection_handoff.py](../../src/bat_agent_connector/connection_handoff.py) | 本機參與者與 UI 尚未接入，不能由伺服器契約推定可套用；發布核心逐檔落回執，不保證跨檔原子交易。 |
+| D3 BAT 來源、token 與 enrollment | 在獲授權帳號中選定資料來源；明確 `profiles_dir` 優先，Windows 未指定時每次依新目錄→舊目錄選擇，僅不存在才試下一個；macOS app support 與 Linux 原預設由同一模組處理。新 admission 限 `enc:false`、JSON 字串 `data`、完全相符且無歧義的 token key。 | 已實作 `BAT_SOURCE_POLICY = 1`：setup 清單及新 profile 選擇用 admission；既存主機的 `token_available()` 與 token 引用解析共用同一 legacy runtime 路徑；Rust 未綁 policy 的引用保留 legacy Fleet runtime，`source_policy:1` 用 native admission，bounded catalog 供本機清單讀取。三者差異及目錄規則由同一份 Python 產生期望值／Rust 驗證的向量記錄。[共用政策](../../src/bat_agent_connector/connection_sources.py)、[共享向量](../../tests/fixtures/bat-source-policy-v1.json)、[native admission／catalog](bat-source-catalog.md) | 來源探索、固定 descriptor 與既有 setup picker 已接入（`discovery_contract_version:1`）；純產生器已使用 native catalog 的來源引用，但其 picker／IPC 與 Apply 流程仍待接入。[connection_setup.rs:845](../../desktop/fleet-core/src/connection_setup.rs#L845) legacy Python 相容模式尚未退休。新增 BAT profile 交 BAT 自有流程；未驗 enrollment 不宣稱 Fleet 完成。不繞加密、不掃其他帳號、不寫 BAT store。無共同可讀來源就保留缺口，不猜 fallback。 |
+| D4 v1 不重綁 | endpoint、pin、principal、remote profile 或 Git transport 改變時保留拒絕，要求新增一條連線；不合併舊草稿、歷史、checkpoint 或原 key。理由：v1 不新增可驗證信任遷移，先維持來源隔離；相同 server_id 字串不授權重綁。 | 既有 setup 的拒絕及 principal 邊界見上方共用變更表；中央身分仍須 native 認證／bootstrap。[bridge.rs:1547](../../desktop/src-tauri/src/bridge.rs#L1547) | 不提供換址／pin rotation／principal 遷移；不以保留草稿為由降低信任。不同連線保留各自引用與原操作查回。 |
+| D5 自動配置與 schema | v1 保留必要 schema 及 connector_endpoint，不退役欄位；只從明確可信的既有關聯產生引用，版本常數由整合者版本化。新 loopback 分配須在 native owned 邊界內檢查衝突；沒有已審分配器或 target／route 映射就停在需要資料，不要求使用者手填技術 ID。理由：不把 BAT 連結中沒有的資料補成事實，也避免升級破壞既有設定。 | 純產生器已驗證來源關聯、占用及現有設定，提供有界 loopback 候選分配；版本政策讀自公開範例，輸出仍須通過原 loader。[connection_setup.rs:376](../../desktop/fleet-core/src/connection_setup.rs#L376)、[connection_setup.rs:845](../../desktop/fleet-core/src/connection_setup.rs#L845) | 候選位址不同於已證實的 forward 時仍拒絕，不能自改 SSH 映射；native owned 發布與 UI 尚未接入，手動設定流程仍保留。 |
+| D7 共用健康投影 | 四畫面共用唯讀投影／formatter，以服務、principal、workspace 與 revision 區分；保留原生 IPC／HTTP producer schema，缺失 metadata 顯示未知。標頭只呈 Connector 範圍，reason 對照與版本規則集中維護。理由：共用語意而不創造第二本 health 帳或讓替身發明欄位。 | producer、來源差異及標頭判準只維護於上方責任表與健康投影表；正式 IPC sanitizer 是資料形狀邊界。[fleet.rs:603](../../desktop/src-tauri/src/fleet.rs#L603) | metadata／envelope 接線未完成前不宣稱已有完整共同 payload；golden 取正式 producer 的去識別輸出，不補 native-only 欄位到 HTTP。 |
 
 ### D3 source descriptor v1（固定契約）
 
@@ -699,9 +701,9 @@ client 與非正式環境 Linux BAT host 的指派由整合者私下保存，不
 
 只有這七個頂層欄位。`reference` 是每個 snapshot 的不透明字串（`source_` 加 `source_digest`，71 字元）；
 來源任一綁定變更就會改變，客戶端不得解析或當作穩定的 source ID；
-`kind` 為 `bat_profile` 或 `staged_secret`；`policy_version` 是整數 `BAT_SOURCE_POLICY=1`。
+`kind` 為 `bat_local_host`、`bat_profile` 或 `staged_secret`；`policy_version` 是整數 `BAT_SOURCE_POLICY=1`。
 `profile_reference` 為 BAT 設定索引中的 profile ID（1–256 字元、無前後空白或控制字元），
-staged secret 時為 JSON null。它不是伺服器中所選的 `profile_id`。
+本機分享連線或 staged secret 時為 JSON null。它不是伺服器中所選的 `profile_id`。
 `association` 只有 `url`（最多 512 字元、帶明確 port 的 wss origin、尾斜線、無 credentials/query/fragment）
 及 `fingerprint`（64 位大寫十六進位 SHA-256 pin）。`availability_reason` 為 1–64 字元的固定機器碼，
 符合 `[A-Z][A-Z0-9_]{0,63}`；成功讀取為 `SOURCE_AVAILABLE`，不可放例外訊息或路徑。
@@ -709,11 +711,12 @@ staged secret 時為 JSON null。它不是伺服器中所選的 `profile_id`。
 `source_digest` 是 UTF-8 canonical JSON（排序 keys、`ensure_ascii=False`、分隔符 `(',', ':')`）的 SHA-256。
 內容為 `policy_version`、`kind`、`profile_reference`、`association`、`availability_reason` 與內部 `source_state`。
 `source_state` 是 1–16 個命名雜湊；key 符合 `[a-z][a-z0-9_]{0,63}`，value 為 64 位小寫十六進位摘要。一般 metadata 使用 SHA-256；
-含秘密的 token-store bytes、staged-credential bytes，以及含 credential hash 的 staging metadata，
+含秘密的 token-store bytes、本機分享的 token bytes、staged-credential bytes，以及含 credential hash 的 staging metadata，
 使用帶 `bat-setup-source-state/v1` domain separator 的 HMAC-SHA256。Key 重用既有 Connector journal
 `api_sync_metadata.signing_key`，存於受保護的安裝 state SQLite，壽命與該 journal 的 sync 身分相同；
 探索只讀取既有 key，不建立檔案、key、資料列或 schema。Key／journal 身分改變也會使舊 snapshot 失效。
-BAT 來源快照涵蓋重新依 D3 選定的目錄身分、完整 index bytes 與 token store bytes；
+本機分享來源綁定所選目錄、完整描述檔及完整權杖檔（含可選的換行）的摘要。
+BAT profile 來源快照涵蓋重新選定的目錄身分、完整 index bytes 與 token store bytes；
 staged 來源涵蓋 opaque staging reference、完整 metadata（含到期及擁有者綁定）與 credential bytes 的雜湊。
 不把原始憑證、token 路徑、目錄路徑、TOML 或內部 `source_state` 回傳。
 新 BAT 資料目錄出現而改變 D3 選擇時，目錄身分雜湊也改變，舊 snapshot 失效。
@@ -756,9 +759,9 @@ but production storage, execution, IPC and UI integration remain unavailable.
 The shipped `src/bat_agent_connector/connection_contract.json` is the sole authority
 for wire version, ordered roles, outcomes, phases, observations, closed codes,
 compatibility matrix and size bounds. Python loads it; fleet-core embeds that exact
-file. The generator, publisher, [Windows ownership adapter](../../desktop/fleet-core/src/windows_creation/native.rs#L129),
-[creation writer](../../desktop/fleet-core/src/windows_creation/writer.rs#L293) and
-[reservation bootstrap](../../desktop/fleet-core/src/windows_creation/writer.rs#L139) cores exist,
+file. The generator, publisher, [Windows ownership adapter](../../desktop/fleet-core/src/windows_creation/native.rs#L110),
+[creation writer](../../desktop/fleet-core/src/windows_creation/writer.rs#L304) and
+[reservation bootstrap](../../desktop/fleet-core/src/windows_creation/writer.rs#L150) cores exist,
 with no production caller, native route, IPC or public Apply entrypoint for these
 creation APIs; the participant cores above have no production activation, and the
 WebView allowlist, IPC and UI do not expose them.
@@ -1048,14 +1051,18 @@ only that principal/installation's rows, with limit 1–200 (default 50), and `n
 
 `POST /api/v1/connections/preview` accepts `{action,target,params,preconditions}` and
 creates no operation, writes no configuration and probes nothing. Source selectors
-remain `{kind:"bat_profile",profile_reference}` or staged secret fields for personal
-setup. The connection adapter maps them to discovery's `import_profile_id` or
-`secret_ref,url,fingerprint` params. Discovery's `resolve_source` / `validate_source`
+for personal setup accept `{kind:"bat_local_host"}`,
+`{kind:"bat_profile",profile_reference}` or staged secret fields. The connection
+adapter maps them to discovery's `import_local_host:true`, `import_profile_id`
+or `secret_ref,url,fingerprint` params respectively. The server configuration
+must select the matching source. For saved connection metadata, a local or
+profile selector keeps the stored association. Discovery's `resolve_source` / `validate_source`
 are the sole snapshot authority; connection operations never hash source files.
-The validator can return its validated descriptor without reading a second snapshot.
+The validator returns the descriptor and host from the same snapshot.
 Unreviewed source resolution retains `PROFILE_UNAVAILABLE` / `INVALID_SECRET`;
-malformed snapshot params retain `INVALID_PARAMS`; changed or unavailable reviewed
-snapshots retain `SETUP_REVIEW_CHANGED`. Preview, admission, first claim and final
+malformed snapshot params retain `INVALID_PARAMS`. Changed reviewed snapshots
+return `SETUP_REVIEW_CHANGED`, as do unavailable profile or staged sources.
+Local file read failures keep their [specific 409 codes](api-v1.md). Preview, admission, first claim and final
 configuration publication use that same mapping, without a translation layer.
 A public 0644 BAT index is admitted by discovery's bounded regular-file/no-follow
 reader; credential files retain their private-file checks. A source change before
@@ -1288,3 +1295,9 @@ revision 恰增一，無變更不回新 bytes。超限或溢位拒絕，不裁�
 `Change`；目錄不記錄收據或 operation ID，讓檢閱能預先算出 bytes。中斷關聯的 receipt refs
 只附加於伺服器 `connection_bindings` row；participant store 已提供 v1 Fleet Apply 的逐操作紀錄，
 綁定目錄變更前後 digest 的 v2 關聯紀錄仍未實作。
+
+Home hosts: opt in with host-only `prefer_lan: true` to use LAN (`direct_probe_ms: 1500`), Tailscale direct
+(`direct_probe_ms: 600`, `allow_tailscale_relay: true`), then a configured `cf` fallback.
+See the [complete route example](fleet-routes.md) and
+[sample inventory](../../desktop/fleet.example/client/fleet-inventory.json).
+Dual-WAN load balancing and changing public addresses/ports per connection are expected home conditions.

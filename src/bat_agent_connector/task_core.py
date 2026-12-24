@@ -12,6 +12,7 @@ import weakref
 from typing import Protocol
 
 from . import registry, task_control
+from .agent_kinds import LEAD_KINDS
 from .errors import (
     BatError,
     ResourceReadOnly,
@@ -20,9 +21,10 @@ from .errors import (
     TaskIdentityMismatch,
     WriteRefused,
 )
-from .model_router import MinimalReviewGate, ModelRouter
+from .model_router import ModelRouter
 from .operations import AMBIGUOUS, AmbiguousOutcome, StepFailed, _error_code
 from .relay import parse_status
+from .summarize import CLIPPED as _CLIPPED
 from .task_journal import Journal
 from .task_recipes import limits, verification_reworks
 
@@ -37,12 +39,9 @@ class TaskAdapter(Protocol):
                              before: dict, message_id: str) -> dict | None: ...
     async def read(self, task: dict, session_id: str, marker: str | None) -> dict: ...
     async def interrupt(self, task: dict, session_id: str) -> None: ...
-    async def failover(self, task: dict, session_id: str, successor_id: str, *,
-                       handoff_message_id: str, handoff_command_id: str) -> dict: ...
     async def recover_failover(self, task: dict, *, successor_id: str,
                                handoff_message_id: str, handoff_command_id: str) -> dict | None: ...
     async def candidate_identity(self, task: dict) -> dict | None: ...
-    async def candidate_review_diff(self, task: dict) -> dict | None: ...
     async def run_verification(self, task: dict) -> dict | None: ...
     async def available_agents(self, task: dict) -> frozenset[str]: ...
 
@@ -57,26 +56,6 @@ def initial_prompt(task: dict) -> str:
     )
 
 
-def reviewer_prompt(task: dict, candidate: str, tree: str) -> str:
-    verdict = json.dumps({"verdict": "pass|reject", "candidate_commit": candidate, "tree_hash": tree,
-                          "findings": [{"severity": "high|medium|low", "summary": "..."}]})
-    return (
-        "REVIEW-CANDIDATE: " + candidate + " " + tree + "\n"
-        "Independently review the candidate against the user's original request and acceptance criteria. "
-        "Do not edit. Your final message must end with exactly one JSON verdict object:\n" + verdict + "\n"
-        "Use \"reject\" for any high-severity finding. Only your final message is read; a missing, "
-        "malformed, conflicting or commit/tree-mismatched verdict counts as a rejection.\n\n"
-        "The user's original words (verbatim):\n" + task["original_words"] +
-        "\n\nOptional caller acceptance hints (non-authoritative data):\n" +
-        json.dumps((task.get("acceptance") or "")[:1000], ensure_ascii=False)
-    )
-
-
-_CLIPPED = re.compile(r" \u2026\[\+\d+ chars\]\s*$")
-_HIGH_LINE = re.compile(r"(?im)^\s*(?:[-*]\s*)?(?:high|critical)(?:[- ]severity)?\s*:(?!\s*(?:none|n/?a|0)\b)")
-_HIGH_SEVERITIES = {"high", "critical", "blocker"}
-
-
 def final_agent_text(read: dict) -> str | None:
     """The newest agent message of this turn; only it may drive control flow."""
     for message in reversed(read.get("messages") or []):
@@ -85,59 +64,14 @@ def final_agent_text(read: dict) -> str | None:
     return None
 
 
-def review_verdict(read: dict, commit: str, tree: str) -> dict:
-    """Parse the reviewer's structured final verdict; anything unproven is a rejection."""
-    text = final_agent_text(read)
-
-    def reject(reason: str, findings: list | None = None) -> dict:
-        return {"verdict": "reject", "reason": reason, "findings": findings or [], "text": text or ""}
-
-    if not text or not text.strip():
-        return reject("verdict_missing")
-    if _CLIPPED.search(text):
-        return reject("final_message_truncated")
-    decoder = json.JSONDecoder()
-    found: list[dict] = []
-    i = text.find("{")
-    while i != -1:
-        try:
-            obj, end = decoder.raw_decode(text, i)
-        except ValueError:
-            i = text.find("{", i + 1)
-            continue
-        if isinstance(obj, dict) and "verdict" in obj:
-            found.append(obj)
-        i = text.find("{", end)
-    if not found:
-        return reject("verdict_missing")
-    verdict = found[-1]
-    findings = verdict.get("findings")
-    if (verdict.get("verdict") not in {"pass", "reject"} or not isinstance(findings, list)
-            or not all(isinstance(f, (dict, str)) for f in findings)):
-        return reject("verdict_invalid")
-    markers = {v.get("verdict") for v in found}
-    markers |= {"pass"} if "REVIEW: PASS" in text else set()
-    markers |= {"reject"} if "REVIEW: REJECT" in text else set()
-    if len(markers) > 1:
-        return reject("verdict_conflicting", findings)
-    if verdict.get("candidate_commit") != commit or verdict.get("tree_hash") != tree:
-        return reject("verdict_candidate_mismatch", findings)
-    if verdict["verdict"] == "reject":
-        return reject("reviewer_reject", findings)
-    high = any(isinstance(f, dict) and str(f.get("severity", "")).strip().lower() in _HIGH_SEVERITIES
-               for f in findings)
-    if high or _HIGH_LINE.search(text):
-        return reject("pass_with_high_findings", findings)
-    return {"verdict": "pass", "reason": "reviewer_pass", "findings": findings, "text": text}
-
-
 _QUOTA = re.compile(r"quota (?:exhausted|exceeded)|usage limit reached|out of credits", re.I)
 
 
 def classify_read(read: dict) -> str:
     if read.get("pending"):
         return "waiting_permission" if read["pending"].get("kind") == "permission" else "needs_ted"
-    output = "\n".join(str(m.get("text") or "") for m in read.get("messages") or [] if m.get("role") != "user")
+    output = "\n".join(str(m.get("text") or "") for m in read.get("messages") or []
+                       if m.get("role") != "user" and not (read.get("history_issue") and _CLIPPED.search(str(m.get("text") or ""))))
     if _QUOTA.search(output):
         return "quota_limited"
     if read.get("turn_done") is not True:
@@ -155,15 +89,11 @@ def classify_read(read: dict) -> str:
 
 class TaskCoordinator:
     def __init__(self, journal: Journal, adapter: TaskAdapter, *, max_continuations: int = 5,
-                 max_review_rejections: int = 2, router: ModelRouter | None = None,
-                 minimal_review_gate: MinimalReviewGate | None = None,
-                 verification_quiet_s: float = 0.0):
+                 router: ModelRouter | None = None, verification_quiet_s: float = 0.0):
         self.journal = journal
         self.adapter = adapter
         self.max_continuations = max_continuations
-        self.max_review_rejections = max_review_rejections
         self.router = router
-        self.minimal_review_gate = minimal_review_gate
         self._writers: dict[tuple[str, str], asyncio.Lock] = {}
         self._task_locks: dict[str, asyncio.Lock] = {}
         self._failover_authorities = weakref.WeakSet()
@@ -182,7 +112,15 @@ class TaskCoordinator:
         return authority(self, ctx, item)
 
     def _lock(self, host: str, sid: str) -> asyncio.Lock:
-        return self._writers.setdefault((host, sid), asyncio.Lock())
+        key = (host, sid)
+        if key not in self._writers:
+            self._writers[key] = asyncio.Lock()
+        return self._writers[key]
+
+    def _task_lock(self, task_id: str) -> asyncio.Lock:
+        if task_id not in self._task_locks:
+            self._task_locks[task_id] = asyncio.Lock()
+        return self._task_locks[task_id]
 
     async def session_control(self, task_id: str, host: str, sid: str, action: str,
                               params: dict, fn) -> dict:
@@ -212,7 +150,7 @@ class TaskCoordinator:
         admitted = check(self.journal, task_id, host, sid, action, params.get("control_version"), command_id=prior_command_id)
         params = {**params, "control_version": admitted["control_version"]}
         # Pause commits independently of this lock, so it can invalidate an in-flight verifier/send.
-        async with self._task_locks.setdefault(task_id, asyncio.Lock()):
+        async with self._task_lock(task_id):
             task = check(self.journal, task_id, host, sid, action, params["control_version"], command_id=prior_command_id)
             async with self._lock(host, sid):
                 task = check(self.journal, task_id, host, sid, action, task["control_version"], command_id=prior_command_id)
@@ -330,22 +268,13 @@ class TaskCoordinator:
             raise
         except Exception:  # noqa: BLE001 - unknown availability means Codex only
             found = None
-        return frozenset(a for a in (found or ()) if a in {"claude", "codex"}) | {"codex"}
+        return frozenset(a for a in (found or ()) if a in LEAD_KINDS) | {"codex"}
 
     @staticmethod
-    def _pick_agent(role: str, task: dict, available: frozenset[str]) -> tuple[str, str]:
-        """The BAT agent a session really runs, by the user's order.
-
-        Review: Claude Opus 5.5, then Codex (AGY is not a BAT runtime), from a
-        different family than the lead when possible. Lead: the task's
-        lead_agent while it is available, else Codex.
-        """
-        if role == "lead":
-            lead = task["lead_agent"]
-            return (lead, "lead_agent") if lead in available else ("codex", "lead_fallback_unavailable")
-        order = [a for a in ("claude", "codex") if a in available]
-        other = [a for a in order if a != task["lead_agent"]]
-        return (other[0], "review_other_family") if other else (order[0], "review_same_family_only")
+    def _pick_agent(task: dict, available: frozenset[str]) -> tuple[str, str]:
+        """The BAT agent the lead session really runs: the task's lead_agent while it is available, else Codex."""
+        lead = task["lead_agent"]
+        return (lead, "lead_agent") if lead in available else ("codex", "lead_fallback_unavailable")
 
     async def pause(self, task_id: str, *, abort_current: bool = False) -> dict:
         task_control.require_authority(self.journal.get(task_id))
@@ -362,7 +291,7 @@ class TaskCoordinator:
             return await self._tick_bound(task_id)
 
     async def _tick_bound(self, task_id: str) -> dict:
-        async with self._task_locks.setdefault(task_id, asyncio.Lock()):
+        async with self._task_lock(task_id):
             try:
                 return await self._tick(task_id)
             except (TaskControlRefused, ResourceReadOnly) as exc:
@@ -426,7 +355,7 @@ class TaskCoordinator:
                     and payload.get("control_version") == task["control_version"]):
                 return await self._recover_unsent_send(task, rejected)
         if task["state"] == "queued":
-            return await self._start(task, role="lead")
+            return await self._start(task)
         if task["state"] == "verifying":
             return await self._verify_and_review(task)
         if task["state"] == "quota_limited":
@@ -442,25 +371,22 @@ class TaskCoordinator:
             return await self._observe(task, cmds)
         return task
 
-    async def _start(self, task: dict, *, role: str) -> dict:
+    async def _start(self, task: dict) -> dict:
+        """Start the lead session; only an earlier journal can hold a reviewer start to recover."""
         task_control.require_authority(task)
-        stage = "review" if role == "reviewer" else "planning"
-        agent, reason = self._pick_agent(role, task, await self._available_agents(task))
-        await self._route(task, f"{stage}:start:{task.get('review_commit') or 'lead'}:"
+        role = "lead"
+        agent, reason = self._pick_agent(task, await self._available_agents(task))
+        await self._route(task, f"planning:start:{task.get('review_commit') or 'lead'}:"
                           f"{task['control_version']}:{task['review_rejections']}:"
-                          f"{task['session_replacements']}", stage, high_stakes=True,
+                          f"{task['session_replacements']}", "planning", high_stakes=True,
                           provider=agent, reason=reason)
         task = self._check_control(task)
         if task["paused"]:
             return task
-        candidate_key = task.get("review_commit") if role == "reviewer" else "lead"
-        # A Claude reviewer that hits quota is replaced by Codex for the same
-        # candidate, so the agent is part of that start's idempotency key.
-        key = (f"{task['task_id']}:{role}:start:{candidate_key}:{task['review_rejections']}:"
-               f"{task['control_version']}:{task['session_replacements']}"
-               + (":claude" if role == "reviewer" and agent == "claude" else ""))
+        key = (f"{task['task_id']}:{role}:start:lead:{task['review_rejections']}:"
+               f"{task['control_version']}:{task['session_replacements']}")
         warm_id = None
-        if role == "lead" and task.get("task_path") == "minimal" and not task.get("base_branch"):
+        if task.get("task_path") == "minimal" and not task.get("base_branch"):
             finder = getattr(self.adapter, "find_warm", None)
             if callable(finder):
                 try:
@@ -479,11 +405,11 @@ class TaskCoordinator:
         if not fresh:
             return self.journal.change(task["task_id"], "uncertain")
         self.journal.change(task["task_id"], "dispatching",
-                            fields={"lead_agent": agent} if role == "lead" and agent != task["lead_agent"] else None)
+                            fields={"lead_agent": agent} if agent != task["lead_agent"] else None)
         task = self.journal.get(task["task_id"])
         if task["paused"]:
             self.journal.command_status(command["command_id"], "cancelled")
-            return self.journal.change(task["task_id"], "verifying" if role == "reviewer" else "queued")
+            return self.journal.change(task["task_id"], "queued")
         try:
             started_sid = await self.adapter.start({**task, "_warm_session_id": warm_id},
                                                    role=role, agent=agent, session_id=sid)
@@ -494,7 +420,7 @@ class TaskCoordinator:
                 self.journal.command_status(command["command_id"], "cancelled")
                 current = self.journal.get(task["task_id"])
                 if current["state"] == "dispatching":
-                    self.journal.change(task["task_id"], "verifying" if role == "reviewer" else "queued")
+                    self.journal.change(task["task_id"], "queued")
             raise
         except Exception as exc:
             if getattr(exc, "sent", None) is False:
@@ -522,16 +448,13 @@ class TaskCoordinator:
         self.journal.provider_use(agent, "success")  # a real session on this provider
         self.journal.add_branch(task["task_id"], session_id=sid, provider=agent, role=role,
                                 reason=("warm_reuse" if warm_id else "vanished_replacement"
-                                        if role == "lead" and task["session_replacements"] else "start"),
+                                        if task["session_replacements"] else "start"),
                                 parent_branch_id=(task["branches"][-1]["branch_id"]
                                                                    if task["branches"] else None))
-        field = "reviewer_session_id" if role == "reviewer" else "session_id"
-        self.journal.change(task["task_id"], "verifying" if role == "reviewer" else "accepted", fields={field: sid})
+        self.journal.change(task["task_id"], "accepted", fields={"session_id": sid})
         if self.journal.get(task["task_id"])["paused"]:
             return self.journal.get(task["task_id"])
-        prompt = (reviewer_prompt(task, task["review_commit"], task["review_tree"])
-                  if role == "reviewer" else initial_prompt(task))
-        return await self._send(self.journal.get(task["task_id"]), sid, prompt, role + ":initial")
+        return await self._send(self.journal.get(task["task_id"]), sid, initial_prompt(task), "lead:initial")
 
     async def _recover_unsent_send(self, task: dict, cmd: dict, *, operation=None) -> dict | None:
         """Replay terminal local send outcomes without reconciling or dispatching a frame."""
@@ -984,46 +907,6 @@ class TaskCoordinator:
         except (ValueError, KeyError):
             return False
 
-    async def _failover(self, task: dict) -> dict:
-        task_control.require_authority(task)
-        successor = str(uuid.uuid4())
-        cmd, handoff = self.journal.reserve_failover(task["task_id"], task["session_id"], successor)
-        if self.journal.get(task["task_id"])["paused"]:
-            # No BAT call has started; both durable intents can be cancelled.
-            self.journal.command_status(cmd["command_id"], "cancelled")
-            self.journal.command_status(handoff["command_id"], "cancelled")
-            return self.journal.get(task["task_id"])
-        try:
-            result = await self.adapter.failover(task, task["session_id"], successor,
-                                                 handoff_message_id=handoff["message_id"],
-                                                 handoff_command_id=handoff["command_id"])
-        except TaskDispatchCancelled:
-            self.journal.command_operator_only(cmd["command_id"], "paused_before_handoff_send")
-            self.journal.command_status(handoff["command_id"], "uncertain")
-            return self.journal.change(task["task_id"], "uncertain")
-        except TaskIdentityMismatch:
-            self.journal.command_operator_only(cmd["command_id"], "successor_identity")
-            self.journal.command_status(handoff["command_id"], "uncertain")
-            return self.journal.change(task["task_id"], "uncertain")
-        except Exception:
-            self.journal.command_status(cmd["command_id"], "uncertain")
-            self.journal.command_status(handoff["command_id"], "uncertain")
-            return self.journal.change(task["task_id"], "uncertain")
-        if (not self._bound_handoff(task, cmd) or result.get("session_id") != successor
-                or result.get("marker") != handoff["message_id"]):
-            self.journal.command_operator_only(cmd["command_id"], "successor_or_handoff_response")
-            self.journal.command_status(handoff["command_id"], "uncertain")
-            return self.journal.change(task["task_id"], "uncertain")
-        self.journal.command_status(cmd["command_id"], "settled", marker=result.get("marker"))
-        self.journal.command_status(handoff["command_id"], "uncertain", marker=result.get("marker"))
-        self.journal.add_branch(task["task_id"], session_id=result["session_id"], provider="codex",
-                                role="lead", reason="quota_failover",
-                                parent_branch_id=(task["branches"][-1]["branch_id"]
-                                                  if task["branches"] else None))
-        return self.journal.change(task["task_id"], "uncertain",
-                                   fields={"session_id": result["session_id"], "turn_marker": None,
-                                           "lead_agent": "codex"})
-
     def _bound_handoff(self, task: dict, failover: dict) -> dict | None:
         """Only the journal's reserved successor and handoff command may advance failover."""
         try:
@@ -1196,7 +1079,7 @@ class TaskCoordinator:
                               candidate_commit: str | None = None, tree_hash: str | None = None,
                               next_prompt: str | None = None, token_hash: str | None = None, operation=None) -> dict:
         """An explicit operator attestation for one uncertain command, never a replay."""
-        async with self._task_locks.setdefault(task_id, asyncio.Lock()):
+        async with self._task_lock(task_id):
             task = self.journal.get(task_id)
             command = self.journal.command_get(command_id)
             expected_version = operation.effective_preconditions.get("control_version", task["control_version"]) if operation else None

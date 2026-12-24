@@ -30,7 +30,7 @@ from .inventory import COLLECT_PASS_BUDGET_S
 from .operations import OperationError
 from .redact import redact_secrets
 from .service import DIGEST_TEXT_MAX_CHARS, TURN_SLICE_MAX_ITEMS  # noqa: F401
-from .summarize import clip, is_tool, iso_local, summarize_message, ts_to_ms
+from .summarize import clip, is_tool, iso_local, ts_to_ms
 from .triage import _msg_text, _role
 
 ACTOR = "connector"
@@ -148,16 +148,6 @@ def parse_source_position(raw: str | dict) -> dict[str, str]:
     }
 
 
-def summarize_turn_messages(messages: list[dict]) -> list[dict]:
-    """Summarize raw BAT messages with ``include_tools=True, max_chars=DIGEST_TEXT_MAX_CHARS``."""
-    return [
-        s
-        for m in messages
-        if isinstance(m, dict)
-        and (s := summarize_message(m, include_tools=True, max_chars=DIGEST_TEXT_MAX_CHARS)) is not None
-    ]
-
-
 def canonical_turn_item(item: dict) -> dict[str, str]:
     """Keep only ``id, role, tool, text`` from a summarized turn item."""
     return {
@@ -205,26 +195,6 @@ def canonical_digest_bytes(
         decoder_version=decoder_version,
     )
     return _json(payload).encode("utf-8")
-
-
-def compute_digest(
-    *,
-    source_key: str,
-    source_generation: str,
-    turn_marker: str | None,
-    last_message_id: str | None,
-    turn_items: list[dict],
-    decoder_version: str = DECODER_VERSION,
-) -> str:
-    raw = canonical_digest_bytes(
-        source_key=source_key,
-        source_generation=source_generation,
-        turn_marker=turn_marker,
-        last_message_id=last_message_id,
-        turn_items=turn_items,
-        decoder_version=decoder_version,
-    )
-    return "sha256:" + hashlib.sha256(raw).hexdigest()
 
 
 def _latest_assistant_summary(
@@ -732,8 +702,6 @@ def record_receipt(
     """Insert a turn-boundary receipt in one transaction and emit connector events."""
     journal = getattr(journal_or_ops, "journal", journal_or_ops)
     db = journal.db
-    if not installed(db):
-        schema(journal)
 
     if source_position is not None:
         pos_dict = parse_source_position(source_position)
@@ -1658,6 +1626,12 @@ class AttemptResultCollector:
         )
         observed_at = time.time()
         turn_slice = read_res.pop("_turn_slice", None) or {"items": [], "complete": True, "reason": None}
+
+        # A later read can recover a missing host page or detail. Never fix
+        # the preview digest at the same source position as the full turn.
+        if turn_slice.get("reason") in ("archive_budget", "archive_unconfirmed"):
+            check(attempt_id, "bat_error")
+            return None
 
         # 0.1 If user echo is not visible, write no receipt
         raw_attr = read_res.get("turn_attribution")

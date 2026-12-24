@@ -67,8 +67,8 @@
 .pm-agents-chart .day:focus-visible .band { stroke: var(--accent); stroke-width: 1; }
 .pm-agents-chart .bar.cli-codex, .pm-agents-legend .swatch.cli-codex { fill: var(--accent); background: var(--accent); }
 .pm-agents-chart .bar.cli-claude, .pm-agents-legend .swatch.cli-claude { fill: var(--usage-claude); background: var(--usage-claude); }
-.pm-agents-chart .bar.cli-grok, .pm-agents-chart .bar.cli-gemini, .pm-agents-chart .bar.cli-bat, .pm-agents-chart .bar.cli-pm, .pm-agents-chart .bar.cli-other,
-.pm-agents-legend .swatch.cli-grok, .pm-agents-legend .swatch.cli-gemini, .pm-agents-legend .swatch.cli-bat, .pm-agents-legend .swatch.cli-pm, .pm-agents-legend .swatch.cli-other { fill: var(--neutral); background: var(--neutral); }
+.pm-agents-chart .bar.cli-agy, .pm-agents-chart .bar.cli-grok, .pm-agents-chart .bar.cli-gemini, .pm-agents-chart .bar.cli-bat, .pm-agents-chart .bar.cli-pm, .pm-agents-chart .bar.cli-other,
+.pm-agents-legend .swatch.cli-agy, .pm-agents-legend .swatch.cli-grok, .pm-agents-legend .swatch.cli-gemini, .pm-agents-legend .swatch.cli-bat, .pm-agents-legend .swatch.cli-pm, .pm-agents-legend .swatch.cli-other { fill: var(--neutral); background: var(--neutral); }
 .pm-agents-chart .bar.open, .pm-agents-chart .tick.open { stroke: var(--text); stroke-width: 1; }
 .pm-agents-chart .open-hatch { stroke: var(--surface); stroke-width: 1; fill: none; }
 .pm-agents-chart .open-hatch-fill, .pm-agents-chart .seg-gap { pointer-events: none; }

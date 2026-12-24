@@ -1,3 +1,4 @@
+import {sessionAgents} from './session-agents.js';
 import {disclosure} from "./ui/components.js";
 // This form records requested policy, never an inferred live permission mode.
 const record = value => value && typeof value === "object" && !Array.isArray(value);
@@ -101,7 +102,10 @@ export function permissionsPanel({h, t, api, caps, guard, errorBox, opStatus, st
     apply.textContent = t(saved.intent ? "permissions_retry" : "permissions_apply");
     check.hidden = !saved.intent?.operation_id; check.disabled = busy || Boolean(refreshing);
     another.hidden = !(terminal(operation) || saved.intent?.refused); another.disabled = busy || Boolean(refreshing) || readFailed || !writable();
-    explanation.textContent = t(saved.mode === "allow_all" ? "permissions_allow_help" : "permissions_default_help");
+    const agent = sessionAgents.get(session()?.agent_kind);
+    const allowHelp = agent?.program ? "permissions_program_allow" : "permissions_allow_help";
+    explanation.textContent = (agent?.program ? t("permissions_program_help", {agent: agent.label}) + " " : "")
+      + t(saved.mode === "allow_all" ? allowHelp : "permissions_default_help");
     restriction.textContent = writable() ? "" : t("permissions_unavailable");
     result.replaceChildren();
     if (saved.intent) {
@@ -110,7 +114,7 @@ export function permissionsPanel({h, t, api, caps, guard, errorBox, opStatus, st
         operation?.status_reason ? ` · ${operation.status_reason}` : ""));
       result.append(h("p", {class: "muted"}, t("permissions_fixed")));
       if (operation?.status === "succeeded") result.append(h("p", {class: "muted"}, t("permissions_accepted"),
-        operation.result?.agent_kind === "codex" ? " " + t("permissions_next_turn") : ""));
+        sessionAgents.get(operation.result?.agent_kind)?.nextTurn ? " " + t("permissions_next_turn") : ""));
       if (!saved.intent.request && !saved.intent.operation_id) result.append(h("p", {class: "error"}, t("permissions_damaged")));
     }
   }

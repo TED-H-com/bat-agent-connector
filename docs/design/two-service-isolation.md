@@ -122,9 +122,11 @@ operation and pending receipt. Only the harness-owned child may be killed; the o
 port is occupied before `ensure` recovers the installation.
 
 Stubs are native status/connect/recovery and credential IPC, MockBat, and paused
-`session.send` scheduling. Connector requests must pass unchanged to the current
-real endpoint; the client learns identity from real bootstrap. This proof does
-not establish installed native or real BAT/model acceptance.
+`session.send` scheduling; the native page receives the package's unstamped `app.js`,
+the bundle Connector Desktop runs, instead of the one the central stamps when
+serving it. Connector requests must pass unchanged to the current real endpoint;
+the client learns identity from real bootstrap. This proof does not establish
+installed native or real BAT/model acceptance.
 
 The first forwarded `/events` after recovery must return a producer-computed
 `EVENT_CURSOR_RESET` from `dashboard_sync.check`:

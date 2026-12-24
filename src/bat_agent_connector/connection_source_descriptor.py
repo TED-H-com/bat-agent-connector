@@ -11,7 +11,7 @@ from .connection_sources import BAT_SOURCE_POLICY
 
 def source_digest(*, kind, profile_reference, association, availability_reason, source_state):
     """Bind source inputs, excluding discovered server lists and setup choices."""
-    if kind not in {"bat_profile", "staged_secret"}:
+    if kind not in {"bat_profile", "staged_secret", "bat_local_host"}:
         raise ValueError("Invalid source kind")
     if profile_reference is not None and (not isinstance(profile_reference, str) or not 1 <= len(profile_reference) <= 256
             or profile_reference != profile_reference.strip() or any(ord(c) < 32 for c in profile_reference)):
@@ -21,6 +21,11 @@ def source_digest(*, kind, profile_reference, association, availability_reason, 
     url, pin = association["url"], association["fingerprint"]
     if setup_endpoint(url) != url:
         raise ValueError("Invalid endpoint")
+    if kind == "bat_local_host":
+        # Only the form the resolver produces for the connection shared on this computer.
+        port = re.fullmatch(r"wss://127\.0\.0\.1:([1-9][0-9]{0,4})/", url)
+        if profile_reference is not None or not port or int(port.group(1)) > 65535:
+            raise ValueError("Invalid endpoint")
     if not isinstance(pin, str) or not re.fullmatch(r"[0-9A-F]{64}", pin):
         raise ValueError("Invalid fingerprint")
     if not isinstance(availability_reason, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", availability_reason):

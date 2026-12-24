@@ -611,3 +611,22 @@ async def test_final_frame_rechecks_every_shared_consumer_and_detects_new_consum
     assert not api.write_frames(mock)
     assert registry.get('h1', SID)['status'] == 'active'
     await daemon.fleet.close()
+
+
+async def test_storage_error_before_the_unsent_start_fact_ends_not_sent(daemon, mock, monkeypatch):
+    import sqlite3
+
+    from bat_agent_connector.operations import OpContext
+    original = OpContext.set_refs
+    def set_refs(self, **refs):
+        if refs == {'failover.1.start_sent': False}:
+            raise sqlite3.OperationalError('fixture journal storage')
+        return original(self, **refs)
+    monkeypatch.setattr(OpContext, 'set_refs', set_refs)
+    out = await create(daemon)
+    assert out['status'] == 'failed' and out['error_code'] == 'FAILOVER_NOT_SENT', (out['status'], out['steps'])
+    step = next(s for s in out['steps'] if s['name'] == 'failover.1.start')
+    assert step['status'] == 'failed' and step['error']['code'] == 'FAILOVER_NOT_SENT'
+    assert 'claude:start-session' not in mock.channels() and 'claude:send-message' not in mock.channels()
+    assert registry.get('h1', SID)['status'] != 'superseded'
+    await daemon.fleet.close()

@@ -121,13 +121,21 @@ async def _start_managed_attempt(
     *,
     key: str = "e04-b2-start",  # gitleaks:allow (test idempotency key)
     echo_send: bool = True,
+    agent: str = "claude",
     work_item_id: str | None = None,
     delivery: str | None = "pull_request",
 ) -> dict:
     """Drive a real work.start to a started managed session on mock BAT."""
+    # The packaged-upgrade fixture drives this helper against earlier published cores, which
+    # start Claude sessions and have no agent_kinds module: name that preset without it.
+    if agent == "claude":
+        preset = "claude-code"
+    else:
+        from bat_agent_connector.agent_kinds import PRESETS
+        preset = PRESETS[agent, False]
     mock.echo_sends = echo_send
     ops = w["d"].ops
-    env = await _start_envelope(w, work_item_id=work_item_id, key=key, delivery=delivery)
+    env = await _start_envelope(w, work_item_id=work_item_id, key=key, delivery=delivery, agent=agent)
     if delivery is None:
         env["params"].pop("delivery", None)
     parent, fresh = ops.create(STARTER_OWNER, **env)
@@ -154,9 +162,9 @@ async def _start_managed_attempt(
                 "cwd": wt,
                 "worktreePath": wt,
                 "worktreeBranch": hres["branch"],
-                "agentPreset": "claude-code",
+                "agentPreset": preset,
                 "sdkSessionId": f"sdk-{sid[:8]}",
-                "model": "claude-sonnet-4-5",
+                "model": "claude-sonnet-4-5" if agent == "claude" else "fixture-model",
             }
         )
     return {
@@ -1792,13 +1800,7 @@ async def test_cursor_before_snapshot_missing_turn_fields_and_zh_tw_self_reporte
         source_generation=pm_attempt_results.source_generation_from_registry("h1", sid, registry.get("h1", sid)),
         turn_marker=att["turn_marker"],
         last_message_id="m-asst-err",
-        digest=pm_attempt_results.compute_digest(
-            source_key=f"bat:h1:{sid}",
-            source_generation=pm_attempt_results.source_generation_from_registry("h1", sid, registry.get("h1", sid)),
-            turn_marker=att["turn_marker"],
-            last_message_id="m-asst-err",
-            turn_items=[{"id": "m-asst-err", "role": "assistant", "tool": "", "text": "Agent runtime error"}],
-        ),
+        digest="sha256:" + "e" * 64,
         document=err_doc,
         observed_at=1_790_001_090.0,
         operation_id=att["handoff_operation_id"],

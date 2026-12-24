@@ -126,6 +126,12 @@ for (const lang of ['en', 'zh-TW']) for (const [key, row] of Object.entries(stat
 
 // Shared projection reasons. New server codes stay readable without leaking into body copy.
 export const reasonLabels = Object.freeze({
+  AGENT_NOT_OFFERED: ['Agent or start mode not offered', '未提供代理或啟動方式'],
+  AGENT_TURN_IDS_NOT_OFFERED: ['Host does not provide turn IDs', '主機未提供回合識別碼'],
+  CLAUDE_TURN_IDS_NOT_OFFERED: ['Host does not provide Claude turn IDs', '主機未提供 Claude 回合識別碼'],
+  AGENT_NOT_INSTALLED: ['Agent program not found', '找不到代理程式'],
+  START_SESSION_MISMATCH: ['Unexpected session', '工作階段不符'],
+  CONFINEMENT_UNSUPPORTED: ['Confinement unavailable', '不支援所需隔離'],
   creator_is_not_assignee: ['Owner not recorded', '尚未記錄負責人'],
   not_on_current_revision: ['Not on this revision', '不在這個版本'],
   repository_name_not_stored: ['Repository name was not stored', '沒有儲存儲存庫名稱'],
@@ -177,7 +183,6 @@ export const reasonLabels = Object.freeze({
   unsupported_field: ['Unsupported field', '不支援的欄位'],
   dev_unclassified: ['Dev dependency', '開發用相依'],
   workflow_step: ['CI step', 'CI 步驟'],
-  same_ci_job: ['Same CI job', '同一個 CI 工作'],
   python_group: ['Python group', 'Python 群組'],
   exact_published_package: ['Published package', '已發布套件'],
   python_dynamic_dependencies: ['Dynamic dependencies', '動態相依'],
@@ -229,6 +234,7 @@ export const reasonLabels = Object.freeze({
   missing: ['Not recorded', '尚無紀錄'], context_changed: ['Context changed', '來源已變動'], stale: ['Stale', '過期'],
   stopped: ['Stopped', '已停止'], disabled: ['Disabled', '已停用'], incomplete: ['Sources incomplete', '來源不完整'],
   not_assessed: ['Not assessed', '未評估'], unknown: ['Unknown', '未知'],
+  configured_host_local_files_only: ['Connected host-local files', '已連接的各主機本機檔案'],
   configured_local_files_only: ['Connected local files', '已連接的本機檔案'],
   insufficient_evidence: ['Not enough evidence', '證據不足'],
   binding_changed: ['Binding changed', '綁定已變更'],

@@ -88,8 +88,13 @@ async def test_cap_and_prompt_free_lineage_refused(daemon, mock):
     assert refused.value.code == 'ARTIFACT_LINEAGE_UNPROVEN'
 
 @pytest.mark.parametrize('phase', ['worktree:create', 'claude:start-session', 'claude:send-message'])
-@pytest.mark.parametrize('agent', ['claude', 'codex'])
+@pytest.mark.parametrize('agent', ['claude', 'codex', 'agy', 'grok'])
 async def test_lost_ack_readback_never_resends(daemon, mock, monkeypatch, phase, agent):
+    if agent in ("agy", "grok"):
+        from tests.mockbat import MockBac
+        mock.bac = MockBac()
+        mock.bac.enable_agents()
+        mock.bac.enable_append(mock)
     from bat_agent_connector.errors import InvokeTimeout
     mock.echo_sends = True
     client = daemon.fleet.client('h1')
@@ -489,8 +494,13 @@ async def test_start_identity_mismatch_stays_sticky_after_metadata_changes(daemo
     assert daemon.ops.get(out['operation_id'])['status'] == 'needs_attention'
     assert mock.channels().count('claude:start-session') == 1 and 'claude:send-message' not in mock.channels()
 
-@pytest.mark.parametrize('agent', ['claude', 'codex'])
+@pytest.mark.parametrize('agent', ['claude', 'codex', 'agy', 'grok'])
 async def test_tabs_use_existing_bat_schema(daemon, mock, agent):
+    if agent in ("agy", "grok"):
+        from tests.mockbat import MockBac
+        mock.bac = MockBac()
+        mock.bac.enable_agents()
+        mock.bac.enable_append(mock)
     hc = daemon.fleet.config.host('h1')
     hc.orchestrate_register_tabs, hc.default_permission_mode = True, 'allow_all'
     out = await create(daemon, params={'agent': agent})
@@ -600,3 +610,179 @@ async def test_no_worktree_refused_even_for_managed_folder_before_admission(daem
             'use_worktree': False, 'idempotency_key': 'unsafe-shared'}, entry='rpc')
     assert refused.value.code == 'START_WORKTREE_REQUIRED'
     assert not daemon.ops.list()['operations'] and not registry.list_entries('h1') and not write_frames(mock)
+
+
+@pytest.mark.parametrize("agent", ["agy", "grok"])
+@pytest.mark.parametrize("failure,code", [
+    ("old", "AGENT_NOT_OFFERED"), ("missing", "AGENT_NOT_OFFERED"),
+    ("unavailable", "AGENT_NOT_INSTALLED"), ("invalid", "START_NOT_SENT"),
+    ("error", "AGENT_REQUEST_FAILED"), ("disconnect", "START_NOT_SENT"),
+    ("account", "CONFINEMENT_UNSUPPORTED"),
+    ("UNSUPPORTED_FEATURE", "AGENT_NOT_OFFERED"), ("UNKNOWN_CHANNEL", "AGENT_NOT_OFFERED"),
+    ("CONTEXT_NOT_SUPPORTED", "AGENT_NOT_OFFERED"),
+])
+async def test_agent_discovery_failure_is_final_before_creation(daemon, mock, monkeypatch, agent, failure, code):
+    from bat_agent_connector.errors import ConnectionLost
+    from tests.mockbat import MockBac
+
+    mock.bac = MockBac()
+    if failure != "old":
+        mock.bac.enable_agents()
+    if failure.isupper():
+        mock.bac.agents_error = failure
+    if failure == "missing":
+        mock.bac.agents = []
+    if failure == "unavailable":
+        for row in mock.bac.agents:
+            row["available"] = False
+    if failure == "invalid":
+        mock.bac.agents = [None]
+    if failure == "error":
+        mock.bac.agents_error = code
+    if failure == "disconnect":
+        async def lost():
+            raise ConnectionLost("lost agents read")
+        monkeypatch.setattr(daemon.fleet.client("h1"), "bac_agents", lost)
+    if failure == "account":
+        daemon.fleet.config.host("h1").default_permission_mode = "confined"
+    out = await create(daemon, params={"agent": agent, "prompt": "hello"})
+    assert out["status"] == "failed" and out["error_code"] == code, out
+    assert mock.channels().count("worktree:create") == mock.channels().count("claude:start-session") == 0
+    assert not write_frames(mock) and not registry.list_entries()
+    if failure == "invalid":
+        assert "invalid BAC reply" in out["status_reason"]
+    if failure == "disconnect":
+        assert "lost agents read" in out["status_reason"]
+
+
+@pytest.mark.parametrize("agent", ["agy", "grok"])
+@pytest.mark.parametrize("observed", [None, "other"])
+async def test_started_agent_must_match_before_initial_prompt(daemon, mock, agent, observed):
+    from tests.mockbat import MockBac
+
+    mock.bac = MockBac()
+    mock.bac.enable_agents()
+    mock.bac.meta_agent_id = observed
+    out = await create(daemon, params={"agent": agent, "prompt": "hello"})
+    assert out["status"] == "needs_attention" and out["error_code"] == "START_SESSION_MISMATCH"
+    assert out["external_refs"]["start_mismatch"] == "START_SESSION_MISMATCH"
+    assert mock.channels().count("claude:start-session") == 1
+    assert "claude:send-message" not in mock.channels() and "worktree:remove" not in mock.channels()
+
+
+@pytest.mark.parametrize("agent", ["agy", "grok"])
+async def test_unoffered_agent_returns_unsent_receipt(daemon, mock, agent):
+    result = await starts.legacy(daemon.ops, START, {"host": "h1", "workspace": "ws-1", "agent": agent,
+                                 "confirm": True, "prompt": "hello"}, entry="rpc")
+    assert result["operation_status"] == "failed" and result["operation_error_code"] == "AGENT_NOT_OFFERED"
+    assert result["started"] is result["prompt_sent"] is False
+    assert not write_frames(mock)
+
+
+@pytest.mark.parametrize("agent", ["agy", "grok"])
+@pytest.mark.parametrize("observed", ["match", "other", "missing"])
+async def test_unread_program_start_reconciles_exact_identity(daemon, mock, monkeypatch, agent, observed):
+    from bat_agent_connector.errors import InvokeTimeout
+    from tests.mockbat import MockBac
+
+    mock.bac = MockBac()
+    mock.bac.enable_agents()
+    mock.bac.enable_append(mock)
+    client = daemon.fleet.client("h1")
+    invoke = client.invoke
+
+    async def lost(channel, *args, **kwargs):
+        result = await invoke(channel, *args, **kwargs)
+        if channel == "claude:start-session":
+            raise InvokeTimeout("lost start reply")
+        if channel == "claude:get-session-meta":
+            return {}
+        return result
+
+    monkeypatch.setattr(client, "invoke", lost)
+    op = await create(daemon, params={"agent": agent, "prompt": "original"})
+    oid = op["operation_id"]
+    assert op["status"] == "uncertain"
+    daemon.ops.db.execute("UPDATE operations SET next_run_at=0 WHERE operation_id=?", (oid,))
+    await settle_operations(daemon.ops)
+    unread = daemon.ops.get(oid)
+    assert unread["error_code"] == "CONFINEMENT_START_UNSETTLED"
+    assert not unread["external_refs"].get("start_mismatch")
+    assert "claude:send-message" not in mock.channels()
+    monkeypatch.setattr(client, "invoke", invoke)
+    row, = registry.list_entries("h1")
+    meta = mock.metas[row["session_id"]]
+    if observed == "missing":
+        del meta["agent"]
+    elif observed == "other":
+        meta["agent"]["id"] = "other"
+    daemon.ops.resume(START, oid)
+    await settle_operations(daemon.ops)
+    result = daemon.ops.get(oid)
+    if observed == "match":
+        assert result["status"] == "succeeded", result
+        assert mock.channels().count("claude:send-message") == 1
+    else:
+        assert result["external_refs"]["start_mismatch"] == "START_SESSION_MISMATCH"
+        meta["agent"] = {"id": agent}
+        daemon.ops.resume(START, oid)
+        await settle_operations(daemon.ops)
+        assert daemon.ops.get(oid)["error_code"] == "START_SESSION_MISMATCH"
+        assert "claude:send-message" not in mock.channels()
+    assert mock.channels().count("claude:start-session") == 1
+
+
+@pytest.mark.parametrize("start", [False, True])
+@pytest.mark.parametrize("echo", [True, False])
+async def test_send_readback_uses_visible_echo_on_invalid_history(daemon, mock, monkeypatch, start, echo):
+    from bat_agent_connector.errors import InvokeTimeout
+
+    mock.echo_sends = echo
+    client = daemon.fleet.client("h1")
+    invoke = client.invoke
+
+    async def lose_reply(channel, *args, **kwargs):
+        reply = await invoke(channel, *args, **kwargs)
+        if channel == "claude:send-message":
+            sid = args[0]["sessionId"]
+            mock.paged_sessions.add(sid)
+            mock.states[sid]["messages"].insert(0, {"id": "older", "role": "assistant", "content": "old"})
+            state = mock.history({"sessionId": sid}, state=True)
+            state["messages"][0]["remotePage"]["before"] = -1
+            mock.handlers["claude:get-session-state"] = lambda p: state
+            raise InvokeTimeout("lost send response")
+        return reply
+
+    monkeypatch.setattr(client, "invoke", lose_reply)
+    if start:
+        op = await create(daemon, params={"agent": "claude", "prompt": "original"})
+    else:
+        api.adopt(api.MANUAL, agent_preset="claude-code")
+        op, _ = api.send_op(daemon)
+        await settle_operations(daemon.ops)
+    oid = op["operation_id"]
+    assert daemon.ops.get(oid)["status"] == "uncertain"
+    api.due_now(daemon, oid)
+    await settle_operations(daemon.ops)
+    assert daemon.ops.get(oid)["status"] == ("succeeded" if echo else "uncertain")
+    assert mock.channels().count("claude:send-message") == 1
+    assert mock.channels().count("claude:start-session") == int(start)
+
+
+@pytest.mark.parametrize('name,channel', [('carrier', 'worktree:create'), ('start', 'claude:start-session'),
+                                          ('prompt', 'claude:send-message')])
+async def test_storage_error_before_the_unsent_fact_ends_not_sent(daemon, mock, monkeypatch, name, channel):
+    import sqlite3
+
+    from bat_agent_connector.operations import OpContext
+    original = OpContext.set_refs
+    def set_refs(self, **refs):
+        if refs == {name + '_sent': False}:
+            raise sqlite3.OperationalError('fixture journal storage')
+        return original(self, **refs)
+    monkeypatch.setattr(OpContext, 'set_refs', set_refs)
+    out = await create(daemon, params={'prompt': 'once'})
+    assert out['status'] == 'failed' and out['error_code'] == 'START_NOT_SENT', (out['status'], out['steps'])
+    step = next(s for s in out['steps'] if s['status'] == 'failed')
+    assert step['error']['code'] == 'START_NOT_SENT'
+    assert channel not in mock.channels()

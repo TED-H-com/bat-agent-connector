@@ -13,11 +13,14 @@ import hashlib
 import json
 
 from . import confinement
+from .errors import BacInvalidReply, BacReplyError, BacUnavailable, BatError
 
 BAT_SOURCE = confinement.BAT_SOURCE
 MAX_REPLAY_BYTES = 1024 * 1024
 MAX_OUTPUT_CHARS = 128_000
 READONLY_OPTIONS = {"codexSandboxMode": "read-only", "codexApprovalPolicy": "never"}
+CLAUDE_TURN_RECORD = "pm_claude_turn_record_v1"
+_RECORD_REASONS = frozenset({"native_turn_record_unavailable", "native_turn_record_invalid"})
 
 
 class RuntimeEvidenceError(ValueError):
@@ -128,11 +131,13 @@ def fresh_send_cursor(replay: dict, expected_sdk_session_id: str) -> dict:
     return _fresh_cursor(replay, expected_sdk_session_id, check_readonly)
 
 
-def _fresh_cursor(replay, expected_sdk_session_id, check_options):
+def _fresh_cursor(replay, expected_sdk_session_id, check_options, *, unbound=False):
     state = replay.get("state") or {}
     meta = state.get("meta") or {}
-    if (replay.get("mode") != "snapshot" or replay.get("gap") or replay.get("events")
-            or not _text(expected_sdk_session_id) or meta.get("sdkSessionId") != expected_sdk_session_id
+    # Unbound: a Claude session before its first prompt reports sdkSessionId null.
+    identified = (expected_sdk_session_id is None and "sdkSessionId" in meta and meta["sdkSessionId"] is None
+                  if unbound else _text(expected_sdk_session_id) and meta.get("sdkSessionId") == expected_sdk_session_id)
+    if (replay.get("mode") != "snapshot" or replay.get("gap") or replay.get("events") or not identified
             or type(meta.get("numTurns")) is not int or meta["numTurns"] != 0
             or state.get("isStreaming") is not False or meta.get("isStreaming") is not False
             or state.get("pendingPermission") or state.get("pendingAskUser")
@@ -157,12 +162,17 @@ def _message_text(message: dict) -> str | None:
 
 
 def _assess_turn(session_id: str, send_cursor: dict, events: list[dict], current_cursor: dict,
-                expected_sdk_session_id: str, *, gap=False, has_more=False, actual_model=None,
-                expected_prompt_digest: str | None = None, expected_options=None) -> dict:
+                expected_sdk_session_id: str | None, *, gap=False, has_more=False, actual_model=None,
+                expected_prompt_digest: str | None = None, expected_options=None,
+                bind_sdk_session=False, claude_turns=False, turn_record=None) -> dict:
     """Assess all durable events after one fresh session's original send cursor.
 
     Pass complete persisted events, not only the most recent page. Unknown is
     sticky in journal state; no returned state authorizes sending the input again.
+    With ``bind_sdk_session`` the session had no SDK ID at capture: the first
+    non-null ``sdkSessionId`` in these events (a status or the terminal) binds it.
+    With ``claude_turns`` a completed terminal without ``turnId`` is confirmed only
+    by the host's stored record of this prompt (``turn_record``; None while unread).
     """
     result = {"status": "unknown", "complete": False, "reason": None, "content": None,
               "native_turn_id": None, "sdk_session_id": None, "native_message_id": None,
@@ -182,8 +192,9 @@ def _assess_turn(session_id: str, send_cursor: dict, events: list[dict], current
             return finish("unknown", "replay_cursor_gap")
     except RuntimeEvidenceError as exc:
         return finish("unknown", exc.code)
-    if not _text(expected_sdk_session_id):
+    if not bind_sdk_session and not _text(expected_sdk_session_id):
         return finish("unknown", "native_session_id_missing")
+    bound = None if bind_sdk_session else expected_sdk_session_id
     terminals, messages, user_messages, model_values = [], [], [], []
     seen = {}
     for event in items:
@@ -194,7 +205,15 @@ def _assess_turn(session_id: str, send_cursor: dict, events: list[dict], current
             meta = params.get("meta")
             if not isinstance(meta, dict):
                 return finish("unknown", "native_status_invalid")
-            if meta.get("sdkSessionId", expected_sdk_session_id) != expected_sdk_session_id:
+            if bind_sdk_session and "sdkSessionId" in meta:
+                if bound is None and meta["sdkSessionId"] is None:
+                    pass  # The SDK has not sent its first frame yet.
+                elif bound is None and _text(meta["sdkSessionId"]):
+                    bound = meta["sdkSessionId"]
+                elif meta["sdkSessionId"] != bound:
+                    # Once bound, the host keeps the ID; another value or null means the session was replaced.
+                    return finish("unknown", "native_session_changed")
+            elif meta.get("sdkSessionId", expected_sdk_session_id) != expected_sdk_session_id:
                 return finish("unknown", "native_session_changed")
             if (any(key in meta and meta[key] != value for key, value in expected_options.items())):
                 return finish("unknown", "permission_options_changed")
@@ -226,6 +245,8 @@ def _assess_turn(session_id: str, send_cursor: dict, events: list[dict], current
             payload = params.get("payload")
             if not isinstance(payload, dict):
                 return finish("unknown", "native_terminal_invalid")
+            if bound is None and _text(payload.get("sdkSessionId")):
+                bound = payload["sdkSessionId"]
             terminals.append((event, payload))
     if len(user_messages) > 1:
         return finish("unknown", "multiple_inputs_in_fresh_session")
@@ -246,7 +267,10 @@ def _assess_turn(session_id: str, send_cursor: dict, events: list[dict], current
     result.update(native_turn_id=terminal.get("turnId"), sdk_session_id=terminal.get("sdkSessionId"))
     if terminal.get("reason") != "completed":
         return finish("incomplete", "native_turn_" + str(terminal.get("reason", "unknown")))
-    if (not _text(terminal.get("turnId")) or terminal.get("sdkSessionId") != expected_sdk_session_id):
+    # A Claude terminal carries no turnId; the host's record of this prompt names the turn.
+    recorded = claude_turns and terminal.get("turnId") is None
+    if ((not recorded and not _text(terminal.get("turnId"))) or not _text(bound)
+            or terminal.get("sdkSessionId") != bound):
         return finish("unknown", "native_terminal_identity_missing_or_changed")
     if any(item["source_event_seq"] > event["seq"] for item in messages):
         return finish("unknown", "message_after_native_terminal")
@@ -255,11 +279,60 @@ def _assess_turn(session_id: str, send_cursor: dict, events: list[dict], current
         return finish("incomplete", "native_reply_missing")
     if len(content) > MAX_OUTPUT_CHARS or terminal.get("truncated"):
         return finish("incomplete", "native_reply_oversized_or_truncated")
+    if recorded:
+        undecided = _turn_record_decision(turn_record, bound)
+        if undecided is not None:
+            return finish(*undecided)
+        result["native_turn_id"] = turn_record["reply"]["turnId"]
     result.update(content=content, messages=messages,
                   native_message_id=messages[-1]["native_message_id"] if messages else None,
                   source_event_seqs=[item["source_event_seq"] for item in messages] + [event["seq"]])
     return finish("completed", "native_turn_completed")
 
+
+
+def _turn_record_decision(record, sdk_session_id):
+    """None when the stored record confirms the completed turn, else its (status, reason)."""
+    if record is None:
+        return "pending", "native_turn_record_not_read"
+    reply = record.get("reply")
+    state = reply.get("state") if isinstance(reply, dict) else None
+    if state == "open":
+        return "pending", "native_turn_open"
+    if state == "unknown":
+        return "unknown", "native_turn_record_unknown"
+    if state != "ended":
+        reason = record.get("reason")
+        return "unknown", reason if reason in _RECORD_REASONS else "native_turn_record_invalid"
+    if reply.get("reason") != "completed":
+        return "incomplete", "native_turn_" + str(reply.get("reason"))
+    if not _text(reply.get("turnId")) or reply.get("sdkSessionId") != sdk_session_id:
+        return "unknown", "native_terminal_identity_missing_or_changed"
+    return None
+
+
+async def read_claude_turn(client, session_id: str, client_message_id: str, cursor: dict) -> dict | None:
+    """The host's record of one Claude prompt, to store with the pages read up to ``cursor``.
+
+    None while it cannot be read now; read again later. Reading never sends anything to the session.
+    """
+    record = {"schema": CLAUDE_TURN_RECORD, "session_id": session_id, "client_message_id": client_message_id,
+              "read_cursor": _cursor(cursor), "reply": None, "reason": None}
+    try:
+        record["reply"] = await asyncio.wait_for(client.bac_claude_turn(session_id, client_message_id), 15)
+    except BacUnavailable as exc:
+        if exc.reason in {"failed", "pending"}:
+            return None
+        record["reason"] = "native_turn_record_unavailable"
+    except BacInvalidReply:
+        record["reason"] = "native_turn_record_invalid"
+    except BacReplyError as exc:
+        if exc.retryable:
+            return None
+        record["reason"] = "native_turn_record_invalid"
+    except (BatError, OSError, asyncio.TimeoutError):
+        return None
+    return record
 
 
 def assess_turn(session_id, send_cursor, events, current_cursor, expected_sdk_session_id, **kwargs):
@@ -277,11 +350,11 @@ def _owned_options(original_confinement):
     return options
 
 
-def fresh_owned_send_cursor(replay, expected_sdk_session_id, original_confinement):
+def fresh_owned_send_cursor(replay, expected_sdk_session_id, original_confinement, *, unbound=False):
     """Only explicit original managed coding options; does not weaken PM defaults."""
     _owned_options(original_confinement)
     return _fresh_cursor(replay, expected_sdk_session_id,
-        lambda meta: confinement.ensure_confirmed(original_confinement, meta))
+        lambda meta: confinement.ensure_confirmed(original_confinement, meta), unbound=unbound)
 
 
 def assess_owned_turn(session_id, send_cursor, events, current_cursor, expected_sdk_session_id,

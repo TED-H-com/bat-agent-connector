@@ -262,10 +262,6 @@ class MemberMatcher:
         return False
 
 
-def member_path(relative, patterns):
-    return MemberMatcher().matches(relative, patterns)
-
-
 def _go(content, sums=False):
     if sums:
         rows = []
@@ -307,9 +303,14 @@ class Inventory:
         self.notes, self.unsupported_fields = set(), []
         self.matcher, self.coverage_cache, self.lock_indexes = MemberMatcher(), {}, {}
         self.omitted_edges = 0
+        self.file_rows, self.workflow_steps = None, None
 
     def ref(self, path, **extra):
-        row = next(row for row in self.files if row["path"] == path)
+        if self.file_rows is None:
+            self.file_rows = {}
+            for row in self.files:
+                self.file_rows.setdefault(row["path"], row)  # a repeated path keeps its first row
+        row = self.file_rows[path]
         for field in ("command", "script", "job_id", "declaration_group"):
             if field not in extra:
                 continue
@@ -750,8 +751,16 @@ class Inventory:
 
     def steps(self, component):
         directory = posixpath.dirname(component["manifest_path"]) or "."
+        if self.workflow_steps is not None:
+            for path, step in self.workflow_steps.get(directory, ()):
+                yield path, {**step}
+            return
+        # The first call reads every workflow command and keeps it by directory. The result is kept
+        # only after a complete walk; a walk that stops early is repeated by the next call, as before.
+        prepared = {}
         for path, steps in self.parsed.items():
-            if not path.startswith(".github/workflows/"):
+            # Only step lists from workflow(); a JSON or TOML file in this folder is parsed as such.
+            if not path.startswith(".github/workflows/") or not isinstance(steps, list):
                 continue
             for step in steps:
                 cwd = step["working_directory"]
@@ -769,8 +778,13 @@ class Inventory:
                     if any(c in word for word in words for c in "()`"):
                         cwd = None
                         self.reasons.add("workflow_directory_unknown")
-                    if cwd is not None and posixpath.normpath(cwd) == directory:
-                        yield path, {**step, "command": shlex.join(words), "working_directory": cwd}
+                    if cwd is not None:
+                        normalized = posixpath.normpath(cwd)
+                        entry = {**step, "command": shlex.join(words), "working_directory": cwd}
+                        prepared.setdefault(normalized, []).append((path, entry))
+                        if normalized == directory:
+                            yield path, {**entry}
+        self.workflow_steps = prepared
 
     def step_relations(self, component, step):
         relations = set()

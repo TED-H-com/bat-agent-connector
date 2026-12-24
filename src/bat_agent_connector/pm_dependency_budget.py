@@ -53,14 +53,28 @@ def trim_inventory(value, *, limit=MAX_CAPTURE_BYTES - 32_768):
     value["omitted_hints"] += prefix(hints, set_hints)
     if _size(value) > limit:
         edges = sorted(value["edges"], key=lambda e: e["edge_id"])
-        dependencies = value["dependencies"]
-        def set_edges(rows):
-            value["edges"] = rows
-            kinds = {}
-            for edge in rows:
-                kinds.setdefault(edge["dependency_key"], set()).add(edge["kind"])
-            value["dependencies"] = [{**d, "kinds": sorted(kinds[d["key"]])} for d in dependencies if d["key"] in kinds]
-        value["omitted_edges"] += prefix(edges, set_edges)
+        dependencies = {d["key"]: d for d in value["dependencies"]}
+        value["edges"], value["dependencies"] = [], []
+        remaining = limit - _size(value)
+        kinds = {}
+        # _size uses JSON's default list separator. The empty lists already
+        # account for both brackets, including the list of selected edges.
+        separator = len(b", ")
+        for edge in edges:
+            key, kind = edge["dependency_key"], edge["kind"]
+            cost = _size(edge) + (separator if value["edges"] else 0)
+            if key not in kinds:
+                cost += _size({**dependencies[key], "kinds": [kind]}) + (separator if kinds else 0)
+            elif kind not in kinds[key]:
+                cost += separator + _size(kind)
+            if cost > remaining:
+                break
+            remaining -= cost
+            value["edges"].append(edge)
+            kinds.setdefault(key, set()).add(kind)
+        value["dependencies"] = [{**d, "kinds": sorted(kinds[key])}
+                                 for key, d in dependencies.items() if key in kinds]
+        value["omitted_edges"] += len(edges) - len(value["edges"])
     if _size(value) > limit:
         components = sorted(value["components"], key=lambda c: c["component_id"])
         value["omitted_components"] += prefix(components, lambda rows: value.update(components=rows))

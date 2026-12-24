@@ -1,5 +1,6 @@
 import {test, expect} from '@playwright/test';
 import {startFixture, openStart, chooseWorkspace, startOperationId} from './session-start-fixture';
+import {STRINGS} from '../src/i18n.js';
 const start = (form: any) => form.getByRole('button', {name: 'Start session', exact: true});
 const prompt = (form: any) => form.getByRole('textbox', {name: 'Original instructions (optional)', exact: true});
 for (const native of [false, true]) {
@@ -89,6 +90,29 @@ test('storage failure prevents first start request', async ({page}) => {
   };});
   await start(form).click(); await expect(form).toContainText('Storage unavailable'); expect(state.posts).toEqual([]);
 });
+for (const locale of ['en', 'zh-TW']) test.describe(locale, () => {
+  test.use({locale});
+  const copy = STRINGS[locale], sentence = copy.error_code_HOST_ACCOUNT_UNVERIFIED;
+  for (const {error_code, status_reason, expected} of [
+    {error_code: null, status_reason: 'writable_entry', expected: 'writable_entry'},
+    {error_code: 'HOST_ACCOUNT_UNVERIFIED', status_reason: null, expected: sentence},
+    {error_code: 'HOST_ACCOUNT_UNVERIFIED', status_reason: 'writable_entry', expected: `${sentence} · writable_entry`},
+  ]) test(`a refused start keeps its explanation (${error_code}, ${status_reason})`, async ({page}) => {
+    const state = await startFixture(page, false, {status: 'running'});
+    const form = await openStart(page);
+    await form.getByLabel(copy.host, {exact: true}).selectOption('demo');
+    await form.getByLabel(copy.start_workspace, {exact: true}).selectOption('demo-ws');
+    await form.getByRole('button', {name: copy.start_apply, exact: true}).click();
+    const result = form.locator('[data-start-result]');
+    await expect(result.locator(`a[href="#/op/${startOperationId}"]`)).toBeVisible();
+    state.status = 'failed';
+    Object.assign(state.operation, {steps: [], external_refs: {}, error_code, status_reason});
+    await page.reload();
+    await expect(result.locator('p').first()).toContainText(`${copy.permissions_details} · ${expected}`);
+    expect(state.posts).toHaveLength(1);
+  });
+});
+
 for (const locale of ['en-US', 'zh-TW']) for (const width of [390, 768, 1440]) test(`start form fits ${locale} ${width}`, async ({browser}, testInfo) => {
   const context = await browser.newContext({locale, viewport: {width, height: 900}}), page = await context.newPage();
   const state = await startFixture(page, false); await openStart(page);

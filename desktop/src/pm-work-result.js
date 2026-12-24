@@ -22,10 +22,8 @@ const KNOWN_STATES = new Set([
 const KNOWN_REASONS = new Set([
   'bat_unreachable',
   'observation_stale',
-  'session_not_found',
   'transcript_truncated_by_size',
   'archived_messages_omitted',
-  'parse_error',
   'session_not_started_yet',
   'start_outcome_uncertain',
   'handoff_outcome_uncertain',

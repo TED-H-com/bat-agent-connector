@@ -12,6 +12,7 @@
    純錯誤修正仍可回饋。分支位於 `TED-H-com/better-agent-terminal`。
 2. **使用者只安裝一個程式。** Dashboard 內嵌在 BAT 桌面介面中；BAT 連線設定（profile）與
    Fleet 連線是同一件事；Dashboard 與 BAT 開發介面可互相跳轉；兩者走同一條連線。
+   連線模型、中央跟隨應用程式 profile 的規則與後續分段見[主機連線](../design/host-connections.md)。
 3. **保留上游手機 app。** 上游 app 對我們的主機照常運作，不重做。本產品新增的功能在手機上
    以行動版網頁提供。
 4. **與上游保持相容，同時加入我們的功能**（規則見下節）。持續合併上游發行版。
@@ -72,11 +73,12 @@
 ## 分期
 
 主機合約：[Connector 主機合約](../design/host-contracts.md)記錄 P1 的 capability
-偵測、hello、記憶中的身分、降級行為、client 可以送出的兩個唯讀操作
-（`bac:workspace-read`、`bac:session-locate`），以及一個寫入
-`bac:workspace-add-terminal`：選用的 tab 註冊在已協商的連線上改由主機在指定 revision
-追加一筆，其他主機維持原本的整份存檔。目前沒有產品路徑呼叫 `bac:session-locate`；
-這不是 P1 完成或實機驗收。
+偵測、hello、記憶中的身分、降級行為、client 可以送出的三個唯讀操作
+（`bac:workspace-read`、`bac:session-locate`、`bac:agents`），以及一個寫入
+`bac:workspace-add-terminal`。選用的 tab 註冊在已協商的連線上改由主機在指定 revision
+追加一筆，其他主機維持原本的整份存檔。[查詢註冊位置](../design/session-placement.md)
+透過 `bac:session-locate` 讀取已觀測工作階段在目前連線設定中的註冊。
+此項實作不代表 P1 完成或通過實機驗收。
 
 各期的驗收都分開回報 branch、merged、installed、live-tested；CI 不是實機驗收。
 

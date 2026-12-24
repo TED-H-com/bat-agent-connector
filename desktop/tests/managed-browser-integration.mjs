@@ -112,13 +112,43 @@ try {
   assert.equal(await page.locator("body.has-workspace").count(), 0);
   assert.deepEqual(errors, []);
   await context.close();
+  // A program that hosts the Dashboard in a Tauri webview defines these globals
+  // before any page script. The served bundle still signs in through the browser session.
+  const hosted = await browser.newContext({locale});
+  await hosted.addInitScript(() => {
+    const calls = [];
+    Object.defineProperty(window, '__hostCalls', {value: calls});
+    Object.defineProperty(window, 'isTauri', {value: true, writable: false, configurable: false});
+    Object.defineProperty(window, '__TAURI_INTERNALS__', {value: {invoke: async command => {
+      calls.push(command);
+      throw new Error('Host program has no such command');
+    }}, writable: false, configurable: false});
+  });
+  const hostedPage = await hosted.newPage();
+  hostedPage.setDefaultTimeout(15000);
+  const hostedErrors = [], sessionReads = [], capabilityReads = [];
+  hostedPage.on('pageerror', error => hostedErrors.push(error.message));
+  hostedPage.on('response', response => {
+    const path = new URL(response.url()).pathname;
+    if (path === '/api/v1/browser-session' && response.request().method() === 'GET') sessionReads.push(response.status());
+    if (path === '/api/v1/capabilities' || path === '/api/v1/bootstrap') capabilityReads.push(response.status());
+  });
+  await hostedPage.goto(pathToFileURL(runtime("browser").handoff_file).href);
+  await hostedPage.waitForURL(first.endpoint + "/dashboard/**");
+  await hostedPage.locator('#live[data-connection="connected"]').waitFor();
+  await hostedPage.locator("body.has-workspace").waitFor();
+  assert.deepEqual(sessionReads, [200]);
+  assert(capabilityReads.length > 0 && capabilityReads.every(status => status === 200), String(capabilityReads));
+  assert.deepEqual(await hostedPage.evaluate(() => window.__hostCalls), []);
+  assert.deepEqual(hostedErrors, []);
+  await hosted.close();
   const stopped = runtime("stop").lifecycle;
   runtime("ensure", {stopped});
   runtime("browser", {stopped});
   const second = runtime("resume");
   assert.equal(second.server_id, first.server_id);
   assert.equal(second.principal_id, first.principal_id);
-  console.log(`Managed browser (${locale}): served/loaded identity, in-place upgrade, stale/reload, file POST, authenticated dashboard, sign-out and service restart passed`);
+  console.log(`Managed browser (${locale}): served/loaded identity, in-place upgrade, stale/reload, file POST, authenticated dashboard, sign-out, Tauri-hosted browser session and service restart passed`);
 } finally {
   await browser?.close();
   if (active) runtime("stop");

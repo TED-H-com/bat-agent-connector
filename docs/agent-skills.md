@@ -53,8 +53,8 @@ scopes and its own host configuration. Direct Fleet tools such as `session_send`
 legacy permission tools and cleanup are omitted even when the MCP host configuration enables
 writes. Use advertised central actions through `operation_submit`; `session_start`, relay,
 fan-out and standalone failover have central principal adapters. `workspaces_list`,
-`session_read` and `session_wait` also use the central owner. Task status/result/events and
-session transcript/wait reads require `observe` and carry the same token. These two session
+`session_read`, `session_wait` and `session_placement_get` also use the central owner. Task status/result/events and
+session transcript, wait and registration reads require `observe` and carry the same token. These session
 reads remain available with `--read-only`; CLI read/wait likewise require `BATC_API_TOKEN`
 and never fall back to local admin or direct Fleet. External verification testimony has a central
 `session_record_verification` adapter; it cannot create trusted task verification. Connector-only

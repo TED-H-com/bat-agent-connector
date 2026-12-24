@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 
 from tests import test_managed_setup_discovery as producer
+from tests.test_local_host import publish
 
 installed = producer.installed
 served_setup = producer.served_setup
@@ -15,13 +16,17 @@ async def test_discovery_matches_shared_golden(installed, served_setup, mock):
     mock.handlers["profile:list"] = lambda _: {"profiles": [{"id": "default", "name": "Default", "type": "local"},
         {"id": "work", "name": "Work", "type": "local"}], "activeProfileIds": ["default"]}
     result = {}
-    for key, selection in [("initial", {}), ("work", {"profile_id": "work"}), ("default", {}), ("imported", {})]:
+    for key, selection in [("initial", {}), ("work", {"profile_id": "work"}), ("default", {}), ("imported", {}), ("local", {})]:
         if key == "default":
             mock.handlers.pop("profile:list")
         if key == "imported":
             imported, _ = producer.import_source(installed, mock)
             body = {**body, **imported}
         request = ({k: body[k] for k in ("revision", "import_profile_id")} if key == "imported" else {**body, **selection})
+        if key == "local":
+            publish(installed[2] / "bac", {"schema": 1, "url": mock.url[:-1], "fingerprint": mock.fingerprint},
+                    mock.token.encode())
+            request = {"revision": body["revision"], "import_local_host": True}
         status, response = await served_setup("POST", producer.ROUTE, request)
         assert status == 200, response
         record = {"request": request, "response": response}
@@ -33,7 +38,8 @@ async def test_discovery_matches_shared_golden(installed, served_setup, mock):
             status, review = await served_setup("POST", "/api/v1/managed/setup/preview", preview_request)
             assert status == 200, review
             record.update(preview_request=preview_request, review=review)
-        normalized = json.dumps(record, ensure_ascii=False).replace(body["url"].rstrip("/"), "wss://host-a.example.invalid:9876")
+        endpoint = "wss://127.0.0.1:9876" if key == "local" else "wss://host-a.example.invalid:9876"
+        normalized = json.dumps(record, ensure_ascii=False).replace(body["url"].rstrip("/"), endpoint)
         for actual, example in [(body["fingerprint"], "A" * 64), (body["secret_ref"], "setup_" + "b" * 32),
                 (body["revision"], "a" * 64), (response["source"]["source_digest"], "d" * 64)]:
             normalized = normalized.replace(actual, example)

@@ -79,7 +79,7 @@ async def collect(ops, principal, wid, binding):
     payload = base64.b64encode(zlib.compress(json.dumps(request).encode())).decode()
     try:
         raw = await ops.context["git_runner"].run(binding["target"]["host"],
-            "python3 -c " + shlex.quote(_host_source()) + " " + shlex.quote(payload), timeout_s=60)
+            "python3 -I -S -B -c " + shlex.quote(_host_source()) + " " + shlex.quote(payload), timeout_s=60)
     except OperationError:
         raise
     except Exception:

@@ -19,6 +19,7 @@ from . import (
     session_permissions,
     task_control,
 )
+from .agent_kinds import SESSION_KINDS
 from .errors import BatError, TaskControlRefused
 from .operations import ActionDef, Cancelled, NeedsAttention, OperationError, Wait
 
@@ -143,7 +144,7 @@ async def _preview(ops, principal, request):
             controller_authority.require_entry(registry.get(host, sid))
             meta = await service._meta(client, sid)
             kind = service.agent_kind(terminal.get("agentPreset"))
-            if kind not in {"claude", "codex"} or not service._state_safe(kind, meta):
+            if kind not in SESSION_KINDS or not service._state_safe(kind, meta):
                 raise TaskControlRefused("BULK_RUNTIME_UNPROVEN", "loaded Claude or Codex identity is required")
             state = await client.invoke("claude:get-session-state", {"sessionId": sid})
             if isinstance(state, dict) and state.get("pendingPermission") is None:

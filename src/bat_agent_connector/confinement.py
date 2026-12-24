@@ -15,11 +15,12 @@ import sqlite3
 import time
 
 from . import registry
-from .errors import WriteRefused
+from .agent_kinds import PROGRAM_KINDS, SESSION_KINDS, SIDECAR_KINDS
+from .errors import BacReplyError, BacUnavailable, BatError, WriteRefused
 
 BAT_SOURCE = "b7419892fbc9946799b64cca24c2ec8c7fa15c42"
 CONFINED_OPTIONS = {
-    "claude": {"permissionMode": "default"},
+    **{kind: {"permissionMode": "default"} for kind in SIDECAR_KINDS},
     "codex": {"codexSandboxMode": "workspace-write", "codexApprovalPolicy": "on-request"},
 }
 OPTION_KEYS = ("permissionMode", "codexSandboxMode", "codexApprovalPolicy")
@@ -83,7 +84,7 @@ def guard_start_record(entry: dict) -> None:
     if record.get("verification", {}).get("status") == "mismatch":
         raise ConfinementRefused("CONFINEMENT_MISMATCH", "reserved start already recorded a permission mismatch")
     if entry.get("error_code") in START_IDENTITY_MISMATCH_CODES:
-        raise ConfinementRefused(entry["error_code"], "reserved start already recorded a different session folder")
+        raise ConfinementRefused(entry["error_code"], "reserved start already recorded a different session identity")
 
 
 def guard_new_start(entry: dict) -> None:
@@ -96,7 +97,8 @@ def guard_new_start(entry: dict) -> None:
                                  "reserved start already reached transport; use read-back recovery")
 
 
-def guard_start_cwd(entry: dict, meta: dict | None, *, code: str = "START_SESSION_MISMATCH") -> None:
+def guard_start_cwd(entry: dict, meta: dict | None, *, agent: str | None = None,
+                    code: str = "START_SESSION_MISMATCH") -> None:
     from .resource_policy import norm
 
     expected = norm(entry.get("cwd"))
@@ -105,15 +107,23 @@ def guard_start_cwd(entry: dict, meta: dict | None, *, code: str = "START_SESSIO
         raise ConfinementRefused("CONFINEMENT_START_UNSETTLED", "reserved or observed session folder is missing")
     if observed != expected:
         raise ConfinementRefused(code, "BAT session folder differs from the reserved start folder")
+    if agent in PROGRAM_KINDS:
+        identity = meta.get("agent")
+        if not isinstance(identity, dict) or identity.get("id") != agent:
+            raise ConfinementRefused(code, "BAT did not confirm the requested session agent")
 
 
 def policy_options(agent: str, mode: str, claude_mode: str | None = None) -> dict:
     if mode == "confined":
         return dict(CONFINED_OPTIONS[agent])
-    if agent == "claude":
-        return {"permissionMode": claude_mode} if claude_mode else (
-            {"permissionMode": "bypassPermissions"} if mode == "allow_all" else {})
-    return {"codexSandboxMode": "danger-full-access", "codexApprovalPolicy": "never"} if mode == "allow_all" else {}
+    if agent == "claude" and claude_mode:
+        return {"permissionMode": claude_mode}
+    if mode == "allow_all":
+        if agent in SIDECAR_KINDS:
+            return {"permissionMode": "bypassPermissions"}
+        if agent == "codex":
+            return {"codexSandboxMode": "danger-full-access", "codexApprovalPolicy": "never"}
+    return {}
 
 
 def recorded_options(entry: dict) -> dict:
@@ -150,8 +160,8 @@ def snapshot(agent: str, options: dict, *, account: dict | None = None, task: bo
         level = "prompt_gated"
         mechanisms.append("claude_permissions")
         limits.append("preapproved_rules_and_shell_can_write_outside")
-    if account_ok and options.get("permissionMode") != "bypassPermissions" and not (
-            options.get("codexSandboxMode") == "danger-full-access"):
+    if (account_ok and options.get("permissionMode") != "bypassPermissions"
+            and options.get("codexSandboxMode") != "danger-full-access"):
         level = "host_account"
     gap = ("task_recipe_compatibility" if task and (full or not options) else
            "sandbox_enforcement_unverified" if level == "os_sandbox" else
@@ -243,8 +253,8 @@ def guard_loaded(host: str, sid: str, meta: dict | None) -> None:
 def resume_options(host: str, sid: str, agent: str) -> dict:
     entry = registry.get(host, sid) or {}
     options = recorded_options(entry)
-    required = ("permissionMode",) if agent == "claude" else ("codexSandboxMode", "codexApprovalPolicy")
-    if entry.get("write_scope") == "confined" and any(not options.get(k) for k in required):
+    required = CONFINED_OPTIONS.get(agent)
+    if entry.get("write_scope") == "confined" and (not required or any(not options.get(k) for k in required)):
         raise ConfinementRefused("CONFINEMENT_EVIDENCE_MISSING", "confined resume requires its original policy")
     return options
 
@@ -358,21 +368,70 @@ def account_start_effect(result: dict) -> str:
     return "refused"
 
 
-async def start_account(fleet, host: str) -> dict:
+async def start_account(fleet, host: str, *, confined_agent: str | None = None) -> dict:
     result = await check_account(fleet, host)
+    if confined_agent in PROGRAM_KINDS and result["status"] != "verified":
+        raise ConfinementRefused("CONFINEMENT_UNSUPPORTED",
+                                 f"{confined_agent} decides when to ask for approval and requires a verified host account",
+                                 sent=False)
     # A live check must settle recheck before any start can proceed.
     if account_start_effect(result) in {"refused", "recheck"}:
         raise ConfinementRefused("HOST_ACCOUNT_UNVERIFIED", result["reason"], sent=False)
     return result
 
 
+async def guard_start_agent(fleet, host: str, agent: str | None, preset: str | None, *, operation: bool = False,
+                            continuation: bool = False, require_turn_ids: bool = False) -> None:
+    """Older hosts silently start Claude for unrecognized presets. Check before preparation or resume."""
+    if require_turn_ids and agent in {None, "claude"}:
+        try:
+            named = await fleet.client(host).bac_claude_turn_ids()
+        except (BatError, OSError, asyncio.TimeoutError) as exc:
+            if not operation:
+                raise
+            from .operations import StepFailed
+            raise StepFailed(getattr(exc, "code", None) or "START_NOT_SENT", str(exc)) from exc
+        if not named:
+            raise ConfinementRefused("CLAUDE_TURN_IDS_NOT_OFFERED",
+                "This host does not provide turn IDs for Claude sessions. Batches and maintenance repairs need "
+                "them. Start the package as a single session or choose Codex.", sent=False)
+        return
+    if agent not in PROGRAM_KINDS:
+        return
+    try:
+        catalog = await fleet.client(host).bac_agents()
+    except (BatError, OSError, asyncio.TimeoutError) as exc:
+        if (isinstance(exc, BacUnavailable) and exc.reason in {"contract", "feature", "failed"}) or (
+                isinstance(exc, BacReplyError) and exc.code in {
+                "UNSUPPORTED_FEATURE", "UNKNOWN_CHANNEL", "CONTEXT_NOT_SUPPORTED"}):
+            catalog = {"agents": []}
+        elif operation:
+            # A lost discovery reply cannot mean that a start reached transport.
+            from .operations import StepFailed
+            raise StepFailed(getattr(exc, "code", None) or "START_NOT_SENT", str(exc)) from exc
+        else:
+            raise
+    offered = next((row for row in catalog["agents"] if row["id"] == agent), None)
+    if not offered or preset not in offered["presets"]:
+        raise ConfinementRefused("AGENT_NOT_OFFERED", f"The host does not offer {preset}", sent=False)
+    if not offered["available"]:
+        raise ConfinementRefused("AGENT_NOT_INSTALLED", f"The host could not find the {agent} program", sent=False)
+    if require_turn_ids and catalog.get("turn_ids") is not True:
+        raise ConfinementRefused("AGENT_TURN_IDS_NOT_OFFERED",
+            f"This host does not provide turn IDs for {agent} sessions. Batches and maintenance repairs need them. "
+            "Start the package as a single session or choose Codex.", sent=False)
+    if continuation:
+        # A continuation prepares its own clone/worktree before entering the ordinary start path.
+        await start_decision(fleet, host, agent, confined=True)
+
+
 async def start_decision(fleet, host: str, agent: str, *, confined: bool = False, task: bool = False,
                          planner: bool = False, claude_mode: str | None = None, predecessor: dict | None = None):
-    account = await start_account(fleet, host)
     mode = fleet.config.host(host).default_permission_mode
     if task and mode == "confined":
         mode = "default"  # Keep the existing Task Service engine/recipe behavior.
     confined = confined or (not task and mode == "confined") or planner
+    account = await start_account(fleet, host, confined_agent=agent if confined else None)
     if confined and claude_mode not in (None, "default", "plan", "dontAsk"):
         raise ConfinementRefused("CONFINEMENT_RAISE_REFUSED", "confined start cannot request a wider mode")
     options = dict(CONFINED_OPTIONS[agent]) if confined else policy_options(agent, mode, claude_mode)
@@ -421,7 +480,13 @@ def host_capability(fleet, host: str) -> dict:
                        "codex": {"requested_level": "os_sandbox", "verified_level": "none",
                                  "reachable_options": ["codexSandboxMode", "codexApprovalPolicy"],
                                  "limits": ["individual_approval_can_escape", "writable_roots_not_configurable",
-                                            "network_not_configurable"], "gap": "sandbox_enforcement_unverified"}}}
+                                            "network_not_configurable"], "gap": "sandbox_enforcement_unverified"},
+                       **{kind: {"requested_level": "host_account" if verified else "none",
+                                  "verified_level": "host_account" if verified else "none",
+                                  "reachable_options": ["permissionMode"],
+                                  "limits": ["host_account_declared_roots_only", "network_not_configurable"],
+                                  "gap": None if verified else "execution_restriction_unverified"}
+                           for kind in PROGRAM_KINDS}}}
 
 
 def account_script(config: dict) -> str:
@@ -723,7 +788,7 @@ try:
         if more <= descendants: break
         descendants |= more
     runtimes = [procs[p] for p in descendants - {bat['pid']} if any(
-        token in names[p] for token in ('claude', 'codex', 'node-sidecar', 'server.mjs'))]
+        token in names[p] for token in ''' + repr(SESSION_KINDS + ("node-sidecar", "server.mjs")) + r''')]
     for i in [bat] + runtimes:
         if any(u != c['uid'] for u in i['uid']) or len(set(i['gid'])) != 1 or i['gid'][1] != os.getegid() or i['groups'] != sorted(os.getgroups()):
             finish('unknown', 'runtime_identity_mismatch')
@@ -911,8 +976,10 @@ def guard_resume_frame(host: str, sid: str, agent: str, frame: dict) -> None:
 
 async def guard_start_frame(fleet, host: str, record: dict | None = None) -> None:
     # Fresh identity/ACL evidence at the start boundary, after worktree preparation.
-    if fleet.config.host(host).confinement.get("host_account"):
+    evidence = (record or {}).get("evidence", {})
+    verified = (evidence.get("host_check") or {}).get("status") == "verified"
+    if fleet.config.host(host).confinement.get("host_account") or (
+            verified and evidence.get("agent") in PROGRAM_KINDS):
         account = await start_account(fleet, host)
-        if record and record.get("evidence", {}).get("host_check", {}).get("status") == "verified":
-            if account["status"] != "verified":
-                raise ConfinementRefused("HOST_ACCOUNT_UNVERIFIED", account["reason"], sent=False)
+        if verified and account["status"] != "verified":
+            raise ConfinementRefused("HOST_ACCOUNT_UNVERIFIED", account["reason"], sent=False)

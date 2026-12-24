@@ -11,16 +11,18 @@ import json
 import math
 import os
 import stat
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import Literal
 
-from ._private_files import read_private
+from ._private_files import open_private
 
 BAT_SOURCE_POLICY = 1
-DEFAULT_BAT_PROFILES_DIR = "~/.local/share/org.tonyq.better-agent-terminal/profiles"
+BAT_IDENTIFIER = "org.tonyq.better-agent-terminal"
+DEFAULT_BAT_PROFILES_DIR = f"~/.local/share/{BAT_IDENTIFIER}/profiles"
 STORE_BOUND = 1024 * 1024
 TOKEN_BOUND = 64 * 1024
 PROFILE_BOUND = 200
@@ -53,6 +55,13 @@ def _directory(path: Path) -> bool:
         raise SourceUnavailable("DATA_DIRECTORY_UNREADABLE") from None
 
 
+def expand_profiles_dir(profiles_dir: str | Path, home: Path) -> Path:
+    """Expand the home forms of a configured profiles directory against home."""
+    text = str(profiles_dir)
+    return home / text[2:] if text.startswith("~/") or text.startswith("~\\") else (
+        home if text == "~" else Path(text).expanduser())
+
+
 def select_profiles_directory(
     profiles_dir: str | Path | None = None, *, platform: str,
     environment: Mapping[str, str], home: Path,
@@ -64,21 +73,19 @@ def select_profiles_directory(
     paths remain selected (as in Fleet); readers report the missing file later.
     """
     if profiles_dir:
-        text = str(profiles_dir)
-        path = home / text[2:] if text.startswith("~/") or text.startswith("~\\") else (
-            home if text == "~" else Path(text).expanduser())
+        path = expand_profiles_dir(profiles_dir, home)
     elif platform == "win32":
         roaming = environment.get("APPDATA")
         if not roaming:
             raise SourceUnavailable("DATA_DIRECTORY_UNAVAILABLE")
         root = Path(roaming) / "BetterAgentTerminal"
         if not _directory(root):
-            legacy = Path(roaming) / "org.tonyq.better-agent-terminal"
+            legacy = Path(roaming) / BAT_IDENTIFIER
             if _directory(legacy):
                 root = legacy
         path = root / "profiles"
     elif platform == "darwin":
-        path = home / "Library/Application Support/org.tonyq.better-agent-terminal/profiles"
+        path = home / "Library/Application Support" / BAT_IDENTIFIER / "profiles"
     else:
         path = home / DEFAULT_BAT_PROFILES_DIR[2:]
     _directory(path)
@@ -220,9 +227,24 @@ def parse_token_store(contents: str, *, mode: TokenMode) -> TokenStore:
         return TokenStore("unsupported", "TOKEN_STORE_FORMAT", mode)
 
 
+def read_token_store_bytes(directory: Path) -> bytes:
+    """The token store's raw bytes: one rule for listing, connection and source fingerprints.
+
+    The store must be the current user's private regular file within the bound and
+    not a link itself. The folders above it are BAT's and are not checked here, unlike
+    the Connector's own private state. Raises ``OSError`` or ``ValueError``.
+    """
+    fd = open_private(directory / "remote-tokens.enc.json", os.O_RDONLY, max_bytes=STORE_BOUND)
+    with os.fdopen(fd, "rb") as stream:
+        data = stream.read(STORE_BOUND + 1)
+    if len(data) > STORE_BOUND:
+        raise ValueError("token store exceeds its size limit")
+    return data
+
+
 def read_token_store(directory: Path, *, mode: TokenMode) -> TokenStore:
     try:
-        contents = read_private(directory / "remote-tokens.enc.json", STORE_BOUND)
+        contents = read_token_store_bytes(directory).decode("utf-8")
     except (OSError, ValueError):
         return TokenStore("unavailable", "TOKEN_STORE_UNREADABLE", mode)
     return parse_token_store(contents, mode=mode)
@@ -278,12 +300,34 @@ def _remote_profile(profile):
             "remote_profile_id": _profile_text(profile.get("remoteProfileId") or "default")}
 
 
+@dataclass(frozen=True)
+class ProfileCatalog:
+    """The shared listing plus facts the listing's shared shape does not carry.
+
+    ``ssh_routes`` names listed profiles whose ``sshTarget`` is set; the value
+    itself is never read into memory beyond this boolean test.
+    """
+
+    listing: ProfileListing
+    ssh_routes: frozenset[str] = frozenset()
+
+
+def ssh_route(profile) -> bool:
+    """Whether a raw BAT profile entry sets ``sshTarget``; never returns the value."""
+    target = profile.get("sshTarget")
+    return target is not None and not (isinstance(target, str) and not target.strip())
+
+
 def parse_profile_index(contents: str) -> ProfileListing:
     """Listing choices, not the Kit's strict reviewed-copy drift validation.
 
     Additive BAT fields are ignored. Invalid/non-remote entries are skipped with
     fixed diagnostics; all competing IDs are excluded, so order cannot pick one.
     """
+    return parse_profile_catalog(contents).listing
+
+
+def parse_profile_catalog(contents: str) -> ProfileCatalog:
     from .errors import ConfigError
 
     try:
@@ -294,13 +338,13 @@ def parse_profile_index(contents: str) -> ProfileListing:
         if not isinstance(profiles, list) or len(profiles) > PROFILE_BOUND:
             raise ValueError
     except (ValueError, AttributeError, OverflowError, RecursionError):
-        return ProfileListing([], "PROFILE_INDEX_INVALID", [])
+        return ProfileCatalog(ProfileListing([], "PROFILE_INDEX_INVALID", []))
     ids: dict[str, int] = {}
     for profile in profiles:
         if isinstance(profile, dict) and isinstance(profile.get("id"), str):
             key = profile["id"].lower()
             ids[key] = ids.get(key, 0) + 1
-    result, skipped = [], []
+    result, skipped, routes = [], [], set()
     for entry, profile in enumerate(profiles):
         reason = None
         if not isinstance(profile, dict) or profile.get("type") != "remote":
@@ -310,16 +354,33 @@ def parse_profile_index(contents: str) -> ProfileListing:
         else:
             try:
                 result.append(_remote_profile(profile))
+                if ssh_route(profile):
+                    routes.add(result[-1]["id"])
             except (ValueError, TypeError, ConfigError):
                 reason = "PROFILE_INCOMPLETE"
         if reason:
             skipped.append({"entry": entry, "reason": reason})
     reason = ("PROFILE_INDEX_PARTIAL" if skipped else "PROFILE_CATALOG_AVAILABLE") if result else "NO_COMPLETE_PROFILES"
-    return ProfileListing(result, reason, skipped)
+    return ProfileCatalog(ProfileListing(result, reason, skipped), frozenset(routes))
 
 
 def read_profile_index(directory: Path) -> ProfileListing:
     """Admission listing only. Legacy runtime token reads retain their rules."""
+    return read_profile_catalog(directory).listing
+
+
+# Parsed catalogs by index path, reused only while the file's identity is unchanged.
+# Parsing a full index under the strict JSON rules costs milliseconds; a host that
+# follows its profile reads the index before every connection.
+_CATALOGS: dict[str, tuple[tuple, ProfileCatalog]] = {}
+_CATALOG_LIMIT = 8
+
+
+def _identity(metadata) -> tuple:
+    return (metadata.st_dev, metadata.st_ino, metadata.st_size, metadata.st_mtime_ns, metadata.st_ctime_ns)
+
+
+def read_profile_catalog(directory: Path) -> ProfileCatalog:
     try:
         # Match native's no-descendant-link listing; never relax native admission
         # to follow a linked profiles directory. Source selection itself is unchanged.
@@ -328,10 +389,112 @@ def read_profile_index(directory: Path) -> ProfileListing:
         path = directory / "index.json"
         if path.is_symlink() or not path.is_file() or path.stat().st_size > STORE_BOUND:
             raise ValueError
+        key = str(path.absolute())
+        cached = _CATALOGS.get(key)
+        if cached and cached[0] == _identity(path.stat()):
+            return cached[1]
         with path.open("rb") as stream:
+            identity = _identity(os.fstat(stream.fileno()))
             contents = stream.read(STORE_BOUND + 1)
         if len(contents) > STORE_BOUND:
             raise ValueError
-        return parse_profile_index(contents.decode("utf-8"))
+        catalog = parse_profile_catalog(contents.decode("utf-8"))
+        if len(_CATALOGS) >= _CATALOG_LIMIT and key not in _CATALOGS:
+            _CATALOGS.pop(next(iter(_CATALOGS)))
+        _CATALOGS[key] = (identity, catalog)
+        return catalog
     except (OSError, ValueError):
-        return ProfileListing([], "PROFILE_INDEX_UNAVAILABLE", [])
+        return ProfileCatalog(ProfileListing([], "PROFILE_INDEX_UNAVAILABLE", []))
+
+
+@dataclass(frozen=True)
+class ProfileSource:
+    """The application profile a host refers to, and whether it still matches."""
+
+    profile_id: str
+    name: str | None
+    state: str
+    url: str | None = None
+
+
+# Announces follow_profile on hosts, source on host rows and ssh_route/hosts on profile rows.
+PROFILE_FOLLOW_VERSION = 1
+
+# Every state a following host can be refused with: the reader's own reasons
+# pass through unchanged, plus the three outcomes of the comparison.
+PROFILE_SOURCE_STATES = frozenset({
+    "DATA_DIRECTORY_UNAVAILABLE", "DATA_DIRECTORY_INVALID", "DATA_DIRECTORY_UNREADABLE",
+    "PROFILE_INDEX_UNAVAILABLE", "PROFILE_INDEX_INVALID",
+    "PROFILE_MISSING", "PROFILE_ROUTE_UNSUPPORTED", "PROFILE_DRIFT",
+})
+
+
+def profile_reference(token_ref: str) -> str | None:
+    """The application profile ID named by a ``bat-profile:`` token reference."""
+    kind, _, ident = token_ref.partition(":")
+    return (ident.strip() or None) if kind == "bat-profile" else None
+
+
+def profile_source(host, *, catalogs: dict | None = None) -> ProfileSource | None:
+    """Check the accepted pin and resolve the route, or compare the copied endpoint.
+
+    Returns None for a host whose token does not come from a profile. Read-only:
+    the directory is selected as the token reference selects it, and only the
+    bounded listing is read. ``catalogs`` lets one request read each directory once.
+    """
+    from .config import normalize_fingerprint
+    from .connection_endpoints import endpoint_address, setup_endpoint
+    from .errors import ConfigError
+
+    ident = profile_reference(host.token_ref)
+    if ident is None:
+        return None
+    try:
+        directory = select_profiles_directory(host.bat_profiles_dir or None, platform=sys.platform,
+                                              environment=os.environ, home=Path.home())
+    except SourceUnavailable as error:
+        return ProfileSource(ident, None, str(error))
+    if catalogs is None:
+        catalog = read_profile_catalog(directory)
+    elif directory in catalogs:
+        catalog = catalogs[directory]
+    else:
+        catalog = catalogs[directory] = read_profile_catalog(directory)
+    listing = catalog.listing
+    if listing.reason in {"PROFILE_INDEX_UNAVAILABLE", "PROFILE_INDEX_INVALID"}:
+        return ProfileSource(ident, None, listing.reason)
+    profile = next((item for item in listing.profiles if item["id"] == ident), None)
+    if profile is None:
+        return ProfileSource(ident, None, "PROFILE_MISSING")
+    if ident in catalog.ssh_routes:
+        return ProfileSource(ident, profile["name"], "PROFILE_ROUTE_UNSUPPORTED")
+    url = profile["endpoint"]["url"]
+    if host.follow_profile:
+        try:
+            url = setup_endpoint(url)
+        except ValueError:
+            return ProfileSource(ident, profile["name"], "PROFILE_MISSING")
+    try:
+        same = (normalize_fingerprint(host.fingerprint) == profile["fingerprint"]
+                and (host.follow_profile or endpoint_address(host.url) == endpoint_address(url)))
+    except (ValueError, ConfigError):
+        same = False
+    if not same:
+        return ProfileSource(ident, profile["name"], "PROFILE_DRIFT")
+    return ProfileSource(ident, profile["name"], "", url if host.follow_profile else None)
+
+
+def host_source(host, catalogs: dict | None = None, *, local=None) -> dict:
+    """Where a configured host's connection comes from, as shown on host rows.
+
+    For a host that refers to a profile but does not follow it, ``state`` is
+    information only; nothing is refused.
+    """
+    source = profile_source(host, catalogs=catalogs)
+    if source is None:
+        from .local_host import shared_host_url
+
+        url = shared_host_url(host, local)
+        return {"kind": "manual", **({"url": url} if url else {})}
+    return {"kind": "bat_profile", "profile_id": source.profile_id, "profile_name": source.name,
+            "follow": host.follow_profile, "state": source.state, **({"url": source.url} if source.url else {})}

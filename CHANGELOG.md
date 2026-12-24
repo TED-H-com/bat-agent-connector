@@ -2,6 +2,202 @@
 
 ## Unreleased
 
+## 0.2.21 / Desktop 0.1.17 (2026-12-23)
+
+- Every Python helper the Connector runs on a host now ignores the account's home directory and
+  Python settings. Before, a file such as `json.py` in that directory, or a module named by
+  `PYTHONPATH`, could replace a standard module in eight of them (artifact transfer, cleanup,
+  repository and PM reads and writes, native carrier, merge proof), so the check failed or ran other
+  code. They now start with `python3 -I -S -B`, like the others.
+- For contributors, `uv run ruff check .` now also rejects control characters and bidirectional
+  text in source, debugger calls, naive datetimes, mock assertions that assert nothing, exceptions
+  created without `raise`, dropped `asyncio` tasks, mutable dataclass defaults, `exit()` calls and
+  a module named like a standard library module. The code already met these rules.
+- When a start is refused, the Dashboard now shows an English or Traditional Chinese explanation
+  alongside the operation's recorded reason in the start dialog.
+- Antigravity and Grok are marked as previews: agent pickers that start, hand off or run work show
+  "Antigravity (preview)" and "Grok (preview)" (「試演模式」 in Traditional Chinese), and the CLI
+  `--agent` help says they are previews that the host's Better Agent Terminal must offer.
+- Stopping the Connector service, such as by a signal or a service manager, now ends running task
+  steps and waits for them before closing the task journal and host connections. Before, a running
+  task step kept going while the journal and connections closed under it and was only cut off at
+  the very end, when its cleanup could no longer record anything.
+- Saving conversations now continues after a collection pass for one host ends cancelled. Before,
+  such a pass silently stopped saving conversations for every host until the service restarted.
+  The pass is now logged like any other failed pass ("Session archive pass failed; saved history
+  retained"), saved history is kept and the next pass runs after the usual pause.
+- Setup can now use a Better Agent Terminal profile whose folder is reached through a linked
+  folder, such as a home folder that links to another disk. Before, setup listed the profile as
+  ready and connections could use its token, but choosing it was refused with "Select a readable
+  BAT profile". Choosing a profile now reads BAT's token file with the same checks as the list and
+  the connection, also on Windows, where choosing it also required private access rules on BAT's
+  profile folder and token file. A token file that is itself a link, readable by other users or
+  larger than 1 MiB is still refused everywhere. The Connector's own settings and state are still
+  never opened through a linked folder.
+- The Dashboard's Operations list, an operation's details on Pending and the status line of the
+  operation page now explain a recorded refusal such as `CONFINEMENT_MISMATCH` or
+  `PERMISSIONS_HOST_POLICY` in English and Traditional Chinese, wherever the Dashboard already has a
+  sentence for that code. Before, they said only "Not available", next to the raw code in the
+  details. The code stays shown, and a code without a sentence reads as before.
+- A Goose task run now reads a Goose message line of up to 2,000,000 bytes, such as an update
+  that carries a large tool result. Before, any line over 64 KiB stopped the run with
+  `ValueError`, and unless BAT already showed a clean, finished result, the run was left
+  uncertain and Goose was not started again for the task. A longer line still fails as an
+  oversized message. When a run ends, also by a task stop or service shutdown while Goose is
+  still stopping, Goose and every process it started, such as the task's scoped MCP server, are
+  now stopped on POSIX. Before, that server could keep running after Goose ended, and a Goose
+  that was slow to stop kept running when the run was cancelled during its five-second shutdown
+  wait. The Goose version check now stops its process when it is cancelled and reads at most
+  64 KiB.
+- Task coordination and scheduled GitHub board synchronization now continue after one failed
+  pass. Before, a single journal error in the task worker, such as a busy or full disk, ended task
+  coordination with nothing logged while the API stayed up and tasks stayed where they were, and an
+  unexpected error ended scheduled board synchronization the same way. The failure is now logged
+  with its error type and the next pass runs after the usual pause. A failed scheduled host
+  inventory refresh is now logged with the host and the error type, and stopping the service now
+  waits for running host refreshes to end.
+- **Stop background service** and Connector upgrades can now stop the owned service after it
+  has worked on a task. Before, once the service had run any task, every stop was refused as busy
+  ("current work is still running") for as long as that service process ran, even when every task
+  had finished. A task step that ends with an unexpected error is now logged with the error type and
+  the task's short ID.
+- A task that finished because the trusted tests passed on its clean candidate now counts as
+  verified work in the PM workload observation. Before, every such task was reported as
+  `task_not_verified` and its ended session could not be kept as history, because the check still
+  waited for a reviewer the service no longer starts. A task from an earlier release that has a
+  reviewer record still needs that review to match the tested commit and tree. The task's
+  delivery report now gives `trusted_verification` as the basis for such a task instead of
+  `reconciled`, which remains for a task whose latest trusted run no longer matches.
+- The package start dialog now says before the start when a host does not provide Claude turn
+  IDs, as it already did for Antigravity and Grok: until the host confirms them, Claude is not
+  offered for a batch or maintenance repair, and a single-session start stays available. Before,
+  the dialog offered it and the Connector refused the child when the batch or repair started it.
+  The host preferences document's Claude entry now has `turn_ids` for the host's `claudeTurnIds`.
+- The dependency inventory of a repository with a JSON or TOML file such as `package.json` in
+  `.github/workflows/` can now be captured; that file is read as the ordinary manifest or lockfile
+  it is. Before, the capture failed, or it listed no components and marked their manifests
+  unparsable.
+- Capturing a repository's dependency inventory is faster when it has many manifests or workflow
+  steps: each workflow step is now read once per capture instead of once for every component and
+  development dependency. In our measurement a capture of 128 files with ten workflows took 45 ms
+  instead of 898 ms, and 2,000 manifests with a 50-step workflow 0.25 s instead of 7.5 s. The
+  captured inventory is unchanged.
+- When Connector's reply refuses a request to start a session, change its permissions or write
+  to it, the Dashboard now says in English and Traditional Chinese what happened and what to do
+  next, instead of a generic sentence; the code and the service message stay under Details. A
+  start that was not sent, or that the host account check, the confinement record or an unsettled
+  earlier start stopped later, is explained on the start form and on the operation page.
+- Saved conversations now reach the beginning of sessions longer than 1,000 messages on hosts
+  that page their history: each background pass saves new messages and the next 1,000 older ones,
+  and an unchanged session is checked without rereading its history.
+- A new journal is created faster: its tables are now written in one transaction instead of 22,
+  each of which waited for the disk. In our measurement opening a new journal took 62 ms instead of
+  199 ms, and upgrading one at the oldest supported data step 22 ms instead of 33 ms. Every test and
+  first start that creates a journal gains the difference; the stored content is unchanged. An open
+  that fails now leaves the journal as it was, and the next open completes it.
+- Two Connector processes that open a journal from an earlier release at the same moment, such
+  as the central service and a `batc` command after an upgrade, now both succeed. Before, one of
+  them could stop with `duplicate column name` while adding the columns the new release needs.
+- Claude children of batches and maintenance repairs are confirmed on hosts that advertise
+  Claude turn IDs (`claudeTurnIds`) and refused before preparation elsewhere, and a child whose
+  new session is not fresh now fails as not sent and frees its slot or capacity.
+- Long sessions now load earlier messages back to the first one, and their unread counts
+  and saved reading positions are no longer limited to the latest 3,000 messages.
+- Failed operations now list confirmed results by step in `completed_effects`.
+  Host writes count after explicit acceptance or when a successful step accepts
+  an otherwise unclassified valid reply. This list can be incomplete. A missing
+  name proves nothing. Resends, retries and cleanup never consult the list.
+  The Dashboard, CLI and MCP warn when starting again could repeat a change,
+  such as creating a worktree or pushing a branch before a later refusal.
+- Setup offers **This computer** when Better Agent Terminal shares its connection
+  with Connector on the same computer. Review and apply without copying a token.
+  Subsequent connections use the current shared token and follow port changes
+  while the certificate matches. A different certificate requires a new host.
+  If sharing stops, Setup names the affected hosts and explains how to allow
+  sharing again.
+- Relay refusals now list all supported agents, including Antigravity and Grok.
+- Starting an agent no longer reports “not offered” while the connection is still being negotiated.
+- In a session's **Results**, choose **Check registration locations** to see where
+  BAT registered the session in the configured profile. The read is also available
+  over HTTP, daemon RPC and MCP. It leaves window focus and launch choices unchanged.
+  Registrations alone cannot confirm whether an agent is running.
+- Helper processes now stop with their children on POSIX, and the Connector
+  always limits how long it waits for them.
+- The Dashboard now offers Antigravity and Grok for managed sessions. The host
+  catalog explains unavailable choices, and saved drafts retain the selected
+  agent. You can also use either program for batches and maintenance repairs
+  on hosts that advertise turn IDs (`agentTurnIds`). On other hosts, start the
+  package as a single session or choose Codex.
+- The CLI, API and MCP can start Antigravity (`agy`) and Grok (`grok`) sessions on BAT hosts
+  that offer them. The Connector checks availability before creating a worktree and verifies
+  the agent before sending a prompt. Confined starts need a verified host account because
+  each program decides when to ask for approval.
+- Permission changes for unlisted session agents are refused instead of sending Codex settings.
+- The Dashboard that the local Connector serves can be shown in another program's window,
+  also when that window is a Tauri webview. A bundle served by a Connector now always signs in
+  through its browser session and never takes Connector Desktop's native path, whatever the
+  hosting program defines in the page; Connector Desktop's own window is unchanged. Outside
+  Connector Desktop, the Open in BAT panel no longer restores a stored launch.
+- `batc managed-runtime OPERATION [--data-dir DIR]` reaches the managed launcher from a
+  Connector installed as a Python package, with exactly the replies and exit codes of the
+  launcher inside Connector Desktop's packages. The new operation `describe` prints the runtime
+  version, its feature words (`embedded_dashboard`: the served Dashboard signs in through the
+  browser session in any webview) and the standard location of this user's managed installation
+  (the directory Connector Desktop uses), without touching that installation. The existing
+  operations, their replies and the required `--data-dir` are unchanged.
+- Long conversations on BAT 3.2.22 hosts now load earlier messages before the archive.
+  The Dashboard keeps unread counts for messages outside the current view. When a host
+  cannot supply a full reply, the Connector marks the preview as clipped and leaves
+  any decision or saved result that needs the missing text unconfirmed.
+- A host created from the BAT application's profile can follow that profile: with
+  `follow_profile = true` (written by `batc import-bat --follow` or the `follow_profile` setup
+  parameter) the next connection uses the profile's current address and port. The host keeps
+  its name and history. Check the address with `batc hosts` or `source.url` on the host row.
+  If the certificate pin changes, create a new host from the profile to trust it.
+  A changed pin, missing profile or SSH route stops new connections. The host
+  then reports `PROFILE_DRIFT`, `PROFILE_MISSING` or `PROFILE_ROUTE_UNSUPPORTED`, and its sessions
+  and history stay. Host rows describe their `source`, and setup profile rows say whether a profile
+  has an SSH route and which hosts were made from it. Hosts without the key behave as before.
+- The Dashboard shows, for each host made from a BAT connection profile, whether it follows the
+  profile or copied its address, and explains in English and Traditional Chinese when the profile
+  no longer matches. Host setup offers **Follow the BAT connection profile**, sent only when you
+  change it and listed in the review; it is unavailable for a profile with an SSH route. A waiting
+  request on a host whose profile changed now ends at once with that reason instead of retrying
+  until the reconnect grace ends. The connection review no longer shows a stray "null" line.
+- `batc import-bat --follow` skips unusable profiles and reports why. Both import modes preserve bracketed IPv6 addresses.
+- Comparing copied addresses recognises host names regardless of case and treats an omitted WSS port as 443.
+- Setup reports a changed profile before testing a connection, even when only permissions change.
+- Setup shows when a new credential or a different BAT profile will end following.
+- A profile refusal stops retries immediately and preserves any earlier connection loss on the same request.
+- Collect explicitly configured Codex/Claude usage on Fleet hosts through the pinned SSH helper,
+  with metrics-only replies, atomic catch-up cursors and per-host resource labels. Unreachable
+  usage stays unknown.
+- The central service starts faster: the tables of its modules are prepared in one journal
+  transaction instead of several hundred. In our measurement the first use of an existing journal
+  took 85 ms instead of 442 ms, and of a new one 427 ms instead of 1,166 ms. The stored content
+  is unchanged.
+- Continuing from a checkpoint and handing an integration conflict to an agent answer an
+  `agent` value that is a list or an object with `INVALID_PARAMS` and the accepted agents, like the
+  other requests that name an agent. Before, the answer was `INVALID_REQUEST` with a Python
+  type message.
+- An operation no longer ends as `failed` with `INTERNAL` when the Connector could not write
+  its own record of an external step after the call had been made. The operation stays
+  `uncertain` and settles when the record is written or the outcome has been read back; the
+  call is not made again. If that does not succeed within the usual read-back attempts, the
+  operation asks for attention with `UNCERTAIN_UNRESOLVED`, and `resume` tries again. An
+  unexpected error that did not involve the journal is still reported as `INTERNAL`.
+- A wait on a session (`session_wait`) now rides out a lost connection. It retries with a
+  random, growing pause until the host's `reconnect_grace_s` (120 seconds by default) or the
+  wait's own timeout has passed, and then reads the session state again. Before, one failed
+  attempt ended the wait. A connection that ends before the host has answered the
+  authentication is now reported as a lost connection, not as a refused token.
+- `hosts.toml` accepts `connect_timeout_s`, `invoke_timeout_s` and `reconnect_grace_s`, under
+  `[client]` for every host and under one host to override them. Without them the limit for
+  connecting stays at 10 seconds and every channel keeps its own deadline.
+- The Fleet inventory of the desktop app accepts `prefer_lan` for a host, and
+  `direct_probe_ms` and `allow_tailscale_relay` for a host or one of its routes. A home host
+  can be reached over its LAN first, or over a relayed Tailscale path that it explicitly
+  allows, each with its own probe budget. Hosts without these keys are selected as before.
 - The Dashboard refuses a BAT connection link whose token is the `[REDACTED]` placeholder that
   headless BAT 3.2.16 and later prints, and says where the complete link is. The setup hint and
   the getting-started guides now describe `--print-connect-link` and the `full-connect:` line
@@ -75,10 +271,19 @@
 
 - Run the Windows and Linux sandbox tests in CI, and allow local test runs when an ancestor of the temporary directory is group-writable.
 
+- Advance both package versions and move the latest-stable core upgrade fixture
+  to published 0.2.20. Keep the 0.2.12 baseline and the checks for retained
+  identity, workspace and history. Release preparation does not imply publication
+  or owner, native-installation or live BAT/model acceptance.
+
 ### Fixed
 
 - Check RPC and MCP caller scopes before reading referenced resources, so a
   caller without the required scope gets the same `FORBIDDEN` refusal as over HTTP.
+- A fan-out planner stop that a lost connection, a timeout or a local storage error
+  interrupted before its frame was sent now ends as `FANOUT_STOP_NOT_SENT` (planner and
+  worktree kept) instead of waiting for a read-back that could never settle it. After a
+  restart, a stop that was provably not sent runs again under its usual checks.
 
 ## 0.2.20 / Desktop 0.1.16 (2026-11-13)
 

@@ -12,13 +12,15 @@ import logging
 import time
 from collections import Counter
 
-from . import service
+from . import live_history, service
+from .errors import BatError
 from .fleet import Fleet
 from .operations import OperationError
 from .summarize import summarize_message
 
 INTERVAL = 60
 READ_TIMEOUT = 30
+LIVE_LIMIT = 1000
 PAGE_SIZE = 200
 MAX_BYTES = 2 * 1024 * 1024
 MAX_SESSION_BYTES = 256 * 1024 * 1024
@@ -36,9 +38,16 @@ def digest(value):
 
 def normalize(messages):
     """Preserve code/text; absent or duplicate native IDs are omissions, never UUIDs."""
+    rows, omitted, _ = _normalize(messages)
+    return rows, omitted
+
+
+def _normalize(messages, contiguous=False):
+    """A contiguous batch stops at the byte limit and returns the position of the newest row left out."""
     counts = Counter(m.get("id") for m in messages if isinstance(m, dict) and isinstance(m.get("id"), str))
-    rows, size, omitted = [], 0, 0
-    for m in reversed(messages):
+    rows, size, omitted, cut = [], 0, 0, None
+    for at in reversed(range(len(messages))):
+        m = messages[at]
         if not isinstance(m, dict):
             omitted += 1
             continue
@@ -65,15 +74,36 @@ def normalize(messages):
                "source_digest": digest(full)}
         cost = len(encode(row).encode())
         if size + cost > MAX_BYTES:
+            if contiguous:
+                # Older rows stay for a later pass instead of being skipped for good.
+                cut = at
+                break
             omitted += 1
             continue
         size += cost
         rows.append({**row, "revision": digest(row)})
     rows.reverse()
-    return rows, omitted
+    return rows, omitted, cut
 
 
-def merge_members(previous, rows, *, older=False):
+def transcript_row(row):
+    return service._is_user(row) or (row.get("role") or row.get("type")) == "assistant"
+
+
+def live_cursor(cursor):
+    """The paged live part of a source cursor: host page key, the saved span [low, total)
+    and the rows in it whose previews the host cannot restore."""
+    live = cursor.get("live")
+    if (isinstance(live, dict) and isinstance(live.get("key"), str) and type(live.get("total")) is int
+            and type(live.get("low")) is int and 0 <= live["low"] <= live["total"]
+            and (live.get("first") is None or isinstance(live["first"], str))
+            and isinstance(live.get("omitted", []), list)
+            and all(type(i) is int and live["low"] <= i < live["total"] for i in live.get("omitted", []))):
+        return live
+    return None
+
+
+def merge_members(previous, rows, *, older=False, before=None):
     """Merge overlapping chronological source windows without dropping old members."""
     ordered = [item[0] for item in previous]
     revisions = dict(previous)
@@ -92,7 +122,14 @@ def merge_members(previous, rows, *, older=False):
             run.append(mid)
         revisions[mid] = row["revision"]
     if run:
-        at = ordered.index(left) + 1 if left is not None else (0 if older else len(ordered))
+        if left is not None:
+            at = ordered.index(left) + 1
+        elif before is not None and before in ordered:
+            # An older live batch without overlap belongs just before the
+            # oldest saved live row, after any older BAT archive rows.
+            at = ordered.index(before)
+        else:
+            at = 0 if older else len(ordered)
         ordered[at:at] = run
     return [[mid, revisions[mid]] for mid in ordered]
 
@@ -198,8 +235,8 @@ class SessionArchive:
         previous = json.loads(old[0]) if old else {"members": []}
         members = previous["members"]
         incoming = {}
-        for rows, older in batches:
-            members = merge_members(members, rows, older=older)
+        for rows, older, *before in batches:
+            members = merge_members(members, rows, older=older, before=before[0] if before else None)
             incoming.update(((m["id"], m["revision"]), m) for m in rows)
         if len(members) > MAX_MESSAGES:
             self.failure(key, "storage_limit")
@@ -291,6 +328,108 @@ class SessionArchive:
                                   "digest": digest(page["messages"])} if page is not None else shifted}
         return batches, next_cursor, pending, omitted, clipped
 
+    async def _live_pass(self, client, sid, live):
+        """Read new rows down to the saved span, then one older batch toward row 0.
+
+        Host row indices are stable for one ``remotePage.key``. The span [low, total)
+        under that key is saved; a new key starts again from the newest rows. A preview
+        the host answers without a usable detail is omitted for good under that key and
+        listed in the span, so it neither holds the span nor uses later detail budgets.
+        Returns (batches, omitted, unconfirmed, live); a failed read keeps the span.
+        """
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + READ_TIMEOUT / 6
+
+        def floor(h):
+            same = live is not None and h.key == live["key"] and h.before + len(h.rows) >= live["total"]
+            return live["total"] if same else None
+
+        def transcript(h, low, high=None):
+            return [m for i, m in enumerate(h.rows, h.before)
+                    if i >= low and (high is None or i < high) and transcript_row(m)]
+
+        history = live_history.History()
+        try:
+            # Rows below the saved total are retained; their previews are not fetched again.
+            # Oldest first: the span grows upward from its total, so the next pass starts
+            # where this pass's detail budget ended.
+            history = await asyncio.wait_for(live_history.read(
+                client, sid, limit=LIVE_LIMIT, need=lambda h: floor(h) is None or h.before > floor(h),
+                details=lambda h: transcript(h, floor(h) or 0)), READ_TIMEOUT / 6)
+        except BatError:
+            # Only the initial state request can fail here. A gone
+            # terminal still permits an independent archive read.
+            pass
+        except Exception:
+            history.issue = "archive_unconfirmed"
+        if not history.key:
+            rows = history.rows[-LIVE_LIMIT:]
+            missing = [m for m in rows if live_history.preview(m) and transcript_row(m)]
+            live_rows, omitted = normalize([m for m in rows if not live_history.preview(m)])
+            omitted += history.before + max(0, len(history.rows) - LIVE_LIMIT) + len(missing)
+            # A complete unpaged history ends an earlier paged span.
+            keep = live if history.state is None or history.issue else None
+            return [(live_rows, False)], omitted, bool(history.incomplete or missing), keep
+
+        def batch(pairs, low, failed):
+            source = [(i, m) for i, m in pairs if not live_history.preview(m)]
+            rows, omitted, cut = _normalize([m for _, m in source], contiguous=True)
+            cut = source[cut][0] if cut is not None else -1
+            at = {m["id"]: i for i, m in source if isinstance(m.get("id"), str)}
+            missing = [i for i, m in pairs if i > cut and i >= low and live_history.preview(m) and transcript_row(m)]
+            # A failed preview would fail again: it is lost, not a gap to retry.
+            lost = {i for i in missing if i in failed}
+            gaps = [i for i in missing if i not in lost]
+            return rows, omitted, cut, gaps, lost, lambda above: next((m["id"] for m in rows if at[m["id"]] >= above), None)
+
+        def settle(span, lost):
+            # Lost rows outside the span are read again with it later.
+            inside = sorted(i for i in lost if span["low"] <= i < span["total"])
+            return {**span, "omitted": inside} if inside else span
+
+        end = history.before + len(history.rows)
+        start = floor(history)
+        tail, omitted, cut, gaps, lost, oldest = batch(
+            list(enumerate(history.rows, history.before)), start or 0, history.failed)
+        batches = [(tail, False)]
+        # Lost rows of the saved span stay disclosed while its key lasts.
+        lost |= set(live.get("omitted", ())) if start is not None else set()
+        if history.issue not in (None, "archive_budget"):
+            low = max(history.before, cut + 1)
+            return batches, omitted + len(gaps) + low + sum(i >= low for i in lost), True, live
+        if start is None or history.before > start or cut >= start:
+            # First pass, a new host key or more new rows than one pass reads.
+            low = max(history.before, cut + 1)
+            lost = {i for i in lost if i >= low}
+            span = {"key": history.key, "total": min(gaps, default=end), "low": low, "first": oldest(low)}
+            return batches, omitted + len(gaps) + low + len(lost), bool(gaps or lost), settle(span, lost)
+        span = {"key": history.key, "total": min(gaps, default=end), "low": live["low"],
+                "first": live["first"] or oldest(live["low"])}
+        low, unconfirmed, remaining = span["low"], bool(gaps or lost), deadline - loop.time()
+        if low and remaining > 0:
+            # One batch directly below the span: the read seeks past the newer
+            # rows when the limit is at most the host total.
+            try:
+                window = await asyncio.wait_for(live_history.read(
+                    client, sid, offset=end - low, limit=min(LIVE_LIMIT + live_history.PAGE_ROWS, end),
+                    need=lambda h: h.key == span["key"] and low - h.before < LIVE_LIMIT,
+                    # Newest first: this batch extends the span downward from its low.
+                    details=lambda h: reversed(transcript(h, low - LIVE_LIMIT, low))), remaining)
+            except Exception:
+                window = None
+            if window is None or window.key != span["key"]:
+                unconfirmed = True
+            else:
+                below = [(i, m) for i, m in enumerate(window.rows, window.before) if i < low][-LIVE_LIMIT:]
+                rows, missed, cut, more, gone, older = batch(below, 0, window.failed)
+                reached = max(below[0][0] if below else low, cut + 1)
+                span["low"] = max([reached] + [i + 1 for i in more])
+                batches.insert(0, (rows, True, span["first"]))
+                span["first"] = older(span["low"]) or span["first"]
+                omitted, gaps, low, lost = omitted + missed, gaps + more, reached, lost | gone
+                unconfirmed = unconfirmed or bool(more or gone) or window.issue not in (None, "archive_budget")
+        return batches, omitted + len(gaps) + low + len(lost), unconfirmed, settle(span, lost)
+
     async def capture(self, host, sid):
         binding, identity = self.identity(host, sid)
         key = host, sid, binding
@@ -309,15 +448,11 @@ class SessionArchive:
                 if native and native != identity["native_session_id"]:
                     self.failure(key, "source_changed")
                     return
-                live = []
+
+                live = live_cursor(cursor)
+                live_batches, live_omitted, live_unconfirmed = [([], False)], 0, False
                 if service._state_safe(identity["agent_kind"], meta):
-                    try:
-                        state = await asyncio.wait_for(
-                            client.invoke("claude:get-session-state", {"sessionId": sid}), READ_TIMEOUT / 6)
-                        if isinstance(state, dict) and isinstance(state.get("messages"), list):
-                            live = state["messages"]
-                    except Exception:
-                        live = []  # A gone live terminal does not prevent archive reads.
+                    live_batches, live_omitted, live_unconfirmed, live = await self._live_pass(client, sid, live)
                 confirmed = True
                 evidence = {"batches": [], "omitted": 0, "clipped": 0}
                 try:
@@ -332,15 +467,22 @@ class SessionArchive:
                 final_meta = await asyncio.wait_for(service._meta(client, sid), READ_TIMEOUT / 12)
                 if (final_meta or {}).get("sdkSessionId") != native:
                     raise ValueError("Native session changed during collection")
-                live_rows, live_omitted = normalize(live[-1000:])
-                if not confirmed and not live_rows and not any(rows for rows, _ in batches):
+                if live_unconfirmed:
+                    confirmed = False
+                live_rows = [m for batch in live_batches for m in batch[0]]
+                if not confirmed and not live_rows and not any(batch[0] for batch in batches):
                     self.failure(key)
                     return
-                batches.append((live_rows, False))
+                batches.extend(live_batches)
+                # The live span moves independently of the BAT archive offsets.
+                next_cursor = {k: v for k, v in next_cursor.items() if k != "live"}
+                if live:
+                    next_cursor["live"] = live
+                    pending = pending or live["low"] > 0
                 coverage = {"scope": "observed_user_assistant_text", "history_complete": False,
                             "atomic_source_snapshot": False, "source_end_observed": confirmed and not pending,
                             "reason": "archive_unconfirmed" if not confirmed else ("backfill_pending" if pending else None),
-                            "omitted_messages": omitted + live_omitted + max(0, len(live)-1000),
+                            "omitted_messages": omitted + live_omitted,
                             "clipped_messages": clipped + sum(m["clipped"] for m in live_rows),
                             "counts_basis": "latest_capture_pass_source_occurrences",
                             "generation_known": bool(native or identity["native_session_id"])}
@@ -371,11 +513,11 @@ class SessionArchive:
             while True:
                 for host in list(self.daemon.inventory.config.hosts):
                     if host not in running or running[host].done():
-                        if host in running:
-                            try:
-                                running[host].result()
-                            except Exception:
-                                logging.getLogger(__name__).warning("Session archive pass failed; saved history retained")
+                        # A pass that ended cancelled failed like any other pass; reading its
+                        # result would raise into this loop and end saving for every host.
+                        done = running.get(host)
+                        if done is not None and (done.cancelled() or done.exception() is not None):
+                            logging.getLogger(__name__).warning("Session archive pass failed; saved history retained")
                         running[host] = asyncio.create_task(self.collect_host(host))
                 await asyncio.sleep(INTERVAL)
         finally:

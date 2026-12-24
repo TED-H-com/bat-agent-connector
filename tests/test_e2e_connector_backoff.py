@@ -16,9 +16,10 @@ async def test_e2e_reconnect_after_drop_preserves_subscription_with_backoff(mock
         # Verify initial state
         assert c.connected
 
-        # Drop the connection and wait a bit
+        # Drop the connection and wait until the client has seen it
         await mock.drop_all()
-        await asyncio.sleep(0.2)
+        done, _ = await asyncio.wait({c._reader}, timeout=30)
+        assert done and not c.connected, "the client did not notice the dropped connection within 30 s"
 
         # Verify we can still send/receive which implicitly triggers a reconnect
         assert await c.invoke("app:get-version", {}) == "9.9.9"
@@ -26,9 +27,12 @@ async def test_e2e_reconnect_after_drop_preserves_subscription_with_backoff(mock
         # Publish an event
         await mock.broadcast("app:event", {"version": "9.9.10"})
 
-        # Wait a moment for it to be received
-        await asyncio.sleep(0.1)
-        assert len(sub.queue) > 0
+        # Wait until the same subscription has received it
+        loop = asyncio.get_running_loop()
+        until = loop.time() + 30
+        while not sub.queue:
+            assert loop.time() < until, f"no event reached the subscription within 30 s (connected: {c.connected})"
+            await asyncio.sleep(0.01)
         event = sub.queue.popleft()
         assert event["channel"] == "app:event"
         assert event["params"]["version"] == "9.9.10"

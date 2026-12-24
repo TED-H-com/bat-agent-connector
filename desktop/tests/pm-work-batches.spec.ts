@@ -119,3 +119,124 @@ test('parallel capacity and absolute future deadline are validated before a requ
   const f=batchFixture();f.evidence();await mountBatch(page,f);await evidence(page,f);await expect(proof(page).getByRole('button',{name:'Use current evidence revision',exact:true})).toBeHidden();f.state.rows[0].version=3;await page.evaluate(()=>(window as any).batchOnlyRefresh());
   await expect(proof(page).locator('button[type=submit]')).toBeDisabled();await openEvidence(page);await proof(page).getByRole('button',{name:'Use current evidence revision',exact:true}).click();await proof(page).locator('button[type=submit]').click();await expect.poll(()=>f.state.writes.length).toBe(1);expect(f.state.writes[0].body.preconditions).toEqual({expected_version:3});expect(f.state.writes[0].body.params.evidence[0].reference.observation_id).toBe(f.state.observations[0].observation_id);
 });
+
+test('Grok can implement one package but cannot supply a batch or repair handoff', async ({page}) => {
+  const f = batchFixture();
+  await mountBatch(page, f);
+  await review(page);
+  const agent = handoff(page).getByLabel('Agent', {exact:true});
+  await expect(agent.locator('option[value=grok]')).toHaveText('Grok (preview)');
+  await agent.selectOption('grok');
+  await expect(handoff(page).getByRole('button', {name:'Start implementation'})).toBeEnabled();
+  await expect(panel(page).getByRole('button', {name:'Add reviewed handoff'})).toBeDisabled();
+  expect(await page.evaluate(() => (window as any).batchSelection())).toBeNull();
+  await agent.selectOption('codex');
+  await expect(panel(page).getByRole('button', {name:'Add reviewed handoff'})).toBeEnabled();
+});
+
+for (const locale of ['en', 'zh-TW']) {
+  for (const offered of ['agy', 'grok']) test(`batch selection follows the package host's program turn IDs for ${offered} in ${locale}`, async ({page}) => {
+    const f = batchFixture(), dispatch = f.dispatch, zh = locale === 'zh-TW';
+    const host = f.base.row.document.code_source.host;
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => release = resolve);
+    const reads: string[] = [];
+    f.dispatch = async input => {
+      const url = new URL(input.path, 'http://fixture');
+      if (url.pathname === `/hosts/${host}/preferences`) {
+        reads.push(input.path);
+        await pending;
+        const agents = [{id:'claude', turn_ids:true}, ...['agy', 'grok'].map(id => ({id, turn_ids:id === offered, stale:false}))];
+        return {status:200, data:{version:1, host, agent_catalog:{agents}, model_preferences:{},
+          model_catalog:{agent:url.searchParams.get('agent'), models:[]}}};
+      }
+      const result = await dispatch(input);
+      if (url.pathname === '/capabilities') result.data.features.host_preferences = {version:1};
+      return result;
+    };
+    await mountBatch(page, f, locale);
+    const form = handoff(page);
+    await form.getByRole('button', {name:zh?'核對基底':'Review base', exact:true}).click();
+    await expect(form.getByRole('heading', {name:zh?'已核對實作基底':'Reviewed implementation base', exact:true})).toBeVisible();
+    await form.getByLabel(zh?'為何使用這個實作基底？':'Why use this implementation base?', {exact:true}).fill('Reviewed base');
+    await form.getByLabel(zh?'這次實作的指示':'Instructions for this implementation', {exact:true}).fill('Verify delivery');
+    const agent = form.getByLabel(zh?'代理':'Agent', {exact:true});
+    const add = panel(page).getByRole('button', {name:zh?'加入已核對的交接':'Add reviewed handoff', exact:true});
+    const single = form.locator('button[type=submit]');
+    for (const kind of ['claude','codex','agy','grok']) {
+      await agent.selectOption(kind);
+      await expect(add).toBeEnabled({enabled:kind === 'codex'});
+      await expect(single).toBeEnabled();
+    }
+    await expect(form).toContainText(zh?'尚未確認':'not yet confirmed');
+    await agent.selectOption(offered === 'agy' ? 'grok' : 'agy');
+    release();
+    await expect(form).toContainText(zh?'未提供此代理的回合識別碼':'does not provide turn IDs for this agent');
+    await expect(add).toBeDisabled();
+    for (const kind of ['claude','codex',offered]) {
+      await agent.selectOption(kind);
+      await expect(add).toBeEnabled();
+    }
+    expect(reads).toHaveLength(1);
+    await add.click();
+    await expect(start(page).locator('.pm-batch-entry')).toHaveCount(1);
+    expect(await page.evaluate(() => (window as any).batchSelection().handoff.params.agent)).toBe(offered);
+    expect(f.state.writes).toHaveLength(0);
+  });
+}
+
+for (const locale of ['en', 'zh-TW']) {
+  for (const named of [false, true]) test(`batch selection follows whether the package host names Claude turns (${named ? 'named' : 'not named'}) in ${locale}`, async ({page}) => {
+    const f = batchFixture(), dispatch = f.dispatch, zh = locale === 'zh-TW';
+    const host = f.base.row.document.code_source.host;
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => release = resolve);
+    f.dispatch = async input => {
+      const url = new URL(input.path, 'http://fixture');
+      if (url.pathname === `/hosts/${host}/preferences`) {
+        await pending;
+        const agents = [{id:'claude', label:'Claude', turn_ids:named}, {id:'agy', turn_ids:true, stale:false}];
+        return {status:200, data:{version:1, host, agent_catalog:{agents}, model_preferences:{},
+          model_catalog:{agent:url.searchParams.get('agent'), models:[]}}};
+      }
+      const result = await dispatch(input);
+      if (url.pathname === '/capabilities') result.data.features.host_preferences = {version:1};
+      return result;
+    };
+    await mountBatch(page, f, locale);
+    const form = handoff(page);
+    await form.getByRole('button', {name:zh?'核對基底':'Review base', exact:true}).click();
+    await expect(form.getByRole('heading', {name:zh?'已核對實作基底':'Reviewed implementation base', exact:true})).toBeVisible();
+    await form.getByLabel(zh?'為何使用這個實作基底？':'Why use this implementation base?', {exact:true}).fill('Reviewed base');
+    await form.getByLabel(zh?'這次實作的指示':'Instructions for this implementation', {exact:true}).fill('Verify delivery');
+    const agent = form.getByLabel(zh?'代理':'Agent', {exact:true});
+    const add = panel(page).getByRole('button', {name:zh?'加入已核對的交接':'Add reviewed handoff', exact:true});
+    const single = form.locator('button[type=submit]');
+    const note = form.locator('.pm-fields p[role=status]');
+    await expect(agent).toHaveValue('claude');
+    await expect(note).toContainText(zh?'尚未確認':'not yet confirmed');
+    await expect(add).toBeDisabled();
+    await expect(single).toBeEnabled();
+    release();
+    if (named) {
+      await expect(note).toBeHidden();
+      await expect(add).toBeEnabled();
+    } else {
+      await expect(note).toContainText(zh?'未提供此代理的回合識別碼':'does not provide turn IDs for this agent');
+      await expect(add).toBeDisabled();
+      await expect(single).toBeEnabled();
+      expect(await page.evaluate(() => (window as any).batchSelection())).toBeNull();
+      await agent.selectOption('codex');
+      await expect(note).toBeHidden();
+      await expect(add).toBeEnabled();
+      await agent.selectOption('claude');
+      await expect(note).toContainText(zh?'未提供此代理的回合識別碼':'does not provide turn IDs for this agent');
+      await expect(add).toBeDisabled();
+      await agent.selectOption('codex');
+    }
+    await add.click();
+    await expect(start(page).locator('.pm-batch-entry')).toHaveCount(1);
+    expect(await page.evaluate(() => (window as any).batchSelection().handoff.params.agent)).toBe(named ? 'claude' : 'codex');
+    expect(f.state.writes).toHaveLength(0);
+  });
+}

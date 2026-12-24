@@ -3,8 +3,12 @@ import sqlite3
 
 import pytest
 
+from bat_agent_connector import cleanup, pm_work_input_idea
 from bat_agent_connector import pm_source_history as history
+from bat_agent_connector.api_v1 import ApiV1
+from bat_agent_connector.task_daemon import TaskDaemon
 from bat_agent_connector.task_journal import Journal
+from tests.conftest import make_config
 
 
 def test_schema_script_failure_rolls_back_its_partial_schema(tmp_path):
@@ -69,3 +73,46 @@ def test_journal_history_entry_failure_unwinds_only_its_transaction(tmp_path, mo
             other.close()
     finally:
         journal.close()
+
+
+def test_module_installation_is_one_transaction(mock, tmp_path):
+    daemon = TaskDaemon(make_config(mock), tmp_path / 'tasks.sqlite')
+    daemon.ops  # the first use installs every module
+    try:
+        statements = []
+        daemon.journal.db.set_trace_callback(statements.append)
+        try:
+            ApiV1(daemon)  # the pass a restart repeats over the journal it finds
+        finally:
+            daemon.journal.db.set_trace_callback(None)
+        # The modules keep their own steps as savepoints; the pass commits once.
+        assert statements.count('SAVEPOINT task_effect') == statements.count('RELEASE task_effect') > 50
+        assert [s for s in statements if s.split()[0] in {'BEGIN', 'COMMIT', 'ROLLBACK'}] == ['BEGIN IMMEDIATE', 'COMMIT']
+        assert not daemon.journal.db.in_transaction
+    finally:
+        daemon.journal.close()
+
+
+def test_failed_module_installation_keeps_nothing_of_its_pass(mock, tmp_path, monkeypatch):
+    daemon = TaskDaemon(make_config(mock), tmp_path / 'tasks.sqlite')
+    daemon.ops
+    try:
+        def first(ops, _admin_token):
+            with ops.journal.tx():
+                ops.db.execute('CREATE TABLE installation_probe(value INTEGER)')
+
+        def last(ops):
+            assert ops.db.execute("SELECT 1 FROM sqlite_schema WHERE name='installation_probe'").fetchone()
+            raise OSError('Synthetic module installation failure')
+
+        with monkeypatch.context() as patch:
+            patch.setattr(cleanup, 'install', first)
+            patch.setattr(pm_work_input_idea, 'install', last)
+            with pytest.raises(OSError, match='module installation'):
+                ApiV1(daemon)
+        assert not daemon.journal.db.in_transaction
+        assert not daemon.journal.db.execute("SELECT 1 FROM sqlite_schema WHERE name='installation_probe'").fetchone()
+        ApiV1(daemon)  # the next pass starts from the journal as it was
+        assert not daemon.journal.db.in_transaction
+    finally:
+        daemon.journal.close()

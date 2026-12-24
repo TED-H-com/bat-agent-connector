@@ -18,6 +18,7 @@ from typing import Any
 from bat_agent_connector import hidden_process
 
 from . import (
+    checkpoints,
     confinement,
     lifecycle,
     orchestrate,
@@ -27,11 +28,13 @@ from . import (
     service,
     task_control,
 )
+from ._bounded import exchange
+from .agent_kinds import LEAD_KINDS, PRESETS
 from .errors import BatError, TaskControlRefused, TaskDispatchCancelled, TaskIdentityMismatch, WriteRefused
 from .fleet import Fleet
 from .operations import AMBIGUOUS, AmbiguousOutcome, StepFailed, _error_code
 from .redact import redact_secrets
-from .safety import Audit
+from .safety import Audit, audit_reply_outcome, report_effect, settle_frame
 from .task_handoff import history_excerpt, ledger_summary, original_words_archive
 from .task_verifier import ObservedVerifier, VerificationSettings, classify_failure, failure_tail
 
@@ -56,10 +59,9 @@ class BatTaskAdapter:
         self._agents_cache: dict[str, tuple[float, frozenset[str]]] = {}
 
     async def available_agents(self, task: dict) -> frozenset[str]:
-        """BAT agents this host can run now. Codex is the always-available default.
+        """Only Codex and Claude can lead a task. Other session agents are ineligible.
 
-        AGY claude-opus-4-6-thinking is not a BAT runtime (BAT runs only Claude
-        Code and Codex), so it is never offered for BAT sessions.
+        Codex is the always-available default.
         """
         host = task["host"]
         cached = self._agents_cache.get(host)
@@ -93,10 +95,11 @@ class BatTaskAdapter:
         if not alias:
             raise ValueError("base_branch requires a configured SSH verification host")
         cmd = ("ssh", "-o", "BatchMode=yes", alias, "sh -lc " + shlex.quote(script))
-        proc = await hidden_process.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE,
-                                                    stderr=asyncio.subprocess.PIPE)
-        out, err = await proc.communicate()
-        if proc.returncode != 0:
+        try:
+            code, out, err = await exchange(cmd, timeout_s=checkpoints.GIT_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            raise ValueError("remote git command timed out") from None
+        if code != 0:
             raise ValueError((err or out).decode(errors="replace")[-1000:] or "remote git command failed")
         return out.decode(errors="replace").strip()
 
@@ -129,6 +132,8 @@ class BatTaskAdapter:
         identity = await self.verifier.identity(task, path)
         if not identity or not identity.get("clean"):
             raise ValueError("connector-created worktree identity is unavailable or dirty")
+        if re.fullmatch(r"[0-9a-f]{40}", identity.get("candidate_commit") or ""):
+            report_effect("git:worktree-add")
         result = {"path": path, "branch": branch, "base_commit": identity["candidate_commit"],
                   "base_branch": base}
         if self.journal:
@@ -187,6 +192,8 @@ class BatTaskAdapter:
         if (len(lines) != 2 or not re.fullmatch(r"[0-9a-f]{40}", lines[0])
                 or lines[1] not in {"removed", "already_removed"}):
             raise ValueError("external worktree cleanup proof unavailable")
+        if lines[1] == "removed":
+            report_effect("git:update-ref")
         return {"path": path, "branch": branch, "retained_ref": retained_ref,
                 "commit": lines[0], "mode": lines[1]}
 
@@ -204,7 +211,7 @@ class BatTaskAdapter:
         if (not entry or entry.get("task_id") != previous["task_id"]
                 or entry.get("role") != "lead" or entry.get("status") != "active"
                 or task["workspace"] not in {entry.get("workspace_id"), entry.get("workspace_name")}
-                or entry.get("agent_preset") != orchestrate.PRESETS[(task["lead_agent"], True)]
+                or entry.get("agent_preset") != PRESETS[(task["lead_agent"], True)]
                 or not entry.get("worktree_path") or entry.get("cwd") != entry["worktree_path"]
                 or not entry.get("branch") or entry.get("origin_cwd") != await self._workspace_folder(task)):
             return None
@@ -314,7 +321,7 @@ class BatTaskAdapter:
         sid = session_id
         grant = await resource_policy.authorize_shared_session(self.fleet, host, sid,
                                                                service.registry_terminal(lead))
-        preset = orchestrate.PRESETS[(agent, False)]
+        preset = PRESETS[(agent, False)]
         entry = {"session_id": sid, "workspace_id": lead["workspace_id"],
                  "workspace_name": lead["workspace_name"], "agent_preset": preset,
                  "origin_cwd": lead["origin_cwd"], "cwd": lead["cwd"],
@@ -353,6 +360,10 @@ class BatTaskAdapter:
                     "claude:start-session", {"sessionId": sid, "options": opts}, retry_on_disconnect=False,
                     grant=grant, before_send=before_start, before_frame=before_start_frame,
                     on_transport=start_frame.on_transport)
+                outcome = audit_reply_outcome(started, key="ok")
+                if outcome == "accepted" and started.get("sessionId") != sid:
+                    outcome = "unknown"
+                settle_frame("claude:start-session", outcome)
                 if (not isinstance(started, dict) or started.get("ok") is False
                         or started.get("sessionId") != sid):
                     raise WriteRefused("BAT reviewer start did not confirm the reserved session ID")
@@ -491,7 +502,7 @@ class BatTaskAdapter:
             raise ValueError("journal-owned BAT session has no verified folder")
         role = role or branch["role"]
         agent = agent or (branch["provider"] if branch else task["lead_agent"])
-        if agent not in {"codex", "claude"}:
+        if agent not in LEAD_KINDS:
             raise ValueError("journal-owned BAT session has an invalid agent")
         client = self.fleet.client(task["host"])
         workspace_doc = await service._workspace(client)
@@ -559,7 +570,7 @@ class BatTaskAdapter:
             raise
         if await client.invoke("git:getRoot", {"cwd": expected_cwd}, retry_on_disconnect=False) != expected_cwd:
             raise ValueError("BAT session folder does not match the journal-owned workspace")
-        preset = orchestrate.PRESETS[(agent, role == "lead" and not task.get("external_worktree_path"))]
+        preset = PRESETS[(agent, role == "lead" and not task.get("external_worktree_path"))]
         if existing and any(existing.get(key) not in {None, expected}
                             for key, expected in (
                                 ("workspace_id", workspace.get("id")),
@@ -653,7 +664,7 @@ class BatTaskAdapter:
 
     async def prepare_send(self, task: dict, session_id: str) -> dict:
         entry = registry.get(task["host"], session_id)
-        kind = "codex" if str((entry or {}).get("agent_preset") or "").startswith("codex") else "claude"
+        kind = "codex" if service.agent_kind((entry or {}).get("agent_preset")) == "codex" else "claude"
         snapshot = await service.session_read(self.fleet, task["host"], session_id, last_n=1)
         last = (snapshot.get("messages") or [])[-1:]
         cursor = last[0].get("ts") if last else None
@@ -699,16 +710,9 @@ class BatTaskAdapter:
 
     async def read(self, task: dict, session_id: str, marker: str | None) -> dict:
         # Control flow reads the tail of the final agent message, so do not let
-        # the default 2k per-message clip drop a status line or verdict.
-        result = await service.session_read(self.fleet, task["host"], session_id, after=marker,
-                                            max_chars=40_000, max_message_chars=20_000)
-        if session_id == task.get("reviewer_session_id") and task.get("review_commit"):
-            all_turns = await service.session_read(self.fleet, task["host"], session_id,
-                                                   last_n=30, max_message_chars=5000)
-            users = [m for m in all_turns.get("messages") or [] if m.get("role") == "user"]
-            tag = "REVIEW-CANDIDATE: " + task["review_commit"] + " " + task["review_tree"]
-            result["first_turn_proven"] = len(users) == 1 and tag in (users[0].get("text") or "")
-        return result
+        # the default 2k per-message clip drop its status line.
+        return await service.session_read(self.fleet, task["host"], session_id, after=marker,
+                                          max_chars=40_000, max_message_chars=20_000)
 
     async def interrupt(self, task: dict, session_id: str) -> None:
         task_control.require_authority(task)
@@ -722,7 +726,7 @@ class BatTaskAdapter:
                        handoff_message_id: str, handoff_command_id: str) -> dict:
         task_control.require_authority(task)
         entry = registry.get(task["host"], session_id)
-        if not entry or not str(entry.get("agent_preset") or "").startswith("claude"):
+        if not entry or service.agent_kind(entry.get("agent_preset")) != "claude":
             raise ValueError("only a quota-limited Claude session can fail over to Codex")
         expected_path, expected_branch = entry.get("worktree_path"), entry.get("branch")
         words = task["original_words"]
@@ -966,28 +970,6 @@ class BatTaskAdapter:
     async def candidate_identity(self, task: dict) -> dict | None:
         cwd = self._cwd(task)
         return await self.verifier.identity(task, cwd) if cwd else None
-
-    async def candidate_review_diff(self, task: dict) -> dict | None:
-        """Read the complete small diff and changed paths; missing/large output escalates."""
-        cwd, base = self._cwd(task), task.get("base_commit")
-        if not cwd or not isinstance(base, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", base):
-            return None
-        try:
-            path_rc, names = await self.verifier._run(
-                task["host"], cwd, ("git", "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z",
-                                    base, "HEAD", "--"),
-                timeout=15)
-            diff_rc, diff = await self.verifier._run(
-                task["host"], cwd, ("git", "diff", "--no-ext-diff", "--no-renames", "--unified=1",
-                                    base, "HEAD", "--"),
-                timeout=15)
-        except (OSError, ValueError, asyncio.TimeoutError):
-            return None
-        if (path_rc or diff_rc or not names or not diff or "\ufffd" in names
-                or "Binary files " in diff or "GIT binary patch" in diff):
-            return None
-        paths = [name for name in names.split("\0") if name]
-        return {"diff": diff, "paths": paths} if paths else None
 
     async def verification_failure(self, task: dict, evidence: dict) -> dict:
         kind = classify_failure(evidence)

@@ -1,3 +1,5 @@
+import {startDialogReason} from './error-presentation.js';
+import {SESSION_KINDS, agentOptions} from './session-agents.js';
 import {skeleton} from './ui/components.js';
 // One fixed standalone start. Reload and events only read accepted operations.
 import {composerShortcut} from './composer-shortcut.js';
@@ -42,7 +44,7 @@ function validRequest(r) {
   return r?.action === "session.start" && object(r.target) && Object.keys(r.target).length === 2 &&
     text(r.target.host, 256) && text(r.target.workspace, 256) && object(r.params) &&
     Object.keys(r.params).every(k => ["agent", "model", "title", "prompt", "use_worktree"].includes(k)) &&
-    ["claude", "codex"].includes(r.params.agent) && r.params.use_worktree === true &&
+    SESSION_KINDS.includes(r.params.agent) && r.params.use_worktree === true &&
     ["model", "title", "prompt"].every(k => !(k in r.params) || text(r.params[k], k === "prompt" ? 20000 : 256)) &&
     object(r.preconditions) && Object.keys(r.preconditions).length === 0;
 }
@@ -50,7 +52,7 @@ export function sessionStartPanel({h, t, api, caps, guard, ready, errorBox, opSt
   let raw;
   try {raw = JSON.parse(localStorage.getItem(storageKey));} catch { /* no saved draft */ }
   let saved = Object.fromEntries(fields.map(k => [k, typeof raw?.[k] === "string" ? raw[k] : k === "agent" ? "claude" : ""]));
-  if (!["claude", "codex"].includes(saved.agent)) saved.agent = "claude";
+  if (!saved.agent) saved.agent = "claude";
   if (raw?.intent) {
     const valid = validRequest(raw.intent.request) && text(raw.intent.key, 200);
     saved.intent = {request: valid ? raw.intent.request : null, key: valid ? raw.intent.key : null,
@@ -75,12 +77,13 @@ export function sessionStartPanel({h, t, api, caps, guard, ready, errorBox, opSt
     ...(caps()?.hosts || []).map(x => h("option", {value: x.host}, x.host)));
   if (saved.host && ![...host.options].some(o => o.value === saved.host)) host.append(h("option", {value: saved.host}, saved.host));
   const workspace = h("select", {"aria-label": t("start_workspace")});
-  const agent = h("select", {"aria-label": t("start_agent")}, h("option", {value: "claude"}, "Claude"), h("option", {value: "codex"}, "Codex"));
+  const agent = h("select", {"aria-label": t("start_agent")}, ...agentOptions(h, {selected: saved.agent, t}));
   const model = h("input", {"aria-label": t("start_model"), maxlength: 256, placeholder: t("start_model_default")});
   const title = h("input", {"aria-label": t("start_title"), maxlength: 256});
   const prompt = h("textarea", {"aria-label": t("start_prompt"), maxlength: 20000, rows: 6});
   const inputs = {host, workspace, agent, model, title, prompt};
-  const models = modelChoice({h, t, api, caps, guard, host: () => saved.host, agent, model, submit: submitPreference, storageKey});
+  const models = modelChoice({h, t, api, caps, guard, host: () => saved.host, agent, model, submit: submitPreference, storageKey,
+    startMode: 'worktree', onAvailabilityChange: update});
   const fill = () => {for (const [k, el] of Object.entries(inputs)) el.value = saved[k];};
   const showError = (e, options = {}) => {if (current()) status.replaceChildren(errorBox(e, {...options, within:status}));};
   function renderWorkspaces() {
@@ -135,7 +138,7 @@ export function sessionStartPanel({h, t, api, caps, guard, ready, errorBox, opSt
   const apply = h("button", {class: "primary", onclick: async () => {
     if (!current() || busy || readFailed || !ready() || !allowed() || saved.intent?.operation_id || saved.intent?.refused) return;
     if (!saved.intent) {
-      if (!hostAllowed() || discoveredHost !== saved.host || !workspaces.some(w => w.workspace_id === saved.workspace) || !validRequest(request())) return;
+      if (!hostAllowed() || models.unavailable() || discoveredHost !== saved.host || !workspaces.some(w => w.workspace_id === saved.workspace) || !validRequest(request())) return;
       saved.intent = {request: request(), key: crypto.randomUUID(), operation_id: null};
     }
     if (!saved.intent.request || !saved.intent.key) return;
@@ -188,7 +191,7 @@ export function sessionStartPanel({h, t, api, caps, guard, ready, errorBox, opSt
     apply.hidden = Boolean(saved.intent?.operation_id || saved.intent?.refused);
     apply.textContent = t(fixed ? "permissions_retry" : "start_apply");
     markControl(apply, readFailed || !ready() || !allowed() || (fixed ? !saved.intent.request || !saved.intent.key :
-      !hostAllowed() || discoveredHost !== saved.host || !workspaces.some(w => w.workspace_id === saved.workspace) || !validRequest(request())), busy, busy);
+      !hostAllowed() || models.unavailable() || discoveredHost !== saved.host || !workspaces.some(w => w.workspace_id === saved.workspace) || !validRequest(request())), busy, busy);
     check.hidden = !saved.intent?.operation_id;
     markControl(check, false, busy || Boolean(refreshing), busy);
     another.hidden = !(terminal(operation) || saved.intent?.refused);
@@ -200,9 +203,10 @@ export function sessionStartPanel({h, t, api, caps, guard, ready, errorBox, opSt
     result.replaceChildren();
     if (!allowed()) result.append(h("p", {class: "muted"}, t("start_unavailable")));
     if (!fixed) return;
+    const reason = startDialogReason(operation, t);
     result.append(h("p", {}, operation ? opStatus(operation) : t(saved.intent.refused ? "start_refused" : "start_unknown"), " ",
       saved.intent.operation_id ? h("a", {href: `#/op/${saved.intent.operation_id}`}, t("permissions_details")) : null,
-      operation?.status_reason ? ` · ${operation.status_reason}` : ""));
+      reason ? ` · ${reason}` : ""));
     result.append(h("p", {class: "muted"}, t("start_fixed")));
     if (!saved.intent.request || !saved.intent.key) result.append(h("p", {class: "error"}, t("permissions_damaged")));
     const proof = operation?.result?.started === true ? operation.result : operation?.external_refs?.start_result;

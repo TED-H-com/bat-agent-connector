@@ -21,12 +21,14 @@ from datetime import datetime
 
 from . import confinement, registry, service
 from .config import Config
+from .connection_sources import host_source
 from .errors import (
     AuthError,
     ConnectionLost,
     FingerprintMismatch,
     InvokeError,
     InvokeTimeout,
+    ProfileOutOfStep,
     TokenUnavailable,
 )
 from .fleet import Fleet
@@ -94,6 +96,8 @@ def _failure_reason(exc: BaseException) -> str:
     AuthError also covers protocol negotiation: the client does not distinguish
     those failures by type. Never infer a finer distinction from its text.
     """
+    if isinstance(exc, ProfileOutOfStep):
+        return exc.code  # the profile check's own state code, never a generic transport failure
     for kind, code in ((TokenUnavailable, "credential_missing"), (FingerprintMismatch, "tls_trust"),
                        (AuthError, "auth_or_protocol"), (ConnectionLost, "transport"),
                        (InvokeError, "service_refused"), (InvokeTimeout, "service_timeout")):
@@ -436,12 +440,16 @@ class Inventory:
                 for host in self.config.hosts:
                     task = running.get(host)
                     if (task is None or task.done()) and self._next_at.get(host, 0) <= now:
+                        if task is not None and not task.cancelled() and task.exception() is not None:
+                            logging.warning("inventory refresh for %s failed: %s", host,
+                                            type(task.exception()).__name__)
                         running[host] = asyncio.create_task(self._refresh_scheduled(host),
                                                             name=f"inventory-{host}")
                 await asyncio.sleep(1.0)
         finally:
             for task in running.values():
                 task.cancel()
+            await asyncio.gather(*running.values(), return_exceptions=True)
 
     async def close(self) -> None:
         await self.fleet.close()
@@ -451,6 +459,7 @@ class Inventory:
         now = now or time.time()
         observed = {r["host"]: dict(r) for r in self.db.execute("SELECT * FROM hosts_observed")}
         out = []
+        catalogs: dict = {}  # each application profile directory is read once per call
         for name in self.config.hosts:
             r = observed.get(name) or {}
             stale, reason = self._host_stale(r, now)
@@ -462,6 +471,7 @@ class Inventory:
                         "valid_until": self._valid_until(r.get("last_success_at")),
                         "consecutive_failures": r.get("consecutive_failures", 0), "stale": stale,
                         "stale_reason": reason, "confinement": confinement.host_capability(self.fleet, name),
+                        "source": host_source(self.config.hosts[name], catalogs),
                         "discovery": [body(x[0]) for x in self.db.execute("SELECT body FROM discovery_latest WHERE host=?", (name,))]})
         return out
 

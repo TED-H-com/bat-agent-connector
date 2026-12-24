@@ -10,6 +10,7 @@ import re
 import time
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from os import fdopen
 from pathlib import Path
 from threading import current_thread
@@ -23,25 +24,92 @@ POST_EFFECT_PHASES = frozenset({"result", "append-terminal", "rollback", "record
 AUDIT_FAILURE_STAGES = frozenset({"mkdir", "open", "write", "flush", "close"})
 AUDIT_EFFECT_OUTCOMES = frozenset({"accepted", "error", "unknown"})
 _result_sink = ContextVar("audit_result_sink", default=None)
+EFFECT_LIMIT = 32
 
 
 class _ResultAuditSink:
-    def __init__(self, collect):
+    def __init__(self, collect, effects=None):
         self.collect = collect
+        self.effects = effects
         self.active = True
         self.thread = current_thread()
 
 
 @contextmanager
-def result_audit_sink(sink):
-    """Bind an execution-local sink; it buffers warnings, never performs an external effect."""
-    binding = _ResultAuditSink(sink)
+def result_audit_sink(sink, *, effects: list | None = None):
+    """Bind an execution-local sink; it buffers warnings, never performs an external effect.
+
+    ``effects`` receives explicit effects and frame reports while the binding is active."""
+    binding = _ResultAuditSink(sink, effects)
     token = _result_sink.set(binding)
     try:
         yield
     finally:
         binding.active = False
         _result_sink.reset(token)
+
+
+def report_effect(name: str, *, completed: bool = True) -> None:
+    """Note that an outside effect completed while the bound operation step runs.
+
+    Called after the effect's own success by the lowest function that performs it. Tasks and threads
+    started inside the step carry its binding; a nested step binds its own. Without an active binding
+    nothing happens. It never raises and performs no I/O: the step writes the names in the transaction
+    that settles it.
+    """
+    binding = _result_sink.get()
+    if binding is not None and binding.active and isinstance(binding.effects, list):
+        binding.effects.append([name, completed is True])
+
+
+@dataclass
+class FrameReport:
+    """One write attempt. Only a valid reply can advance it beyond transport."""
+
+    channel: str
+    state: str = "unanswered"
+    task: asyncio.Task | None = None
+
+    def on_transport(self, fence):
+        def sent():
+            if fence:
+                fence()
+            binding = _result_sink.get()
+            if binding is not None and binding.active and isinstance(binding.effects, list):
+                self.task = asyncio.current_task()
+                binding.effects.append(self)
+        return sent
+
+
+def settle_frame(channel: str, outcome: str) -> None:
+    """Classify only the latest attempt in this task, including when that attempt lost its reply."""
+    binding = _result_sink.get()
+    if binding is None or not binding.active or not isinstance(binding.effects, list):
+        return
+    for report in reversed(binding.effects):
+        if isinstance(report, FrameReport) and report.channel == channel:
+            try:
+                if report.task is not asyncio.current_task():
+                    continue
+            except RuntimeError:  # outside the sending event loop
+                return
+            if report.state == "answered":
+                report.state = outcome
+            return
+
+
+def effect_names(reports: list, *, succeeded: bool = False) -> list[str]:
+    """Only successful steps vouch for replies without a more specific classification."""
+    names: list[str] = []
+    for report in reports:
+        if isinstance(report, FrameReport):
+            name = report.channel
+            completed = report.state == "accepted" or (succeeded and report.state == "answered")
+        else:
+            name, completed = report
+        if completed and name not in names:
+            names.append(name)
+    return names[:EFFECT_LIMIT]
 
 
 def audit_error_outcome(error: BaseException) -> str:
@@ -149,6 +217,8 @@ class Audit:
         """
         if fields.get("phase") not in POST_EFFECT_PHASES or effect_outcome not in AUDIT_EFFECT_OUTCOMES:
             raise ValueError("invalid post-effect audit classification")
+        if effect_sent is True and isinstance(fields.get("channel"), str):
+            settle_frame(fields["channel"], effect_outcome)
         binding = _result_sink.get()
         sink = (binding.collect if effect_sent and binding is not None and binding.active
                 and binding.thread is current_thread() else None)

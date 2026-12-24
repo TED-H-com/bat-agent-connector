@@ -16,7 +16,7 @@ from bat_agent_connector.operations import OperationError
 from tests.operation_helpers import settle_operations
 from tests.test_checkpoints import bat_writes, snapshot
 from tests.test_pm_package_handoff import fixed as fixed_fixture
-from tests.test_pm_package_handoff import pm, ready, request, revoke, world  # noqa: F401
+from tests.test_pm_package_handoff import name_claude_turns, pm, ready, request, revoke, world  # noqa: F401
 from tests.test_pm_plan_operations import OWNER
 from tests.test_pm_work_packages import action, associate, create, read
 
@@ -26,9 +26,10 @@ CONDITION = {'kind': 'fixed_revision_verification', 'profile': 'observed_runner_
 
 
 @pytest.fixture
-async def batch_ready(fixed, monkeypatch):
+async def batch_ready(fixed, mock, monkeypatch):
     w = fixed
     ops = w['d'].ops
+    await name_claude_turns(w, mock)
     batches.install(ops)
     api_auth.issue(ops.db, OWNER.actor, sorted(batches.REQUIRED))
     # Root owns this exact shared lifecycle classification and restart hook.
@@ -424,3 +425,28 @@ async def test_exact_final_null_wire_budget_accepts_original_int64_record(batch_
     with pytest.raises(OperationError) as too_large:
         batches.list_batches(ops, OWNER, w['workspace_id'])
     assert too_large.value.status == 413
+
+
+async def assert_batch_refusal(w, mock, env, code):
+    ops = w['d'].ops
+    parent = await advance(w, ops.create(OWNER, **env)[0])
+    entry, = view(w, parent)['entries']
+    assert (parent['status'], parent['result']['outcome']) == ('succeeded', 'dispatch_settled')
+    assert (entry['state'], entry['reason']) == ('dispatch_failed', code)
+    child = ops.get(entry['operation_id'])
+    assert (child['status'], child['error_code']) == ('failed', code)
+    assert [(s['name'], s['status']) for s in child['steps']] == [('source.resolve', 'failed')]
+    assert batches._active(ops, OWNER, parent) == 0
+    assert ops.create(OWNER, **env)[1] is False
+    assert not bat_writes(mock) and not w['runner'].scripts
+    retry = ops.create(OWNER, **{**env, 'idempotency_key': uuid.uuid4().hex})[0]
+    assert retry['operation_id'] != parent['operation_id']
+    again, = view(w, await advance(w, retry))['entries']
+    assert again['operation_id'] != child['operation_id'] and again['reason'] == code
+
+
+async def test_batch_child_ref_changed_before_start(batch_ready, mock):
+    w = batch_ready
+    env = envelope(w, [await selected(w, 'one')])
+    w['state']['sha'] = 'b' * 40
+    await assert_batch_refusal(w, mock, env, 'REPOSITORY_REF_CHANGED')

@@ -23,6 +23,7 @@ from pathlib import Path
 
 from . import platform_files, resource_policy
 from .operations import RERUN, ActionDef, NeedsAttention, OperationError, StepFailed, Wait
+from .safety import report_effect
 
 ARTIFACT_ID = re.compile(r"art_[0-9a-f]{32}")
 OPERATION_ID = re.compile(r"op_[0-9a-f]{32}")
@@ -461,12 +462,14 @@ class ArtifactStore:
             if _file_hash(directory / "content") != (revision["size_bytes"], revision["digest"]):
                 raise OperationError("ARTIFACT_CONTENT_UNAVAILABLE", "existing revision has different content", 409)
             document = {k: revision[k] for k in ("artifact_id", "revision", "digest", "size_bytes", "media_type", "display_name", "operation_id")}
+            created = False
             try:
                 marker = _open_file("manifest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400, parent=dest_fd)
                 with os.fdopen(marker, "w") as file:
                     file.write(canonical(document))
                     file.flush()
                     os.fsync(file.fileno())
+                created = True
             except FileExistsError:
                 marker = _open_file("manifest.json", os.O_RDONLY, parent=dest_fd)
                 with os.fdopen(marker) as file:
@@ -475,6 +478,8 @@ class ArtifactStore:
             if platform_files.WINDOWS:
                 platform_files.native.seal_file(dest_fd, "manifest.json")
             _sync_dir(dest_fd)
+            if created:
+                report_effect("artifact:publish")
         finally:
             _close_dir(src_fd)
             _close_dir(dest_fd)
@@ -722,6 +727,9 @@ async def materialize(ctx, checkpoint, clone, worktree, branch, refs, *, publish
                 from .operations import AmbiguousOutcome
 
                 raise AmbiguousOutcome("artifact receiver is not proven closed")
+            if (evidence.get("closed") is True and evidence.get("ok") is True
+                    and _materialization_error(evidence, request) is None):
+                report_effect("artifact:transfer")
             return evidence
 
         async def inspect(_saved, request=request):

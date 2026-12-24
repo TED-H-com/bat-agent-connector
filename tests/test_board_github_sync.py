@@ -1,5 +1,6 @@
 """GitHub board mapping, legacy adoption, durable API and background authorization."""
 import asyncio
+import sqlite3
 import uuid
 
 import pytest
@@ -9,6 +10,7 @@ from bat_agent_connector.board_github_provider import BoardGitHubError, normaliz
 from bat_agent_connector.operations import OperationError
 from tests.operation_helpers import settle_operations
 from tests.test_api_v1 import http, token, write_frames
+from tests.test_task_daemon import next_pause, paused_sleep
 from tests.test_work_items import PERSON, VIEWER, act, get, item, project
 from tests.test_work_items import daemon as daemon
 from tests.test_work_items import served as served
@@ -176,6 +178,40 @@ async def test_background_polling_after_restart_disable_and_revocation(daemon):
     await board_github.tick(d.ops)
     assert board_github.settings(d.ops.db, pid)['enabled'] is False
     assert board_github.settings(d.ops.db, pid)['status'] == 'authorization_required'
+
+
+async def test_scheduled_sync_survives_one_unexpected_failure(daemon, monkeypatch, caplog):
+    d = daemon
+    pid = await project(d)
+    d.ops.context['board_github_provider'] = Provider([issue(1)])
+    auth = token(d, 'sync-user', 'observe', 'manage')
+    principal = api_auth.authenticate(d.ops.db, auth, d._admin_token)
+    await act(d, principal, 'project.github.import', {'project_id': pid}, {'repository': 'example/board'}, {'expected_revision': 0})
+    d.ops.db.execute('UPDATE board_github_sync SET next_sync=0')
+    scheduled, failures = board_github.scheduled_principal, []
+
+    def flaky(ops, row):
+        if not failures:
+            failures.append(row['project_id'])
+            raise sqlite3.OperationalError('database is locked: private sync detail')
+        return scheduled(ops, row)
+
+    monkeypatch.setattr(board_github, 'scheduled_principal', flaky)
+    pauses, proceed = paused_sleep(monkeypatch, board_github)
+    loop = asyncio.create_task(board_github.loop(d.ops))
+    try:
+        assert await next_pause(pauses, loop, 'the pause after the failed pass') == 30
+        assert failures == [pid] and 'OperationalError' in caplog.text
+        assert not d.ops.db.execute("SELECT 1 FROM operations WHERE action='project.github.sync'").fetchone()
+        proceed.put_nowait(None)
+        assert await next_pause(pauses, loop, 'the pause after the next pass') == 30
+    finally:
+        loop.cancel()
+        await asyncio.gather(loop, return_exceptions=True)
+    assert loop.cancelled()
+    scheduled_entries = d.ops.db.execute("SELECT entry FROM operations WHERE action='project.github.sync'").fetchall()
+    assert [row[0] for row in scheduled_entries] == ['scheduler']
+    assert 'private sync detail' not in caplog.text
 
 
 async def test_workspace_http_import_links_board_and_exposes_same_project_api(served):

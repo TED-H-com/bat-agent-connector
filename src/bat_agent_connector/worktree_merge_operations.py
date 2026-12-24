@@ -15,6 +15,7 @@ import time
 
 from . import orchestration_operations as relay
 from . import registry, resource_policy, service, task_control
+from .agent_kinds import SESSION_KINDS
 from .errors import ResourceReadOnly
 from .operations import (
     RERUN,
@@ -24,6 +25,7 @@ from .operations import (
     NeedsAttention,
     OperationError,
     StepFailed,
+    legacy_operation_fields,
 )
 from .orchestrate import MERGED_KINDS, _summ
 from .orchestration_operations import receipt, record
@@ -167,7 +169,7 @@ async def proof(ops, host, source, destination, roots):
     code = importlib.resources.files('bat_agent_connector').joinpath('worktree_merge_host.py').read_text()
     arg = base64.b64encode(json.dumps(req).encode()).decode()
     try:
-        raw = await ops.context['git_runner'].run(host, 'python3 -c ' + shlex.quote(code) + ' ' + shlex.quote(arg), timeout_s=25)
+        raw = await ops.context['git_runner'].run(host, 'python3 -I -S -B -c ' + shlex.quote(code) + ' ' + shlex.quote(arg), timeout_s=25)
         if not isinstance(raw, str) or len(raw.encode()) > 32768:
             raise ValueError()
         out = json.loads(raw)
@@ -374,7 +376,7 @@ async def prepare(ctx):
         relay.require_record(host, other, plan['consumers'][other])
         terminal = plan['terminals'].get(other) or service.registry_terminal(registry.get(host, other) or {})
         cls = resource_policy.classify(hc, other, terminal=terminal, entries=_document()['sessions'])
-        if cls.code or service.agent_kind(terminal.get('agentPreset')) not in {'claude', 'codex'}:
+        if cls.code or service.agent_kind(terminal.get('agentPreset')) not in SESSION_KINDS:
             raise StepFailed('MERGE_CONSUMER_UNPROVEN', 'every carrier consumer needs a managed creation and runtime binding')
         plan['runtime'][other] = await _idle(client.invoke, other)
         if plan['runtime'][other]['loaded'] and plan['runtime'][other]['cwd'] != (terminal.get('worktreePath') or terminal.get('cwd')):
@@ -531,5 +533,4 @@ async def legacy(ops, caller, request, *, entry):
     await ops.run_due()
     op = await ops.wait(op['operation_id'], 30)
     return {**((op.get('external_refs') or {}).get('merge_result') or {}), **(op.get('result') or {}),
-            'operation_id': op['operation_id'], 'operation_status': op['status'], 'operation_error_code': op['error_code'],
-            'operation_status_reason': op['status_reason'], 'idempotency_key': op['idempotency_key'], 'idempotency_enabled': op['idempotency_enabled']}
+            **legacy_operation_fields(op)}

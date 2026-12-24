@@ -170,7 +170,7 @@ Coordinator gate：`G`＝下面的 task-owned runtime gate；`TC`＝原 task 控
 | `session_answer` | `answer` | OP（已有） | `session.answer` | operate | S | G；鎖定 prompt ID |
 | `session_interrupt` | `interrupt` | OP＋相容 RPC（已轉接） | `session.interrupt` | operate | S | G；verifying／paused 時改用明確 task 控制 |
 | `session_set_permissions` | `permissions` | — → OP | **新增** `session.permissions` | operate | S；confined 不升 allow-all | G；每個 permission channel 都查版本 |
-| `approve_pending`（非 dry run） | `approve-pending`（非 `--dry-run`） | — → OP | **新增** `session.approve_pending` | operate | 每項 S；跳過 read-only／confined | 每項 G，含 `_raise_deferred` |
+| `approve_pending`（非 dry run） | `approve-pending`（非 `--dry-run`） | — → OP | **新增** `session.approve_pending` | operate | 每項 S；跳過 read-only／confined | 每項 G（answer／permission children） |
 | `session_relay`（非 dry run） | `relay`（非 `--dry-run`） | — → OP | **新增** `session.relay` | operate；實際建新 session 另需 start | S／N；來源只讀 | G；自動挑選仍排除 task-owned |
 | `session_start` | `start` | — → OP | **新增** `session.start` | start | N | 不接受 client 自報 task owner；由 task.submit 建 task session |
 | `worktree_merge` | `merge` | — → OP | **新增** `worktree.merge` | integrate | W，含目的端 | F |
@@ -294,7 +294,7 @@ Operation cancel/resume 保留原 endpoints、authorization 與 events；不新�
 
 尚未得到外部 ACK 時，舊布林效果欄位使用 `null` 表示未知（例如 accepted、sent、prompt_sent、merged_now、removed），附 operation_status；不用 false 表示確定沒發生。已證明的前段結果照常回傳。這是 bounded wait／uncertain 新增的結果情況，README 與兩份 skill 必須說明；成功結果保持原型別。CLI 非同步受理退出碼為 0，確定拒絕／failed 為 1；uncertain 顯示 ID 與回查方式。
 
-dry_run=true、cleanup 預設預覽、fanout 不帶 --start 都不執行 mutation，不需要 operation/key。純 preview 不執行 `_raise_deferred`、rehydrate、stop 或 registry effect；既有 `integration.preview` 會寫 connector area，仍是 operation，不能以名字 preview 判斷唯讀。
+dry_run=true、cleanup 預設預覽、fanout 不帶 --start 都不執行 mutation，不需要 operation/key。純 preview 不執行 permission raise、rehydrate、stop 或 registry effect；既有 `integration.preview` 會寫 connector area，仍是 operation，不能以名字 preview 判斷唯讀。
 
 ## A07：從實際 coordinator 導出的規則
 
@@ -555,7 +555,7 @@ A08 特別要求 standalone failover 取得 **正面的舊 writer 停筆證據**
 | `TASK_BINDING_MISMATCH` | 409 | 由 owner 核對既有 ownership，不認領或改連結來放行。 |
 | `WRITER_UNCERTAIN`、`WRITER_ACTIVE` | 409；若已有外部 step 不明則 uncertain | 留原 ID 回查；不建第二 writer。 |
 | `OWNER_CONFLICT` | `serve` 非零退出；client 顯示結構化 owner 資訊 | 使用既有 endpoint；不以 heartbeat 過期自動 takeover。 |
-| `UNCERTAIN`／既有 `UNCERTAIN_UNRESOLVED` | operation status＋step evidence | 查原 operation；needs_attention 才用 resume 重新回查。 |
+| `UNCERTAIN`／既有 `UNCERTAIN_UNRESOLVED` | operation status＋step evidence | 查原 operation；needs_attention 才用 resume 重新回查。外部 step 的回執寫不進 journal 時也用這兩個 code，不回報 `INTERNAL`（見文末「Local storage failures around an external step」）。 |
 
 MCP 的 `_wrap` 與 CLI 錯誤 renderer 保留原可讀錯誤／非零行為，新增穩定 code 與 operation_id。`/rpc` 今天將一般 task 例外壓成 class 名、API RPC 一律 400；Phase 2 保留其 envelope 相容性，補 code/message／ID，HTTP `/api/v1` 使用上表狀態。不得把 token／原聊天／provider 錯誤全文回傳。
 
@@ -581,7 +581,7 @@ Phase 2 擴充原 owner 機制，沒有第二份 owner database／另一套 leas
 - task-operation linkage 使用現有 `external_refs`／command payload／operation_steps response；沒有第二個 task 狀態表，也沒有資料搬移。檢查 row count、operation_steps FK 與原 key 去重結果；初始化失敗 rollback，不先啟動 worker。
 - 原 `tasks.idem_key` 全域唯一保留。新版提交使用 operation 固定的內部 journal identity；這是已存在的 task receipt linkage，不是替未提供的 client key 提供去重。對原 work_submit key 的第一次升級重送，僅 local-admin 舊相容入口可按原 `Journal.submit` 的 payload_hash 核對並連到原 task，再寫新的 operation link；內容不同拒絕。無法證明原 actor 的歷史 key 不讓新的 API actor 認領。
 - 現有 continuation events／stage events／verification records 不追認為新的 action 回執。新的相同 key 只依新 operation hash 去重；不得因舊 stage 已存在就忽略 ref 不同的衝突。原一次性 reconcile capability 的期限與消耗規則保留。
-- 升級前由部署者備份中央 journal（含 WAL 一致性）、registry、設定、schema 版本與 owner pointer。spec 階段不接觸部署資料。舊 permission_raise_pending 尚無 operation，保留為診斷 evidence 並回 LEGACY_PERMISSION_RAISE_DISABLED；不得由 approve-pending 重新採用 actor／version。新的變更須明確提交 session.permissions，不自動回填 writer。
+- 升級前由部署者備份中央 journal（含 WAL 一致性）、registry、設定、schema 版本與 owner pointer。spec 階段不接觸部署資料。舊 permission_raise_pending 尚無 operation，只留在舊 registry entry，沒有程式讀取或套用；不得由 approve-pending 重新採用 actor／version。新的變更須明確提交 session.permissions，不自動回填 writer。
 
 ## 預計修改檔案
 
@@ -609,7 +609,7 @@ Phase 2 擴充原 owner 機制，沒有第二份 owner database／另一套 leas
 
 | 驗收／計畫 | 既有可執行證據 | Phase 2 新增／延伸測試與必須斷言 |
 |---|---|---|
-| A01；§09／§10／§24 | `test_session_writes_refused_before_any_frame`、`test_bulk_and_relay_paths_skip_bat_sessions`、`test_mcp_tools_refuse_bat_sessions`、`test_cli_refuses_bat_sessions`（resource_policy）；`test_operation_idempotency_scope_and_bat_sessions`（api_v1） | `test_a01_all_write_adapters_share_policy`：manual／unknown／legacy cwd，各 transport、force/bulk/隱式 resume/deferred raise；所有 BAT write channels／SSH Git spy 為零、來源 files/HEAD/index/refs 未改；admission 拒絕沒有 op，執行拒絕保留 failed op。`test_all_write_entry_points_have_one_action`／`test_read_only_adapters_never_submit_mutations`。 |
+| A01；§09／§10／§24 | `test_session_writes_refused_before_any_frame`、`test_relay_and_cleanup_paths_skip_bat_sessions`、`test_mcp_tools_refuse_bat_sessions`、`test_cli_refuses_bat_sessions`（resource_policy）；`test_operation_idempotency_scope_and_bat_sessions`（api_v1） | `test_a01_all_write_adapters_share_policy`：manual／unknown／legacy cwd，各 transport、force/bulk/隱式 resume/deferred raise；所有 BAT write channels／SSH Git spy 為零、來源 files/HEAD/index/refs 未改；admission 拒絕沒有 op，執行拒絕保留 failed op。`test_all_write_entry_points_have_one_action`／`test_read_only_adapters_never_submit_mutations`。 |
 | A05；§09 | `test_operation_idempotency_scope_and_bat_sessions`、`test_send_operation_runs_once_and_records_steps_and_events`、`test_restart_replays_finished_steps_and_reconciles_unfinished_ones`、`test_rpc_doors_share_the_operation_service`（api_v1）；`test_journal_idempotency_restart_and_metrics`（task_service） | `test_a05_all_actions_actor_scoped_idempotency`：每個 mutation、跨 adapter replay、same key changed params/preconditions 409、不同 actor 不撞 task key。`test_a05_legacy_no_key_creates_distinct_operations`、`test_a05_task_effect_and_receipt_commit_together`（pause/resume/continuation/stage/reconcile 交易邊界 crash）、`test_a05_task_submit_upgrade_replay`、`test_no_key_sentinel_never_deduplicates_and_is_projected_as_null`（Part B）。 |
 | A07；§10 | `test_pause_during_final_presence_check_cancels_unsent_command`、`test_pause_during_late_session_send_lookup_blocks_bat_frame`、`test_daemon_records_actual_journal_for_send_fence`、`test_task_reservation_excludes_paused_lead_from_legacy_cleanup`（task_service） | `test_a07_task_owned_actions_respect_coordinator_gate`：各允許/拒絕 state、paused bool、各 unresolved kind/status、lead/reviewer/預留與舊 session；send/answer/interrupt/permissions、relay、approve/deferred、client-resume 全入口。`test_a07_late_state_version_and_owner_change_blocks_frame`：lookup、session/host lock、BAT semaphore 等待期間 pause/resume/version/verification/binding 改變，零新 frame。`test_a07_task_pause_abort_is_journaled_control`、`test_a07_goose_run_does_not_block_its_own_task_send`、`test_a07_task_resume_reconciles_before_dispatch`。 |
 | A08；§09／§10／§24 | `test_continue_starts_managed_work_at_the_checkpoint_and_leaves_the_source_alone`、`test_a_lost_start_reply_is_read_back_not_started_again`（checkpoints）；`test_vanished_after_uncertain_initial_send_never_replaced`、`test_goose_uncertain_prompt_does_not_switch`（task_service） | `test_a08_failover_requires_positive_previous_writer_proof`：meta/offline/null、未確認 streaming、pending send/start/operation、force/bulk；零 successor write。`test_a08_failover_concurrent_keys_reserve_one_writer`、`test_a08_failover_restart_reconciles_successor_and_handoff_separately`、`test_a08_superseded_source_cannot_resume_a_second_writer`、`test_a08_manual_continuation_preserves_source`；證明 distinct 新 session/clone、不改來源、未知 Codex handoff 不重送。 |
@@ -634,7 +634,7 @@ Phase 2 擴充原 owner 機制，沒有第二份 owner database／另一套 leas
 | A07；§09／§10（daemon 的非 operation send） | `test_a07_daemon_tick_handles_pre_frame_send_failure_without_uncertainty`、`test_a07_daemon_tick_cancels_pre_frame_send_after_task_control` | 真正 `_tick_task` 驅動 initial lead／follow-up；client-resume 接受後 ConnectionLost／InvokeTimeout／BAT error／OSError：rejected、needs_ted，result／event 可讀 code，從未 uncertain；只有一個 resume、零 send-message，下次 tick 零 mutation。resume frame 前 pause 由完整 guard 拒絕；resume loss 期間 pause／版本改變則 cancelled、task snapshot 不變，無例外逃出 tick。 |
 | A07；§10（initial lead 的晚到 presence） | `test_a07_daemon_initial_send_failure_preserves_presence_and_control_rules` | initial resume 失敗後：vanished 沿用一次 replacement／上限；不可讀回 needs_ted，不是 uncertain。presence await 時 pause／版本變化勝出，command cancelled、不套用 stale vanished 證據；所有情況零 send-message，原 failure code event 保留。 |
 | A07；§09／§10（verification control cancellation） | `test_a07_daemon_verification_control_cancellation_preserves_task_and_restarts`、`test_a07_genuine_verifier_error_still_needs_ted`、`test_a07_tick_start_control_refusal_preserves_task_control` | 真 daemon tick／adapter，阻塞 observe、dependency install 與第二次 run；pause／非 pause 版本／owner loss／binding change 後保留 state，取消的 run 不寫兩種 evidence。paused deadline 不執行；合法 resume 後重新跑 trusted verifier，沿原 done／failure 路徑。真 error 仍 needs_ted；lead／reviewer pre-frame start refusal 不進 uncertain。原 daemon send／resume loss tests 保留。 |
-| A07；原 §09／§10、v2 §02／§10–12（failover authority） | `test_a07_task_owned_failover_requires_coordinator_authority`、`test_a07_failover_authority_cannot_be_constructed_from_parameters`、`test_a07_failover_authority_rechecks_control_after_writer_lock`、`test_a07_coordinator_failover_uses_reserved_authority_end_to_end`、`test_a07_standalone_failover_transport_contract_is_unchanged` | bare task_id、wrong type／task、未發行複本、每個缺少 callback 都在 registry／journal mutation／BAT frame 前拒絕；writer lock 等待中的 pause／版本／owner loss 也在 reservation 前拒絕。coordinator 原 reservation 只建立一個 successor，handoff frame 綁原 command／message／digest；MCP／CLI standalone apply 保持恰一 start＋send 與原結果。既有 archive／fallback／same-worktree failover tests 保留，不啟用 skipped mid-task 流程。 |
+| A07；原 §09／§10、v2 §02／§10–12（failover authority） | `test_a07_task_owned_failover_requires_coordinator_authority`、`test_a07_failover_authority_cannot_be_constructed_from_parameters`、`test_a07_failover_authority_rechecks_control_after_writer_lock`、`test_task_failover_preframe_cancellation_recovers_reserved_start_and_handoff`、`test_a07_standalone_failover_arguments_use_the_central_owner` | bare task_id、wrong type／task、未發行複本、每個缺少 callback 都在 registry／journal mutation／BAT frame 前拒絕；writer lock 等待中的 pause／版本／owner loss 也在 reservation 前拒絕。恢復舊版未送出的 start 時只建立一個預留的 successor，handoff frame 綁原 command／message／digest；MCP／CLI standalone apply 保持恰一 start＋send 與原結果。既有 archive／fallback／same-worktree failover tests 保留，不啟用 skipped mid-task 流程。 |
 
 故障注入只用 `tests/mockbat.py`、`tests/fakegithub.py`、[test_checkpoints.py](../../tests/test_checkpoints.py) 的 LocalRunner／RealGitLog 與 temp Git repos。驗證 policy 時比較所有寫 channel 與目的端，不能只數 send-message。停用中的 `pytest.mark.skip` task 測試不算 A07／A08 證據；舊 engine／mid-task failover 的 skip 不因本包自動啟用。
 
@@ -704,8 +704,9 @@ open, write, flush or close cannot replace the effect's reply or exception. The
 sink buffers bounded warnings; step settlement writes `external_refs.audit_results`
 and one allowlisted `operation.audit_result_failed` event per stable effect ID in
 the same SQLite transaction as the step result. A Wait/cancellation exit without
-that result transaction persists the warning separately. Journal failures still
-follow the existing journal-failure path; this is not a second ledger or scheduler.
+that result transaction persists the warning separately. A journal failure follows
+the rules in "Local storage failures around an external step"; this is not a second
+ledger or scheduler.
 
 Bindings cover task commands and legacy helpers awaited inside an operation step,
 including the coordinator's existing `task_dispatch` step. Autonomous task/legacy execution without that context retains
@@ -719,7 +720,58 @@ Known limit: there is no pending audit obligation before dispatch. A crash betwe
 the effect and its result append (or between append failure and journal settlement)
 can leave no result line or warning, as it could before. Outcomes come from the
 operation journal, sent fences and readback, not completeness of the JSONL audit
-file. Simultaneous journal failure is the existing settlement gap, not an audit
-warning recovery mechanism. No schema/data step or historical refusal rewrite is
-introduced. Composite later pre-send refusals, generic journal settlement repair,
-and health/Attention/diagnostics aggregation remain separate follow-ups.
+file. When the journal fails at the same time and the next section keeps the
+reply, the warning stays with that reply and commits with its receipt. A restart in
+between, or a handler that settles the failure other than with `Uncertain`, loses the warning, as before. No schema/data step or historical refusal
+rewrite is introduced. Composite later pre-send refusals and
+health/Attention/diagnostics aggregation remain separate follow-ups.
+
+## Local storage failures around an external step
+
+An external step can lose a journal write after its call has reached the outside
+world (#542). Its row is then `started` or `uncertain`. The operation must not end
+as `failed` in that state: `failed` reads as "nothing happened", and a person who
+reads it may start the operation again.
+
+| # | Where the write fails | Step row | Operation | Next run |
+|---|---|---|---|---|
+| 1 | The receipt, after the callback returned | stays `started` | `uncertain` | Same process: only the receipt is written. The callback and the read-back do not run. After a restart: read back, as before. |
+| 2 | Inside the callback, as `sqlite3.Error` or `OSError` | `uncertain` | `uncertain` | Read back. The call is repeated only if the read-back proves that nothing was sent. |
+| 3 | Inside the callback, as another unexpected exception that rolled back a `Journal.tx()` of that callback | `uncertain` | `uncertain` | Read back, as in row 2. |
+| 4 | Inside the callback, as an unexpected exception without a journal rollback | `failed` | `failed`, `INTERNAL` | None. This case is unchanged. |
+| 5 | The step's own `uncertain` or `failed` mark | stays `started` | `uncertain` | Read back. |
+| 6 | Every write, including the operation's status | stays `started` | stays `running` | The operation loop runs the operation again. The call is not repeated. The receipt is written from the kept reply, or from a read-back, when storage accepts it. |
+
+Rows 2 to 4 are decided inside the step. The action's handler receives `Uncertain` or
+`StepFailed` from `ctx.step`, as it does for a lost reply.
+
+Rows 1, 5 and 6 concern a failed write of the step itself. Its exception reaches the
+action's handler unchanged. The service applies these three rows when no handler
+settled the exception. A handler that settles it with `Uncertain`, as managed setup,
+native PM analysis and connection completion do, keeps its own reason and its
+read-back: the operation is `uncertain`, and the next run reads the step back, as
+before. A handler that settles it in another way keeps its own status, code and
+recovery: after `MERGE_RECEIPT_UNAVAILABLE` (`needs_attention`) the step is read back
+on the next run, as before.
+
+In both uncertain cases the service keeps the reply of the call in memory, under its
+operation and step, together with the audit warnings and completed effects that belong
+to the same transaction. When no handler settled the exception, the next run of that
+step writes the receipt from the kept reply without reading back. After a handler's
+`Uncertain`, the receipt is written from the kept reply only once the read-back proves
+the call. A read-back that cannot prove it, such as managed setup finding a third
+configuration value, leaves the step `uncertain`; one that proves nothing was sent
+drops the reply and runs the step again, as before. Either way a later failure still
+lists the step's effects in `completed_effects`. The reply is dropped
+when the receipt is written and when the operation reaches a terminal status. It does
+not survive a restart: the step is then read back through its `reconcile` callback,
+which is the rule that already applied.
+
+An operation that these rules hold as `uncertain` uses the existing read-back budget:
+`UNCERTAIN` with the delays of `UNCERTAIN_RETRY_S`, then `needs_attention` with
+`UNCERTAIN_UNRESOLVED`, and `resume` runs it again. No state, error code, table or
+scheduler is added. A step without a `reconcile` callback cannot be read back after a
+restart, so it ends in `needs_attention`.
+
+`OpContext.effect` is not part of this section. A local effect and its receipt share
+one transaction, so a failed write rolls both back and the effect can run again.

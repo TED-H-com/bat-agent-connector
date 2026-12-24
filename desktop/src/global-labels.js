@@ -294,6 +294,14 @@ export function reasonText(code) {
   return reasonLabel(t, token);
 }
 
+// A recorded operation's code reads as its refusal sentence when this language has one.
+// Any other code keeps the reason label above.
+export function operationErrorText(code) {
+  const token = labelSegment(code);
+  const key = 'error_code_' + token;
+  return token && t(key) !== key ? t(key) : reasonText(code);
+}
+
 export function shownLabel(count) {
   return t('global_shown', {count});
 }

@@ -1,0 +1,2205 @@
+{
+ "workflows": {
+  "result": {
+   "components": [
+    {
+     "component_id": "pmcomp_876d47a7eb501dc0b914f7ea962a93a8",
+     "name": "root",
+     "ecosystem": "npm",
+     "manifest_path": "package.json",
+     "repository": "fixture/repo",
+     "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+     "name_reason": null,
+     "published_name": null,
+     "version": "1.0.0",
+     "version_reason": null,
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": "package.json",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "1111111111111111111111111111111111111111"
+      }
+     ],
+     "maintenance_owner": null,
+     "maintenance_owner_reason": "not_named_in_visible_policy",
+     "verification_hints": [
+      {
+       "hint_id": "pmhint_1e729594aa50ce0ac3f4c299c796e90f",
+       "component_id": "pmcomp_876d47a7eb501dc0b914f7ea962a93a8",
+       "relation": "build",
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "web",
+       "line": 13,
+       "command": "vite build"
+      },
+      {
+       "hint_id": "pmhint_89ecea4a667cc16aa0fc9d489b174cf7",
+       "component_id": "pmcomp_876d47a7eb501dc0b914f7ea962a93a8",
+       "relation": "test",
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "root",
+       "line": 26,
+       "command": "npm test"
+      },
+      {
+       "hint_id": "pmhint_5bcb11a9db03302a81c5b29972790e09",
+       "component_id": "pmcomp_876d47a7eb501dc0b914f7ea962a93a8",
+       "relation": "build",
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "root",
+       "line": 30,
+       "command": "npm run build"
+      },
+      {
+       "hint_id": "pmhint_a3776d3236f0404e9fbc6e3befcc386b",
+       "component_id": "pmcomp_876d47a7eb501dc0b914f7ea962a93a8",
+       "relation": "build",
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "root",
+       "line": 40,
+       "command": "tsc --noEmit"
+      },
+      {
+       "hint_id": "pmhint_4b941c70f961eb4cfdd4f902b74d6a3f",
+       "component_id": "pmcomp_876d47a7eb501dc0b914f7ea962a93a8",
+       "relation": "test",
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "root",
+       "line": 41,
+       "command": "npx vitest run --reporter=verbose --testNamePattern=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+       "command_truncated": true,
+       "command_sha256": "7eaa4dcf86ca7526c2aa9929162cb58429419ab71029951224ba6df9dcb9a229"
+      },
+      {
+       "hint_id": "pmhint_d51e1b59ea24da39d165d173d6b0832f",
+       "component_id": "pmcomp_876d47a7eb501dc0b914f7ea962a93a8",
+       "relation": "test",
+       "repository": "fixture/repo",
+       "path": ".github/workflows/nested.yaml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "5555555555555555555555555555555555555555",
+       "job_id": "tools",
+       "line": 6,
+       "command": "npm test"
+      }
+     ]
+    },
+    {
+     "component_id": "pmcomp_b9f3d82f4cc4ea7b365a70fdd0501680",
+     "name": "web",
+     "ecosystem": "npm",
+     "manifest_path": "web/package.json",
+     "repository": "fixture/repo",
+     "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+     "name_reason": null,
+     "published_name": "web",
+     "version": null,
+     "version_reason": "not_declared",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": "web/package.json",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "3333333333333333333333333333333333333333"
+      }
+     ],
+     "maintenance_owner": null,
+     "maintenance_owner_reason": "not_named_in_visible_policy",
+     "verification_hints": [
+      {
+       "hint_id": "pmhint_18ce0c7405bca74532366c909a8f5d81",
+       "component_id": "pmcomp_b9f3d82f4cc4ea7b365a70fdd0501680",
+       "relation": "test",
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "web",
+       "line": 12,
+       "command": "npx vitest run"
+      },
+      {
+       "hint_id": "pmhint_8efb8b66680c5bd56b39b9f8d32a05d4",
+       "component_id": "pmcomp_b9f3d82f4cc4ea7b365a70fdd0501680",
+       "relation": "test",
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "web",
+       "line": 13,
+       "command": "playwright test"
+      },
+      {
+       "hint_id": "pmhint_a6db392a94a6905ba4b11e89b6c835b2",
+       "component_id": "pmcomp_b9f3d82f4cc4ea7b365a70fdd0501680",
+       "relation": "test",
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "web",
+       "line": 20,
+       "command": "npm run check:lint"
+      },
+      {
+       "hint_id": "pmhint_4362de2c9c5c12cefcd821997957a1d1",
+       "component_id": "pmcomp_b9f3d82f4cc4ea7b365a70fdd0501680",
+       "relation": "test",
+       "repository": "fixture/repo",
+       "path": ".github/workflows/nested.yaml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "5555555555555555555555555555555555555555",
+       "job_id": "tools",
+       "line": 7,
+       "command": "vitest run"
+      },
+      {
+       "hint_id": "pmhint_d1f7bed283406f83316f42d442220491",
+       "component_id": "pmcomp_b9f3d82f4cc4ea7b365a70fdd0501680",
+       "relation": "build",
+       "repository": "fixture/repo",
+       "path": ".github/workflows/release.yaml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "job_id": "build",
+       "line": 9,
+       "command": "npm run build"
+      }
+     ]
+    },
+    {
+     "component_id": "pmcomp_4f4403a394debc8ed724c43711b6e587",
+     "name": "web-py",
+     "ecosystem": "python",
+     "manifest_path": "web/pyproject.toml",
+     "repository": "fixture/repo",
+     "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+     "name_reason": null,
+     "published_name": "web-py",
+     "version": "0.1.0",
+     "version_reason": null,
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": "web/pyproject.toml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "4444444444444444444444444444444444444444"
+      }
+     ],
+     "maintenance_owner": null,
+     "maintenance_owner_reason": "not_named_in_visible_policy",
+     "verification_hints": [
+      {
+       "hint_id": "pmhint_fe2bb90dce1a5b6973b102f09de32c4e",
+       "component_id": "pmcomp_4f4403a394debc8ed724c43711b6e587",
+       "relation": "test",
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "web",
+       "line": 18,
+       "command": "uv run pytest -q"
+      },
+      {
+       "hint_id": "pmhint_65957bff516d7385848f8ca77af9f78a",
+       "component_id": "pmcomp_4f4403a394debc8ed724c43711b6e587",
+       "relation": "test",
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "web",
+       "line": 18,
+       "command": "ruff check ."
+      },
+      {
+       "hint_id": "pmhint_e084f9dcf07b003e117f8434ba9dbd8b",
+       "component_id": "pmcomp_4f4403a394debc8ed724c43711b6e587",
+       "relation": "test",
+       "repository": "fixture/repo",
+       "path": ".github/workflows/nested.yaml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "5555555555555555555555555555555555555555",
+       "job_id": "tools",
+       "line": 11,
+       "command": "python -m pytest"
+      },
+      {
+       "hint_id": "pmhint_b9134a5f310227584c3d62ea21fd96f1",
+       "component_id": "pmcomp_4f4403a394debc8ed724c43711b6e587",
+       "relation": "build",
+       "repository": "fixture/repo",
+       "path": ".github/workflows/release.yaml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "job_id": "build",
+       "line": 11,
+       "command": "uv build"
+      },
+      {
+       "hint_id": "pmhint_470c7100a1c6a1493771dde320ab4cc6",
+       "component_id": "pmcomp_4f4403a394debc8ed724c43711b6e587",
+       "relation": "test",
+       "repository": "fixture/repo",
+       "path": ".github/workflows/release.yaml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "job_id": "build",
+       "line": 11,
+       "command": "uv run mypy src"
+      }
+     ],
+     "runtime_dependencies_status": "declared",
+     "runtime_dependencies_reason": null
+    },
+    {
+     "component_id": "pmcomp_5562817214e2a09612aac36e3ae406bd",
+     "name": "api",
+     "ecosystem": "cargo",
+     "manifest_path": "services/api/Cargo.toml",
+     "repository": "fixture/repo",
+     "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+     "name_reason": null,
+     "published_name": "api",
+     "version": "0.1.0",
+     "version_reason": null,
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": "services/api/Cargo.toml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "6666666666666666666666666666666666666666"
+      }
+     ],
+     "maintenance_owner": null,
+     "maintenance_owner_reason": "not_named_in_visible_policy",
+     "verification_hints": [
+      {
+       "hint_id": "pmhint_6af1b47901a38b754bcb9ba7a7c0ae35",
+       "component_id": "pmcomp_5562817214e2a09612aac36e3ae406bd",
+       "relation": "test",
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "root",
+       "line": 29,
+       "command": "cargo test"
+      },
+      {
+       "hint_id": "pmhint_7f7fd0a0108c6bea948effbaad990f65",
+       "component_id": "pmcomp_5562817214e2a09612aac36e3ae406bd",
+       "relation": "build",
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "root",
+       "line": 29,
+       "command": "cargo build --release"
+      }
+     ]
+    },
+    {
+     "component_id": "pmcomp_63421a5bb0b89b96472ae331f54b63b6",
+     "name": "example.com/tools",
+     "ecosystem": "go",
+     "manifest_path": "tools/go.mod",
+     "repository": "fixture/repo",
+     "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+     "name_reason": null,
+     "published_name": "example.com/tools",
+     "version": null,
+     "version_reason": "not_declared",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": "tools/go.mod",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "9999999999999999999999999999999999999999"
+      }
+     ],
+     "maintenance_owner": null,
+     "maintenance_owner_reason": "not_named_in_visible_policy",
+     "verification_hints": [
+      {
+       "hint_id": "pmhint_467f38ccfb51bd4e315859409b4e52a6",
+       "component_id": "pmcomp_63421a5bb0b89b96472ae331f54b63b6",
+       "relation": "test",
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "root",
+       "line": 37,
+       "command": "go test ./..."
+      },
+      {
+       "hint_id": "pmhint_7cbefc987d159d6ac5ecf1d621aeb837",
+       "component_id": "pmcomp_63421a5bb0b89b96472ae331f54b63b6",
+       "relation": "test",
+       "repository": "fixture/repo",
+       "path": ".github/workflows/nested.yaml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "5555555555555555555555555555555555555555",
+       "job_id": "tools",
+       "line": 6,
+       "command": "go test ./..."
+      }
+     ]
+    }
+   ],
+   "dependencies": [
+    {
+     "key": "pmdepkey(python hatchling)",
+     "name": "hatchling",
+     "ecosystem": "python",
+     "kinds": [
+      "build_test_toolchain"
+     ]
+    },
+    {
+     "key": "pmdepkey(npm vite)",
+     "name": "vite",
+     "ecosystem": "npm",
+     "kinds": [
+      "build_test_toolchain"
+     ]
+    },
+    {
+     "key": "pmdepkey(toolchain go)",
+     "name": "go",
+     "ecosystem": "toolchain",
+     "kinds": [
+      "build_test_toolchain"
+     ]
+    },
+    {
+     "key": "pmdepkey(npm react)",
+     "name": "react",
+     "ecosystem": "npm",
+     "kinds": [
+      "runtime_library"
+     ]
+    },
+    {
+     "key": "pmdepkey(toolchain tsc)",
+     "name": "tsc",
+     "ecosystem": "toolchain",
+     "kinds": [
+      "build_test_toolchain"
+     ]
+    },
+    {
+     "key": "pmdepkey(toolchain ruff)",
+     "name": "ruff",
+     "ecosystem": "toolchain",
+     "kinds": [
+      "build_test_toolchain"
+     ]
+    },
+    {
+     "key": "pmdepkey(toolchain cargo)",
+     "name": "cargo",
+     "ecosystem": "toolchain",
+     "kinds": [
+      "build_test_toolchain"
+     ]
+    },
+    {
+     "key": "pmdepkey(toolchain npm)",
+     "name": "npm",
+     "ecosystem": "toolchain",
+     "kinds": [
+      "build_test_toolchain"
+     ]
+    },
+    {
+     "key": "pmdepkey(npm @playwright/test)",
+     "name": "@playwright/test",
+     "ecosystem": "npm",
+     "kinds": [
+      "build_test_toolchain"
+     ]
+    },
+    {
+     "key": "pmdepkey(toolchain pytest)",
+     "name": "pytest",
+     "ecosystem": "toolchain",
+     "kinds": [
+      "build_test_toolchain"
+     ]
+    },
+    {
+     "key": "pmdepkey(toolchain playwright)",
+     "name": "playwright",
+     "ecosystem": "toolchain",
+     "kinds": [
+      "build_test_toolchain"
+     ]
+    },
+    {
+     "key": "pmdepkey(toolchain rust)",
+     "name": "rust",
+     "ecosystem": "toolchain",
+     "kinds": [
+      "build_test_toolchain"
+     ]
+    },
+    {
+     "key": "pmdepkey(npm typescript)",
+     "name": "typescript",
+     "ecosystem": "npm",
+     "kinds": [
+      "build_test_toolchain"
+     ]
+    },
+    {
+     "key": "pmdepkey(go example.com/lib)",
+     "name": "example.com/lib",
+     "ecosystem": "go",
+     "kinds": [
+      "runtime_library"
+     ]
+    },
+    {
+     "key": "pmdepkey(python ruff)",
+     "name": "ruff",
+     "ecosystem": "python",
+     "kinds": [
+      "build_test_toolchain"
+     ]
+    },
+    {
+     "key": "pmdepkey(toolchain uv)",
+     "name": "uv",
+     "ecosystem": "toolchain",
+     "kinds": [
+      "build_test_toolchain"
+     ]
+    },
+    {
+     "key": "pmdepkey(npm vitest)",
+     "name": "vitest",
+     "ecosystem": "npm",
+     "kinds": [
+      "build_test_toolchain"
+     ]
+    },
+    {
+     "key": "pmdepkey(npm eslint)",
+     "name": "eslint",
+     "ecosystem": "npm",
+     "kinds": [
+      "build_test_toolchain"
+     ]
+    },
+    {
+     "key": "pmdepkey(toolchain mypy)",
+     "name": "mypy",
+     "ecosystem": "toolchain",
+     "kinds": [
+      "build_test_toolchain"
+     ]
+    },
+    {
+     "key": "pmdepkey(cargo serde)",
+     "name": "serde",
+     "ecosystem": "cargo",
+     "kinds": [
+      "runtime_library"
+     ]
+    },
+    {
+     "key": "pmdepkey(toolchain python)",
+     "name": "python",
+     "ecosystem": "toolchain",
+     "kinds": [
+      "build_test_toolchain"
+     ]
+    },
+    {
+     "key": "pmdepkey(cargo tokio-test)",
+     "name": "tokio-test",
+     "ecosystem": "cargo",
+     "kinds": [
+      "build_test_toolchain"
+     ]
+    },
+    {
+     "key": "pmdepkey(toolchain node)",
+     "name": "node",
+     "ecosystem": "toolchain",
+     "kinds": [
+      "build_test_toolchain"
+     ]
+    },
+    {
+     "key": "pmdepkey(toolchain vite)",
+     "name": "vite",
+     "ecosystem": "toolchain",
+     "kinds": [
+      "build_test_toolchain"
+     ]
+    },
+    {
+     "key": "pmdepkey(toolchain vitest)",
+     "name": "vitest",
+     "ecosystem": "toolchain",
+     "kinds": [
+      "build_test_toolchain"
+     ]
+    },
+    {
+     "key": "pmdepkey(npm custom-tool)",
+     "name": "custom-tool",
+     "ecosystem": "npm",
+     "kinds": [
+      "build_test_toolchain"
+     ]
+    },
+    {
+     "key": "pmdepkey(python requests)",
+     "name": "requests",
+     "ecosystem": "python",
+     "kinds": [
+      "runtime_library"
+     ]
+    },
+    {
+     "key": "pmdepkey(python mypy)",
+     "name": "mypy",
+     "ecosystem": "python",
+     "kinds": [
+      "build_test_toolchain"
+     ]
+    },
+    {
+     "key": "pmdepkey(python pytest)",
+     "name": "pytest",
+     "ecosystem": "python",
+     "kinds": [
+      "build_test_toolchain"
+     ]
+    }
+   ],
+   "edges": [
+    {
+     "edge_id": "pmde_8202954ccc4d84d47a3bfe9d3b73b5fc",
+     "component_id": "pmcomp_876d47a7eb501dc0b914f7ea962a93a8",
+     "dependency_key": "pmdepkey(npm vitest)",
+     "direction": "component_to_dependency",
+     "relation": "test",
+     "kind": "build_test_toolchain",
+     "version": "^3",
+     "resolved": null,
+     "version_reason": null,
+     "resolution_reason": "no_unique_lock_resolution",
+     "evidence_level": "declared",
+     "basis": "npm_script_or_ci",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": "package.json",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "1111111111111111111111111111111111111111"
+      },
+      {
+       "repository": "fixture/repo",
+       "path": "package.json",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "1111111111111111111111111111111111111111",
+       "script": "test",
+       "command": "vitest run"
+      },
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "root",
+       "line": 41,
+       "command": "npx vitest run --reporter=verbose --testNamePattern=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+       "command_truncated": true,
+       "command_sha256": "7eaa4dcf86ca7526c2aa9929162cb58429419ab71029951224ba6df9dcb9a229"
+      }
+     ],
+     "bases": [
+      "npm_script_or_ci"
+     ]
+    },
+    {
+     "edge_id": "pmde_0bfba5ebcf6bd93b43de7c7153f5635a",
+     "component_id": "pmcomp_876d47a7eb501dc0b914f7ea962a93a8",
+     "dependency_key": "pmdepkey(npm typescript)",
+     "direction": "component_to_dependency",
+     "relation": "build",
+     "kind": "build_test_toolchain",
+     "version": "^5",
+     "resolved": null,
+     "version_reason": null,
+     "resolution_reason": "no_unique_lock_resolution",
+     "evidence_level": "declared",
+     "basis": "npm_script_or_ci",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": "package.json",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "1111111111111111111111111111111111111111"
+      },
+      {
+       "repository": "fixture/repo",
+       "path": "package.json",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "1111111111111111111111111111111111111111",
+       "script": "build",
+       "command": "tsc && vite build"
+      },
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "root",
+       "line": 40,
+       "command": "tsc --noEmit"
+      }
+     ],
+     "bases": [
+      "npm_script_or_ci"
+     ]
+    },
+    {
+     "edge_id": "pmde_c91c75d8cdcde20e1f1fdee50b756855",
+     "component_id": "pmcomp_876d47a7eb501dc0b914f7ea962a93a8",
+     "dependency_key": "pmdepkey(npm vite)",
+     "direction": "component_to_dependency",
+     "relation": "build",
+     "kind": "build_test_toolchain",
+     "version": "^6",
+     "resolved": null,
+     "version_reason": null,
+     "resolution_reason": "no_unique_lock_resolution",
+     "evidence_level": "declared",
+     "basis": "npm_script_or_ci",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": "package.json",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "1111111111111111111111111111111111111111"
+      },
+      {
+       "repository": "fixture/repo",
+       "path": "package.json",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "1111111111111111111111111111111111111111",
+       "script": "build",
+       "command": "tsc && vite build"
+      },
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "web",
+       "line": 13,
+       "command": "vite build"
+      }
+     ],
+     "bases": [
+      "npm_script_or_ci"
+     ]
+    },
+    {
+     "edge_id": "pmde_eed63f52c618b81fece7e2fc3cb130a9",
+     "component_id": "pmcomp_876d47a7eb501dc0b914f7ea962a93a8",
+     "dependency_key": "pmdepkey(toolchain node)",
+     "direction": "component_to_dependency",
+     "relation": "build",
+     "kind": "build_test_toolchain",
+     "version": ">=20",
+     "resolved": null,
+     "version_reason": null,
+     "resolution_reason": "not_lockfile_dependency",
+     "evidence_level": "declared",
+     "basis": "engines.node",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": "package.json",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "1111111111111111111111111111111111111111"
+      }
+     ],
+     "bases": [
+      "engines.node"
+     ]
+    },
+    {
+     "edge_id": "pmde_51b2589105a0e4b93a4d9102a1b34c65",
+     "component_id": "pmcomp_b9f3d82f4cc4ea7b365a70fdd0501680",
+     "dependency_key": "pmdepkey(npm react)",
+     "direction": "component_to_dependency",
+     "relation": "runtime",
+     "kind": "runtime_library",
+     "version": "^19",
+     "resolved": "19.0.0",
+     "version_reason": null,
+     "resolution_reason": null,
+     "evidence_level": "verified",
+     "basis": "dependencies",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": "web/package.json",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "3333333333333333333333333333333333333333"
+      },
+      {
+       "repository": "fixture/repo",
+       "path": "web/package-lock.json",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "7777777777777777777777777777777777777777",
+       "package": "react"
+      }
+     ],
+     "bases": [
+      "dependencies"
+     ]
+    },
+    {
+     "edge_id": "pmde_11edc45beb760c2d77cca570ca1479f5",
+     "component_id": "pmcomp_b9f3d82f4cc4ea7b365a70fdd0501680",
+     "dependency_key": "pmdepkey(npm vitest)",
+     "direction": "component_to_dependency",
+     "relation": "test",
+     "kind": "build_test_toolchain",
+     "version": "^3",
+     "resolved": "3.1.0",
+     "version_reason": null,
+     "resolution_reason": null,
+     "evidence_level": "verified",
+     "basis": "npm_script_or_ci",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": "web/package.json",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "3333333333333333333333333333333333333333"
+      },
+      {
+       "repository": "fixture/repo",
+       "path": "web/package.json",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "3333333333333333333333333333333333333333",
+       "script": "test",
+       "command": "vitest"
+      },
+      {
+       "repository": "fixture/repo",
+       "path": "web/package-lock.json",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "7777777777777777777777777777777777777777",
+       "package": "vitest"
+      },
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "web",
+       "line": 12,
+       "command": "npx vitest run"
+      },
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/nested.yaml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "5555555555555555555555555555555555555555",
+       "job_id": "tools",
+       "line": 7,
+       "command": "vitest run"
+      }
+     ],
+     "bases": [
+      "npm_script_or_ci"
+     ]
+    },
+    {
+     "edge_id": "pmde_660e2514348566283d556eca969fdec7",
+     "component_id": "pmcomp_b9f3d82f4cc4ea7b365a70fdd0501680",
+     "dependency_key": "pmdepkey(npm @playwright/test)",
+     "direction": "component_to_dependency",
+     "relation": "test",
+     "kind": "build_test_toolchain",
+     "version": "^1.50",
+     "resolved": null,
+     "version_reason": null,
+     "resolution_reason": "no_unique_lock_resolution",
+     "evidence_level": "declared",
+     "basis": "npm_script_or_ci",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": "web/package.json",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "3333333333333333333333333333333333333333"
+      },
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "web",
+       "line": 13,
+       "command": "playwright test"
+      }
+     ],
+     "bases": [
+      "npm_script_or_ci"
+     ]
+    },
+    {
+     "edge_id": "pmde_99c7506139666c0d55b01da7520e4f84",
+     "component_id": "pmcomp_b9f3d82f4cc4ea7b365a70fdd0501680",
+     "dependency_key": "pmdepkey(npm eslint)",
+     "direction": "component_to_dependency",
+     "relation": "test",
+     "kind": "build_test_toolchain",
+     "version": "^9",
+     "resolved": null,
+     "version_reason": null,
+     "resolution_reason": "no_unique_lock_resolution",
+     "evidence_level": "declared",
+     "basis": "npm_script_or_ci",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": "web/package.json",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "3333333333333333333333333333333333333333"
+      },
+      {
+       "repository": "fixture/repo",
+       "path": "web/package.json",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "3333333333333333333333333333333333333333",
+       "script": "check:lint",
+       "command": "eslint src"
+      }
+     ],
+     "bases": [
+      "npm_script_or_ci"
+     ]
+    },
+    {
+     "edge_id": "pmde_5046f0e2838ecd959a7d161f772c991d",
+     "component_id": "pmcomp_b9f3d82f4cc4ea7b365a70fdd0501680",
+     "dependency_key": "pmdepkey(npm custom-tool)",
+     "direction": "component_to_dependency",
+     "relation": "build",
+     "kind": "build_test_toolchain",
+     "version": "^1",
+     "resolved": "1.2.0",
+     "version_reason": null,
+     "resolution_reason": null,
+     "evidence_level": "verified",
+     "basis": "dev_unclassified",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": "web/package.json",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "3333333333333333333333333333333333333333"
+      },
+      {
+       "repository": "fixture/repo",
+       "path": "web/package-lock.json",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "7777777777777777777777777777777777777777",
+       "package": "custom-tool"
+      }
+     ],
+     "bases": [
+      "dev_unclassified"
+     ]
+    },
+    {
+     "edge_id": "pmde_15218fa00207ab93e493aea96cbdb806",
+     "component_id": "pmcomp_4f4403a394debc8ed724c43711b6e587",
+     "dependency_key": "pmdepkey(python requests)",
+     "direction": "component_to_dependency",
+     "relation": "runtime",
+     "kind": "runtime_library",
+     "version": ">=2",
+     "resolved": "2.32.0",
+     "version_reason": null,
+     "resolution_reason": null,
+     "evidence_level": "verified",
+     "basis": "project.dependencies",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": "web/pyproject.toml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "4444444444444444444444444444444444444444"
+      },
+      {
+       "repository": "fixture/repo",
+       "path": "web/uv.lock",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "8888888888888888888888888888888888888888",
+       "package": "requests"
+      }
+     ],
+     "bases": [
+      "project.dependencies"
+     ]
+    },
+    {
+     "edge_id": "pmde_71693cbf9ef01fc1ea0cfec80278381c",
+     "component_id": "pmcomp_4f4403a394debc8ed724c43711b6e587",
+     "dependency_key": "pmdepkey(python hatchling)",
+     "direction": "component_to_dependency",
+     "relation": "build",
+     "kind": "build_test_toolchain",
+     "version": "*",
+     "resolved": null,
+     "version_reason": null,
+     "resolution_reason": "no_unique_lock_resolution",
+     "evidence_level": "declared",
+     "basis": "build-system.requires",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": "web/pyproject.toml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "4444444444444444444444444444444444444444"
+      }
+     ],
+     "bases": [
+      "build-system.requires"
+     ]
+    },
+    {
+     "edge_id": "pmde_cfcf47f56249695afc66d95fd119a5d5",
+     "component_id": "pmcomp_4f4403a394debc8ed724c43711b6e587",
+     "dependency_key": "pmdepkey(toolchain python)",
+     "direction": "component_to_dependency",
+     "relation": "build",
+     "kind": "build_test_toolchain",
+     "version": ">=3.10",
+     "resolved": null,
+     "version_reason": null,
+     "resolution_reason": "not_lockfile_dependency",
+     "evidence_level": "declared",
+     "basis": "requires-python",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": "web/pyproject.toml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "4444444444444444444444444444444444444444"
+      }
+     ],
+     "bases": [
+      "requires-python"
+     ]
+    },
+    {
+     "edge_id": "pmde_92f0959415bcc7a1f8913be79bb4b306",
+     "component_id": "pmcomp_4f4403a394debc8ed724c43711b6e587",
+     "dependency_key": "pmdepkey(python pytest)",
+     "direction": "component_to_dependency",
+     "relation": "test",
+     "kind": "build_test_toolchain",
+     "version": ">=8",
+     "resolved": "8.3.0",
+     "version_reason": null,
+     "resolution_reason": null,
+     "evidence_level": "verified",
+     "basis": "python_group",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": "web/pyproject.toml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "4444444444444444444444444444444444444444",
+       "declaration_group": "group:dev"
+      },
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "web",
+       "line": 18,
+       "command": "uv run pytest -q"
+      },
+      {
+       "repository": "fixture/repo",
+       "path": "web/uv.lock",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "8888888888888888888888888888888888888888",
+       "package": "pytest"
+      },
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/nested.yaml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "5555555555555555555555555555555555555555",
+       "job_id": "tools",
+       "line": 11,
+       "command": "python -m pytest"
+      }
+     ],
+     "bases": [
+      "python_group"
+     ]
+    },
+    {
+     "edge_id": "pmde_2ce21db167bba0de3c694e7a85b9c348",
+     "component_id": "pmcomp_4f4403a394debc8ed724c43711b6e587",
+     "dependency_key": "pmdepkey(python ruff)",
+     "direction": "component_to_dependency",
+     "relation": "test",
+     "kind": "build_test_toolchain",
+     "version": ">=0.5",
+     "resolved": null,
+     "version_reason": null,
+     "resolution_reason": "no_unique_lock_resolution",
+     "evidence_level": "declared",
+     "basis": "python_group",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": "web/pyproject.toml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "4444444444444444444444444444444444444444",
+       "declaration_group": "group:dev"
+      },
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "web",
+       "line": 18,
+       "command": "ruff check ."
+      }
+     ],
+     "bases": [
+      "python_group"
+     ]
+    },
+    {
+     "edge_id": "pmde_a3972a6c040415b45747dccacc58d295",
+     "component_id": "pmcomp_4f4403a394debc8ed724c43711b6e587",
+     "dependency_key": "pmdepkey(python mypy)",
+     "direction": "component_to_dependency",
+     "relation": "test",
+     "kind": "build_test_toolchain",
+     "version": ">=1",
+     "resolved": null,
+     "version_reason": null,
+     "resolution_reason": "no_unique_lock_resolution",
+     "evidence_level": "declared",
+     "basis": "python_dev_group",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": "web/pyproject.toml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "4444444444444444444444444444444444444444",
+       "declaration_group": "tool.uv.dev-dependencies"
+      },
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/release.yaml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "job_id": "build",
+       "line": 11,
+       "command": "uv run mypy src"
+      }
+     ],
+     "bases": [
+      "python_dev_group"
+     ]
+    },
+    {
+     "edge_id": "pmde_4b718c192a426f1e826e7bb7bf34ef64",
+     "component_id": "pmcomp_5562817214e2a09612aac36e3ae406bd",
+     "dependency_key": "pmdepkey(cargo serde)",
+     "direction": "component_to_dependency",
+     "relation": "runtime",
+     "kind": "runtime_library",
+     "version": "1",
+     "resolved": null,
+     "version_reason": null,
+     "resolution_reason": "no_unique_lock_resolution",
+     "evidence_level": "declared",
+     "basis": "dependencies",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": "services/api/Cargo.toml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "6666666666666666666666666666666666666666"
+      }
+     ],
+     "bases": [
+      "dependencies"
+     ]
+    },
+    {
+     "edge_id": "pmde_0b66913bd778271bfdebb99792063015",
+     "component_id": "pmcomp_5562817214e2a09612aac36e3ae406bd",
+     "dependency_key": "pmdepkey(cargo tokio-test)",
+     "direction": "component_to_dependency",
+     "relation": "test",
+     "kind": "build_test_toolchain",
+     "version": "0.4",
+     "resolved": null,
+     "version_reason": null,
+     "resolution_reason": "no_unique_lock_resolution",
+     "evidence_level": "declared",
+     "basis": "dev-dependencies",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": "services/api/Cargo.toml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "6666666666666666666666666666666666666666"
+      }
+     ],
+     "bases": [
+      "dev-dependencies"
+     ]
+    },
+    {
+     "edge_id": "pmde_970aba035fadd7460a475271497ff2cb",
+     "component_id": "pmcomp_5562817214e2a09612aac36e3ae406bd",
+     "dependency_key": "pmdepkey(toolchain rust)",
+     "direction": "component_to_dependency",
+     "relation": "build",
+     "kind": "build_test_toolchain",
+     "version": "1.80",
+     "resolved": null,
+     "version_reason": null,
+     "resolution_reason": "not_lockfile_dependency",
+     "evidence_level": "declared",
+     "basis": "rust-version",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": "services/api/Cargo.toml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "6666666666666666666666666666666666666666"
+      }
+     ],
+     "bases": [
+      "rust-version"
+     ]
+    },
+    {
+     "edge_id": "pmde_50c6379ff22008155cb730d3ded73675",
+     "component_id": "pmcomp_63421a5bb0b89b96472ae331f54b63b6",
+     "dependency_key": "pmdepkey(toolchain go)",
+     "direction": "component_to_dependency",
+     "relation": "build",
+     "kind": "build_test_toolchain",
+     "version": "1.22",
+     "resolved": null,
+     "version_reason": null,
+     "resolution_reason": "not_lockfile_dependency",
+     "evidence_level": "declared",
+     "basis": "go",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": "tools/go.mod",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "9999999999999999999999999999999999999999"
+      }
+     ],
+     "bases": [
+      "go"
+     ]
+    },
+    {
+     "edge_id": "pmde_6b44c3765e24e78cb0e61d79f930f7c3",
+     "component_id": "pmcomp_63421a5bb0b89b96472ae331f54b63b6",
+     "dependency_key": "pmdepkey(go example.com/lib)",
+     "direction": "component_to_dependency",
+     "relation": "runtime",
+     "kind": "runtime_library",
+     "version": "v1.0.0",
+     "resolved": null,
+     "version_reason": null,
+     "resolution_reason": "go_sum_not_lockfile",
+     "evidence_level": "declared",
+     "basis": "go.require",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": "tools/go.mod",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "9999999999999999999999999999999999999999"
+      }
+     ],
+     "bases": [
+      "go.require"
+     ]
+    },
+    {
+     "edge_id": "pmde_335014e767ec9df361aa4d03b92891a0",
+     "component_id": "pmcomp_876d47a7eb501dc0b914f7ea962a93a8",
+     "dependency_key": "pmdepkey(toolchain node)",
+     "direction": "component_to_dependency",
+     "relation": "build",
+     "kind": "build_test_toolchain",
+     "version": "20",
+     "resolved": null,
+     "version_reason": null,
+     "resolution_reason": "not_lockfile_dependency",
+     "evidence_level": "declared",
+     "basis": ".nvmrc",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": ".nvmrc",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+     ],
+     "bases": [
+      ".nvmrc"
+     ]
+    },
+    {
+     "edge_id": "pmde_b5c4026d57f07181522d2e41b832504c",
+     "component_id": "pmcomp_b9f3d82f4cc4ea7b365a70fdd0501680",
+     "dependency_key": "pmdepkey(toolchain node)",
+     "direction": "component_to_dependency",
+     "relation": "build",
+     "kind": "build_test_toolchain",
+     "version": "20",
+     "resolved": null,
+     "version_reason": null,
+     "resolution_reason": "not_lockfile_dependency",
+     "evidence_level": "declared",
+     "basis": ".nvmrc",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": ".nvmrc",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+     ],
+     "bases": [
+      ".nvmrc"
+     ]
+    },
+    {
+     "edge_id": "pmde_ba161a1609068cbb876243e21d210328",
+     "component_id": "pmcomp_876d47a7eb501dc0b914f7ea962a93a8",
+     "dependency_key": "pmdepkey(toolchain vite)",
+     "direction": "component_to_dependency",
+     "relation": "build",
+     "kind": "build_test_toolchain",
+     "version": null,
+     "resolved": null,
+     "version_reason": "not_declared",
+     "resolution_reason": "not_lockfile_dependency",
+     "evidence_level": "declared",
+     "basis": "workflow_step",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "web",
+       "line": 13,
+       "command": "vite build"
+      }
+     ],
+     "bases": [
+      "workflow_step"
+     ]
+    },
+    {
+     "edge_id": "pmde_ae8c8f9590f6307b7a8eb9e68a20a78f",
+     "component_id": "pmcomp_876d47a7eb501dc0b914f7ea962a93a8",
+     "dependency_key": "pmdepkey(toolchain npm)",
+     "direction": "component_to_dependency",
+     "relation": "test",
+     "kind": "build_test_toolchain",
+     "version": null,
+     "resolved": null,
+     "version_reason": "not_declared",
+     "resolution_reason": "not_lockfile_dependency",
+     "evidence_level": "declared",
+     "basis": "workflow_step",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "root",
+       "line": 26,
+       "command": "npm test"
+      },
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/nested.yaml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "5555555555555555555555555555555555555555",
+       "job_id": "tools",
+       "line": 6,
+       "command": "npm test"
+      }
+     ],
+     "bases": [
+      "workflow_step"
+     ]
+    },
+    {
+     "edge_id": "pmde_a610fa0f851663ac99b394c01f09d208",
+     "component_id": "pmcomp_876d47a7eb501dc0b914f7ea962a93a8",
+     "dependency_key": "pmdepkey(toolchain npm)",
+     "direction": "component_to_dependency",
+     "relation": "build",
+     "kind": "build_test_toolchain",
+     "version": null,
+     "resolved": null,
+     "version_reason": "not_declared",
+     "resolution_reason": "not_lockfile_dependency",
+     "evidence_level": "declared",
+     "basis": "workflow_step",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "root",
+       "line": 30,
+       "command": "npm run build"
+      }
+     ],
+     "bases": [
+      "workflow_step"
+     ]
+    },
+    {
+     "edge_id": "pmde_7c69598f8a6b945bb6e1a90a9d920211",
+     "component_id": "pmcomp_876d47a7eb501dc0b914f7ea962a93a8",
+     "dependency_key": "pmdepkey(toolchain tsc)",
+     "direction": "component_to_dependency",
+     "relation": "build",
+     "kind": "build_test_toolchain",
+     "version": null,
+     "resolved": null,
+     "version_reason": "not_declared",
+     "resolution_reason": "not_lockfile_dependency",
+     "evidence_level": "declared",
+     "basis": "workflow_step",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "root",
+       "line": 40,
+       "command": "tsc --noEmit"
+      }
+     ],
+     "bases": [
+      "workflow_step"
+     ]
+    },
+    {
+     "edge_id": "pmde_955a93f900deeefd0ed952434c7f1046",
+     "component_id": "pmcomp_876d47a7eb501dc0b914f7ea962a93a8",
+     "dependency_key": "pmdepkey(toolchain vitest)",
+     "direction": "component_to_dependency",
+     "relation": "test",
+     "kind": "build_test_toolchain",
+     "version": null,
+     "resolved": null,
+     "version_reason": "not_declared",
+     "resolution_reason": "not_lockfile_dependency",
+     "evidence_level": "declared",
+     "basis": "workflow_step",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "root",
+       "line": 41,
+       "command": "npx vitest run --reporter=verbose --testNamePattern=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+       "command_truncated": true,
+       "command_sha256": "7eaa4dcf86ca7526c2aa9929162cb58429419ab71029951224ba6df9dcb9a229"
+      }
+     ],
+     "bases": [
+      "workflow_step"
+     ]
+    },
+    {
+     "edge_id": "pmde_44e4fd88bf3fff52e0019ce970003b3d",
+     "component_id": "pmcomp_b9f3d82f4cc4ea7b365a70fdd0501680",
+     "dependency_key": "pmdepkey(toolchain vitest)",
+     "direction": "component_to_dependency",
+     "relation": "test",
+     "kind": "build_test_toolchain",
+     "version": null,
+     "resolved": null,
+     "version_reason": "not_declared",
+     "resolution_reason": "not_lockfile_dependency",
+     "evidence_level": "declared",
+     "basis": "workflow_step",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "web",
+       "line": 12,
+       "command": "npx vitest run"
+      },
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/nested.yaml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "5555555555555555555555555555555555555555",
+       "job_id": "tools",
+       "line": 7,
+       "command": "vitest run"
+      }
+     ],
+     "bases": [
+      "workflow_step"
+     ]
+    },
+    {
+     "edge_id": "pmde_951bf9d2d154fe0c9708707214890842",
+     "component_id": "pmcomp_b9f3d82f4cc4ea7b365a70fdd0501680",
+     "dependency_key": "pmdepkey(toolchain playwright)",
+     "direction": "component_to_dependency",
+     "relation": "test",
+     "kind": "build_test_toolchain",
+     "version": null,
+     "resolved": null,
+     "version_reason": "not_declared",
+     "resolution_reason": "not_lockfile_dependency",
+     "evidence_level": "declared",
+     "basis": "workflow_step",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "web",
+       "line": 13,
+       "command": "playwright test"
+      }
+     ],
+     "bases": [
+      "workflow_step"
+     ]
+    },
+    {
+     "edge_id": "pmde_274bc6ff098ca99903a22fc42f75a68f",
+     "component_id": "pmcomp_b9f3d82f4cc4ea7b365a70fdd0501680",
+     "dependency_key": "pmdepkey(toolchain npm)",
+     "direction": "component_to_dependency",
+     "relation": "test",
+     "kind": "build_test_toolchain",
+     "version": null,
+     "resolved": null,
+     "version_reason": "not_declared",
+     "resolution_reason": "not_lockfile_dependency",
+     "evidence_level": "declared",
+     "basis": "workflow_step",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "web",
+       "line": 20,
+       "command": "npm run check:lint"
+      }
+     ],
+     "bases": [
+      "workflow_step"
+     ]
+    },
+    {
+     "edge_id": "pmde_76d9af356f74368bbeb5910bf7bc3df5",
+     "component_id": "pmcomp_b9f3d82f4cc4ea7b365a70fdd0501680",
+     "dependency_key": "pmdepkey(toolchain npm)",
+     "direction": "component_to_dependency",
+     "relation": "build",
+     "kind": "build_test_toolchain",
+     "version": null,
+     "resolved": null,
+     "version_reason": "not_declared",
+     "resolution_reason": "not_lockfile_dependency",
+     "evidence_level": "declared",
+     "basis": "workflow_step",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/release.yaml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "job_id": "build",
+       "line": 9,
+       "command": "npm run build"
+      }
+     ],
+     "bases": [
+      "workflow_step"
+     ]
+    },
+    {
+     "edge_id": "pmde_099bbf98ee89c8484a29e78972385f86",
+     "component_id": "pmcomp_4f4403a394debc8ed724c43711b6e587",
+     "dependency_key": "pmdepkey(toolchain pytest)",
+     "direction": "component_to_dependency",
+     "relation": "test",
+     "kind": "build_test_toolchain",
+     "version": null,
+     "resolved": null,
+     "version_reason": "not_declared",
+     "resolution_reason": "not_lockfile_dependency",
+     "evidence_level": "declared",
+     "basis": "workflow_step",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "web",
+       "line": 18,
+       "command": "uv run pytest -q"
+      },
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/nested.yaml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "5555555555555555555555555555555555555555",
+       "job_id": "tools",
+       "line": 11,
+       "command": "python -m pytest"
+      }
+     ],
+     "bases": [
+      "workflow_step"
+     ]
+    },
+    {
+     "edge_id": "pmde_25b26998b095cd0e5945a00052f249ff",
+     "component_id": "pmcomp_4f4403a394debc8ed724c43711b6e587",
+     "dependency_key": "pmdepkey(toolchain ruff)",
+     "direction": "component_to_dependency",
+     "relation": "test",
+     "kind": "build_test_toolchain",
+     "version": null,
+     "resolved": null,
+     "version_reason": "not_declared",
+     "resolution_reason": "not_lockfile_dependency",
+     "evidence_level": "declared",
+     "basis": "workflow_step",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "web",
+       "line": 18,
+       "command": "ruff check ."
+      }
+     ],
+     "bases": [
+      "workflow_step"
+     ]
+    },
+    {
+     "edge_id": "pmde_f90b12e354225dbbe804d8debf681842",
+     "component_id": "pmcomp_4f4403a394debc8ed724c43711b6e587",
+     "dependency_key": "pmdepkey(toolchain uv)",
+     "direction": "component_to_dependency",
+     "relation": "build",
+     "kind": "build_test_toolchain",
+     "version": null,
+     "resolved": null,
+     "version_reason": "not_declared",
+     "resolution_reason": "not_lockfile_dependency",
+     "evidence_level": "declared",
+     "basis": "workflow_step",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/release.yaml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "job_id": "build",
+       "line": 11,
+       "command": "uv build"
+      }
+     ],
+     "bases": [
+      "workflow_step"
+     ]
+    },
+    {
+     "edge_id": "pmde_d916bace8d3e536cee7d4673d6aa7fea",
+     "component_id": "pmcomp_4f4403a394debc8ed724c43711b6e587",
+     "dependency_key": "pmdepkey(toolchain mypy)",
+     "direction": "component_to_dependency",
+     "relation": "test",
+     "kind": "build_test_toolchain",
+     "version": null,
+     "resolved": null,
+     "version_reason": "not_declared",
+     "resolution_reason": "not_lockfile_dependency",
+     "evidence_level": "declared",
+     "basis": "workflow_step",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/release.yaml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "job_id": "build",
+       "line": 11,
+       "command": "uv run mypy src"
+      }
+     ],
+     "bases": [
+      "workflow_step"
+     ]
+    },
+    {
+     "edge_id": "pmde_7c64daea4c9c4aaa68eec77ceb25ae5b",
+     "component_id": "pmcomp_5562817214e2a09612aac36e3ae406bd",
+     "dependency_key": "pmdepkey(toolchain cargo)",
+     "direction": "component_to_dependency",
+     "relation": "test",
+     "kind": "build_test_toolchain",
+     "version": null,
+     "resolved": null,
+     "version_reason": "not_declared",
+     "resolution_reason": "not_lockfile_dependency",
+     "evidence_level": "declared",
+     "basis": "workflow_step",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "root",
+       "line": 29,
+       "command": "cargo test"
+      }
+     ],
+     "bases": [
+      "workflow_step"
+     ]
+    },
+    {
+     "edge_id": "pmde_573027b97cd1785b41ca620e2729373b",
+     "component_id": "pmcomp_5562817214e2a09612aac36e3ae406bd",
+     "dependency_key": "pmdepkey(toolchain cargo)",
+     "direction": "component_to_dependency",
+     "relation": "build",
+     "kind": "build_test_toolchain",
+     "version": null,
+     "resolved": null,
+     "version_reason": "not_declared",
+     "resolution_reason": "not_lockfile_dependency",
+     "evidence_level": "declared",
+     "basis": "workflow_step",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "root",
+       "line": 29,
+       "command": "cargo build --release"
+      }
+     ],
+     "bases": [
+      "workflow_step"
+     ]
+    },
+    {
+     "edge_id": "pmde_0064dce2b1fa0d7c4aa2d4465dd8c595",
+     "component_id": "pmcomp_63421a5bb0b89b96472ae331f54b63b6",
+     "dependency_key": "pmdepkey(toolchain go)",
+     "direction": "component_to_dependency",
+     "relation": "test",
+     "kind": "build_test_toolchain",
+     "version": null,
+     "resolved": null,
+     "version_reason": "not_declared",
+     "resolution_reason": "not_lockfile_dependency",
+     "evidence_level": "declared",
+     "basis": "workflow_step",
+     "evidence_refs": [
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/ci.yml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "2222222222222222222222222222222222222222",
+       "job_id": "root",
+       "line": 37,
+       "command": "go test ./..."
+      },
+      {
+       "repository": "fixture/repo",
+       "path": ".github/workflows/nested.yaml",
+       "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "blob_sha": "5555555555555555555555555555555555555555",
+       "job_id": "tools",
+       "line": 6,
+       "command": "go test ./..."
+      }
+     ],
+     "bases": [
+      "workflow_step"
+     ]
+    }
+   ],
+   "verification_hints": [
+    {
+     "hint_id": "pmhint_1e729594aa50ce0ac3f4c299c796e90f",
+     "component_id": "pmcomp_876d47a7eb501dc0b914f7ea962a93a8",
+     "relation": "build",
+     "repository": "fixture/repo",
+     "path": ".github/workflows/ci.yml",
+     "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+     "blob_sha": "2222222222222222222222222222222222222222",
+     "job_id": "web",
+     "line": 13,
+     "command": "vite build"
+    },
+    {
+     "hint_id": "pmhint_89ecea4a667cc16aa0fc9d489b174cf7",
+     "component_id": "pmcomp_876d47a7eb501dc0b914f7ea962a93a8",
+     "relation": "test",
+     "repository": "fixture/repo",
+     "path": ".github/workflows/ci.yml",
+     "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+     "blob_sha": "2222222222222222222222222222222222222222",
+     "job_id": "root",
+     "line": 26,
+     "command": "npm test"
+    },
+    {
+     "hint_id": "pmhint_5bcb11a9db03302a81c5b29972790e09",
+     "component_id": "pmcomp_876d47a7eb501dc0b914f7ea962a93a8",
+     "relation": "build",
+     "repository": "fixture/repo",
+     "path": ".github/workflows/ci.yml",
+     "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+     "blob_sha": "2222222222222222222222222222222222222222",
+     "job_id": "root",
+     "line": 30,
+     "command": "npm run build"
+    },
+    {
+     "hint_id": "pmhint_a3776d3236f0404e9fbc6e3befcc386b",
+     "component_id": "pmcomp_876d47a7eb501dc0b914f7ea962a93a8",
+     "relation": "build",
+     "repository": "fixture/repo",
+     "path": ".github/workflows/ci.yml",
+     "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+     "blob_sha": "2222222222222222222222222222222222222222",
+     "job_id": "root",
+     "line": 40,
+     "command": "tsc --noEmit"
+    },
+    {
+     "hint_id": "pmhint_4b941c70f961eb4cfdd4f902b74d6a3f",
+     "component_id": "pmcomp_876d47a7eb501dc0b914f7ea962a93a8",
+     "relation": "test",
+     "repository": "fixture/repo",
+     "path": ".github/workflows/ci.yml",
+     "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+     "blob_sha": "2222222222222222222222222222222222222222",
+     "job_id": "root",
+     "line": 41,
+     "command": "npx vitest run --reporter=verbose --testNamePattern=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "command_truncated": true,
+     "command_sha256": "7eaa4dcf86ca7526c2aa9929162cb58429419ab71029951224ba6df9dcb9a229"
+    },
+    {
+     "hint_id": "pmhint_d51e1b59ea24da39d165d173d6b0832f",
+     "component_id": "pmcomp_876d47a7eb501dc0b914f7ea962a93a8",
+     "relation": "test",
+     "repository": "fixture/repo",
+     "path": ".github/workflows/nested.yaml",
+     "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+     "blob_sha": "5555555555555555555555555555555555555555",
+     "job_id": "tools",
+     "line": 6,
+     "command": "npm test"
+    },
+    {
+     "hint_id": "pmhint_18ce0c7405bca74532366c909a8f5d81",
+     "component_id": "pmcomp_b9f3d82f4cc4ea7b365a70fdd0501680",
+     "relation": "test",
+     "repository": "fixture/repo",
+     "path": ".github/workflows/ci.yml",
+     "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+     "blob_sha": "2222222222222222222222222222222222222222",
+     "job_id": "web",
+     "line": 12,
+     "command": "npx vitest run"
+    },
+    {
+     "hint_id": "pmhint_8efb8b66680c5bd56b39b9f8d32a05d4",
+     "component_id": "pmcomp_b9f3d82f4cc4ea7b365a70fdd0501680",
+     "relation": "test",
+     "repository": "fixture/repo",
+     "path": ".github/workflows/ci.yml",
+     "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+     "blob_sha": "2222222222222222222222222222222222222222",
+     "job_id": "web",
+     "line": 13,
+     "command": "playwright test"
+    },
+    {
+     "hint_id": "pmhint_a6db392a94a6905ba4b11e89b6c835b2",
+     "component_id": "pmcomp_b9f3d82f4cc4ea7b365a70fdd0501680",
+     "relation": "test",
+     "repository": "fixture/repo",
+     "path": ".github/workflows/ci.yml",
+     "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+     "blob_sha": "2222222222222222222222222222222222222222",
+     "job_id": "web",
+     "line": 20,
+     "command": "npm run check:lint"
+    },
+    {
+     "hint_id": "pmhint_4362de2c9c5c12cefcd821997957a1d1",
+     "component_id": "pmcomp_b9f3d82f4cc4ea7b365a70fdd0501680",
+     "relation": "test",
+     "repository": "fixture/repo",
+     "path": ".github/workflows/nested.yaml",
+     "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+     "blob_sha": "5555555555555555555555555555555555555555",
+     "job_id": "tools",
+     "line": 7,
+     "command": "vitest run"
+    },
+    {
+     "hint_id": "pmhint_d1f7bed283406f83316f42d442220491",
+     "component_id": "pmcomp_b9f3d82f4cc4ea7b365a70fdd0501680",
+     "relation": "build",
+     "repository": "fixture/repo",
+     "path": ".github/workflows/release.yaml",
+     "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+     "blob_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "job_id": "build",
+     "line": 9,
+     "command": "npm run build"
+    },
+    {
+     "hint_id": "pmhint_fe2bb90dce1a5b6973b102f09de32c4e",
+     "component_id": "pmcomp_4f4403a394debc8ed724c43711b6e587",
+     "relation": "test",
+     "repository": "fixture/repo",
+     "path": ".github/workflows/ci.yml",
+     "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+     "blob_sha": "2222222222222222222222222222222222222222",
+     "job_id": "web",
+     "line": 18,
+     "command": "uv run pytest -q"
+    },
+    {
+     "hint_id": "pmhint_65957bff516d7385848f8ca77af9f78a",
+     "component_id": "pmcomp_4f4403a394debc8ed724c43711b6e587",
+     "relation": "test",
+     "repository": "fixture/repo",
+     "path": ".github/workflows/ci.yml",
+     "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+     "blob_sha": "2222222222222222222222222222222222222222",
+     "job_id": "web",
+     "line": 18,
+     "command": "ruff check ."
+    },
+    {
+     "hint_id": "pmhint_e084f9dcf07b003e117f8434ba9dbd8b",
+     "component_id": "pmcomp_4f4403a394debc8ed724c43711b6e587",
+     "relation": "test",
+     "repository": "fixture/repo",
+     "path": ".github/workflows/nested.yaml",
+     "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+     "blob_sha": "5555555555555555555555555555555555555555",
+     "job_id": "tools",
+     "line": 11,
+     "command": "python -m pytest"
+    },
+    {
+     "hint_id": "pmhint_b9134a5f310227584c3d62ea21fd96f1",
+     "component_id": "pmcomp_4f4403a394debc8ed724c43711b6e587",
+     "relation": "build",
+     "repository": "fixture/repo",
+     "path": ".github/workflows/release.yaml",
+     "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+     "blob_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "job_id": "build",
+     "line": 11,
+     "command": "uv build"
+    },
+    {
+     "hint_id": "pmhint_470c7100a1c6a1493771dde320ab4cc6",
+     "component_id": "pmcomp_4f4403a394debc8ed724c43711b6e587",
+     "relation": "test",
+     "repository": "fixture/repo",
+     "path": ".github/workflows/release.yaml",
+     "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+     "blob_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "job_id": "build",
+     "line": 11,
+     "command": "uv run mypy src"
+    },
+    {
+     "hint_id": "pmhint_6af1b47901a38b754bcb9ba7a7c0ae35",
+     "component_id": "pmcomp_5562817214e2a09612aac36e3ae406bd",
+     "relation": "test",
+     "repository": "fixture/repo",
+     "path": ".github/workflows/ci.yml",
+     "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+     "blob_sha": "2222222222222222222222222222222222222222",
+     "job_id": "root",
+     "line": 29,
+     "command": "cargo test"
+    },
+    {
+     "hint_id": "pmhint_7f7fd0a0108c6bea948effbaad990f65",
+     "component_id": "pmcomp_5562817214e2a09612aac36e3ae406bd",
+     "relation": "build",
+     "repository": "fixture/repo",
+     "path": ".github/workflows/ci.yml",
+     "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+     "blob_sha": "2222222222222222222222222222222222222222",
+     "job_id": "root",
+     "line": 29,
+     "command": "cargo build --release"
+    },
+    {
+     "hint_id": "pmhint_467f38ccfb51bd4e315859409b4e52a6",
+     "component_id": "pmcomp_63421a5bb0b89b96472ae331f54b63b6",
+     "relation": "test",
+     "repository": "fixture/repo",
+     "path": ".github/workflows/ci.yml",
+     "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+     "blob_sha": "2222222222222222222222222222222222222222",
+     "job_id": "root",
+     "line": 37,
+     "command": "go test ./..."
+    },
+    {
+     "hint_id": "pmhint_7cbefc987d159d6ac5ecf1d621aeb837",
+     "component_id": "pmcomp_63421a5bb0b89b96472ae331f54b63b6",
+     "relation": "test",
+     "repository": "fixture/repo",
+     "path": ".github/workflows/nested.yaml",
+     "commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+     "blob_sha": "5555555555555555555555555555555555555555",
+     "job_id": "tools",
+     "line": 6,
+     "command": "go test ./..."
+    }
+   ],
+   "parser_reasons": [
+    "evidence_command_truncated",
+    "workflow_directory_unknown"
+   ],
+   "parser_notes": [],
+   "unsupported_fields": [],
+   "omitted_edges": 0,
+   "omitted_hints": 0,
+   "omitted_components": 0
+  },
+  "files": [
+   {
+    "path": "package.json",
+    "blob_sha": "1111111111111111111111111111111111111111",
+    "size": 238,
+    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "status": "read",
+    "reason": null
+   },
+   {
+    "path": ".github/workflows/ci.yml",
+    "blob_sha": "2222222222222222222222222222222222222222",
+    "size": 1732,
+    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "status": "read",
+    "reason": null
+   },
+   {
+    "path": "web/package.json",
+    "blob_sha": "3333333333333333333333333333333333333333",
+    "size": 234,
+    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "status": "read",
+    "reason": null
+   },
+   {
+    "path": "web/pyproject.toml",
+    "blob_sha": "4444444444444444444444444444444444444444",
+    "size": 221,
+    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "status": "read",
+    "reason": null
+   },
+   {
+    "path": ".github/workflows/nested.yaml",
+    "blob_sha": "5555555555555555555555555555555555555555",
+    "size": 300,
+    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "status": "read",
+    "reason": null
+   },
+   {
+    "path": "services/api/Cargo.toml",
+    "blob_sha": "6666666666666666666666666666666666666666",
+    "size": 118,
+    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "status": "read",
+    "reason": null
+   },
+   {
+    "path": "web/package-lock.json",
+    "blob_sha": "7777777777777777777777777777777777777777",
+    "size": 258,
+    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "status": "read",
+    "reason": null
+   },
+   {
+    "path": "web/uv.lock",
+    "blob_sha": "8888888888888888888888888888888888888888",
+    "size": 87,
+    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "status": "read",
+    "reason": null
+   },
+   {
+    "path": "tools/go.mod",
+    "blob_sha": "9999999999999999999999999999999999999999",
+    "size": 65,
+    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "status": "read",
+    "reason": null
+   },
+   {
+    "path": ".nvmrc",
+    "blob_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "size": 3,
+    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "status": "read",
+    "reason": null
+   },
+   {
+    "path": ".github/workflows/release.yaml",
+    "blob_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "size": 282,
+    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "status": "read",
+    "reason": null
+   },
+   {
+    "path": "web/package.json",
+    "blob_sha": "cccccccccccccccccccccccccccccccccccccccc",
+    "size": 234,
+    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "status": "read",
+    "reason": null
+   }
+  ]
+ },
+ "no_components": {
+  "result": {
+   "components": [],
+   "dependencies": [],
+   "edges": [],
+   "verification_hints": [],
+   "parser_reasons": [],
+   "parser_notes": [],
+   "unsupported_fields": [],
+   "omitted_edges": 0,
+   "omitted_hints": 0,
+   "omitted_components": 0
+  },
+  "files": [
+   {
+    "path": ".github/workflows/ci.yml",
+    "blob_sha": "1111111111111111111111111111111111111111",
+    "size": 89,
+    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "status": "read",
+    "reason": null
+   },
+   {
+    "path": "package.json",
+    "blob_sha": "2222222222222222222222222222222222222222",
+    "size": 12,
+    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "status": "unparsable",
+    "reason": "unsupported_manifest_structure"
+   },
+   {
+    "path": ".nvmrc",
+    "blob_sha": "3333333333333333333333333333333333333333",
+    "size": 3,
+    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "status": "read",
+    "reason": null
+   }
+  ]
+ }
+}

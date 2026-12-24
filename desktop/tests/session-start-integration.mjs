@@ -55,6 +55,42 @@ try {
   await control({action: 'verify', operation_id: second, operations: 2, frames: 6, status: 'uncertain', prompt: 'second original'});
   assert.equal(posts.length, 3); assert.notEqual(posts[1].key, posts[2].key); assert.deepEqual(errors, []);
   console.log('Real central standalone start: explicit workspace, original prompt, lost reply replay before changed tier, accepted reload, distinct explicit key and uncertain Codex send without resend passed');
+  const refusals = [];
+  for (const locale of ['en-US', 'zh-TW']) {
+    const zh = locale === 'zh-TW';
+    const tab = await browser.newPage({locale});
+    await tab.addInitScript(token => sessionStorage.setItem('batc.dashboard.token', token), fixture.token);
+    await control({action: 'programs', offered: true});
+    await tab.goto(origin+'/dashboard/#/start');
+    const panel = tab.locator('[data-session-start]');
+    const picker = name => panel.getByRole('combobox', {name, exact:true});
+    const choose = async () => {
+      await picker(zh ? '工作區' : 'Workspace').selectOption('ws-1');
+      await picker(zh ? '代理' : 'Agent').selectOption('agy');
+    };
+    const submit = async () => {
+      await panel.getByRole('button', {name:zh ? '開始工作階段' : 'Start session', exact:true}).click();
+      const link = panel.locator('a[href^="#/op/"]');
+      await expect(link).toHaveCount(1);
+      return control({action:'effects', operation_id:(await link.getAttribute('href')).split('/').at(-1)});
+    };
+    await picker(zh ? '主機' : 'Host').selectOption('h1');
+    await choose();
+    const first = await submit();
+    assert.equal(first.status, 'succeeded', JSON.stringify(first));
+    await expect(panel).toContainText(zh ? '已確認啟動' : 'Start confirmed');
+    await panel.getByRole('button', {name:zh ? '準備另一個工作階段' : 'Prepare another session'}).click();
+    await choose();
+    // The offer can disappear between selection and the final host check.
+    await control({action:'programs', offered:false});
+    const refused = await submit();
+    assert.deepEqual(refused, {...first, status:'failed', code:'AGENT_NOT_OFFERED'});
+    refusals.push({locale, shown:(await panel.innerText()).includes(zh
+      ? '這台主機未提供所選的代理或啟動方式' : 'This host does not offer the selected agent or start mode')});
+    await tab.close();
+    console.log(locale, 'Antigravity start confirmed and withdrawn offer refused without host writes');
+  }
+  assert.deepEqual(refusals, [{locale:'en-US', shown:true}, {locale:'zh-TW', shown:true}]);
 } finally {
   await browser.close();
   if (child.exitCode === null && child.signalCode === null) child.stdin.end(JSON.stringify({action: 'stop'})+'\n');

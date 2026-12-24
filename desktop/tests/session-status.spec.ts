@@ -102,7 +102,7 @@ for (const native of [false, true]) for (const locale of ['en', 'zh-TW'] as cons
       const lower = zh ? '34+ 則未讀' : '34+ unread';
       for (const [name, reasons, line, detail] of [
         ['02-unloaded-session-message-ids', ['message_ids'], lower, idDetail],
-        ['03-history-archive-budget', ['archive_budget'], `${lower} · ${zh ? '顯示最近 3,000 則訊息' : 'Showing the latest 3,000 messages'}`, ''],
+        ['03-history-archive-budget', ['archive_budget'], `${lower} · ${zh ? '較早的訊息未計入' : 'Older messages are not counted'}`, ''],
         ['04-history-archive-unconfirmed', ['archive_unconfirmed'], `${lower} · ${zh ? '較早的訊息可能未載入' : 'Earlier messages may not be loaded'}`, archiveDetail],
         ['05-history-legacy', undefined, `${lower} · ${zh ? '較早的訊息可能未載入' : 'earlier messages may not be loaded'}`, ''],
       ] as const) {

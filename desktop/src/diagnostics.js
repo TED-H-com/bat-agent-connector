@@ -1,3 +1,4 @@
+import {SESSION_KINDS} from './session-agents.js';
 import {runtimeStale} from './state/sessions.js';
 import {versionProjection, projectionBuild, version, commit, time} from './version-projection.js';
 // An explicit projection. Never spread server/client objects into an export.
@@ -152,7 +153,7 @@ export function buildDiagnostics(input) {
         last_attempt_at:time(host.last_attempt_at), last_success_at:time(host.last_success_at),
         stale: bool(host.stale), stale_reason: reason(host.stale_reason), last_error_code: code(host.last_error?.code ?? discovery?.error_code),
         bat: {status: select(host.bat?.status,['ready','unavailable','unknown']), version: version(host.bat?.version ?? host.server_version), protocol: select(host.bat?.protocol, protocols),
-          capabilities: flags(host.bat?.capabilities ?? discovery?.authority?.capabilities, ['claude','codex','terminal','git'])},
+          capabilities: flags(host.bat?.capabilities ?? discovery?.authority?.capabilities, [...SESSION_KINDS,'terminal','git'])},
         coverage: {basis:'configured_profile_enumeration', complete:bool(discovery?.complete_enumeration), reasons:Array.isArray(discovery?.outside_scan) ? [...new Set(discovery.outside_scan.map(item => reason(item.reason)).filter(Boolean))] : null},
         policy: policyFlags};
     }),

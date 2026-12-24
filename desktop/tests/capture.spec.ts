@@ -15,6 +15,7 @@ async function fixture(page: Page, native: boolean, options: any = {}) {
     const row = {host: 'demo', session_id: 'manual-session-1', title: 'Manual source', provenance: state.provenance, api_access: 'read_only'};
     const operation = {operation_id: op, action: state.badAction ? 'artifact.upload' : 'artifact.capture',
       target: {preview_id: 'acpv_'+(state.badTarget ? '0' : 'e').repeat(32)}, status: state.status,
+      ...(state.effects ? {completed_effects: state.effects} : {}),
       result: state.badDigest ? {...ref, digest: '0'.repeat(64)} : ref};
     if (input.method === 'POST') {
       if (path === '/artifact-capture-previews') {
@@ -346,7 +347,8 @@ test('a refused capture moves focus to capture another file', async ({page}) => 
   } finally {release(state);}
 });
 test('a failed capture moves focus to capture another file', async ({page}) => {
-  const {state, box} = await reviewed(page, {holdOperation: true, status: 'failed'});
+  const {state, box} = await reviewed(page, {holdOperation: true, status: 'failed',
+    effects: [{step: 'upload.publish', effects: ['artifact:publish']}]});
   try {
     await saveButton(box).focus();
     await page.keyboard.press('Enter');
@@ -356,6 +358,8 @@ test('a failed capture moves focus to capture another file', async ({page}) => {
     await expect(anotherButton(box)).toBeFocused();
     await expect(apply).toBeHidden();
     await expect(box).toContainText('failed');
+    await expect(box.locator('[data-completed-effects]')).toHaveText(
+      'Starting again may repeat the confirmed actions in upload.publish (artifact:publish). A host write is listed only after explicit acceptance or a valid reply accepted by a successful step. The list may be incomplete. A missing name proves nothing. Resends, retries and cleanup never use this list.');
     expect(state.writes).toHaveLength(1);
     expect(state.errors).toEqual([]);
   } finally {release(state);}

@@ -68,13 +68,15 @@ struct Route {
     kind: RouteKind,
     alias: String,
     probe: Option<Endpoint>,
+    probe_budget: Duration,
+    allow_tailscale_relay: bool,
 }
 /// Native-only private endpoints/aliases; never Debug/Serialize this input.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Routes {
     name: String,
+    /// In the order of preference, which the inventory parser enforces.
     routes: Vec<Route>,
-    probe_budget: Duration,
 }
 impl Routes {
     pub fn from_inventory(inventory: &Inventory, name: &str) -> Result<Self> {
@@ -90,6 +92,8 @@ impl Routes {
                     kind: RouteKind::Configured,
                     alias: alias.into(),
                     probe: None,
+                    probe_budget: Duration::from_millis(budget),
+                    allow_tailscale_relay: false,
                 });
             }
         } else {
@@ -118,13 +122,30 @@ impl Routes {
                 } else {
                     None
                 };
-                routes.push(Route { kind, alias, probe });
+                let probe_budget = Duration::from_millis(
+                    route
+                        .get("direct_probe_ms")
+                        .or_else(|| host.get("direct_probe_ms"))
+                        .and_then(Value::as_u64)
+                        .unwrap_or(budget),
+                );
+                let allow_tailscale_relay = route
+                    .get("allow_tailscale_relay")
+                    .or_else(|| host.get("allow_tailscale_relay"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                routes.push(Route {
+                    kind,
+                    alias,
+                    probe,
+                    probe_budget,
+                    allow_tailscale_relay,
+                });
             }
         }
         Ok(Self {
             name: name.into(),
             routes,
-            probe_budget: Duration::from_millis(budget),
         })
     }
 }
@@ -152,6 +173,7 @@ pub trait RouteProbe: Sync {
 pub enum TailscalePeer {
     Unknown,
     Idle,
+    Relay,
     Direct,
 }
 pub type PeerFuture<'a> = Pin<Box<dyn Future<Output = TailscalePeer> + Send + 'a>>;
@@ -186,6 +208,15 @@ pub fn tailscale_peer(bytes: &[u8], ip: &str) -> TailscalePeer {
             .is_some_and(|v| !v.trim().is_empty())
     {
         TailscalePeer::Direct
+    } else if peer.get("Online") == Some(&Value::Bool(true))
+        && peer.get("Active") == Some(&Value::Bool(true))
+        && peer.get("CurAddr").is_none_or(|v| v.as_str() == Some(""))
+        && peer
+            .get("Relay")
+            .and_then(Value::as_str)
+            .is_some_and(|v| !v.trim().is_empty())
+    {
+        TailscalePeer::Relay
     } else {
         TailscalePeer::Idle
     }
@@ -626,7 +657,17 @@ impl SelectionRequest {
                 wake.failures = 0;
                 wake.next = None;
             }
-            TailscalePeer::Idle => {
+            TailscalePeer::Relay
+                if self
+                    .routes
+                    .routes
+                    .iter()
+                    .any(|r| r.kind == RouteKind::Direct && r.allow_tailscale_relay) =>
+            {
+                wake.failures = 0;
+                wake.next = None;
+            }
+            TailscalePeer::Idle | TailscalePeer::Relay => {
                 if !wake.active && !wake.next.is_some_and(|next| Instant::now() < next) {
                     wake.active = true;
                     wake.pending = Some(ip.into());
@@ -669,20 +710,23 @@ impl SelectionRequest {
                         .direct(
                             probe,
                             &endpoint.address,
-                            deadline(total, self.routes.probe_budget),
+                            deadline(total, route.probe_budget),
                         )
                         .await;
-                    if peer != TailscalePeer::Direct {
-                        direct_requirement = if peer == TailscalePeer::Idle {
-                            RouteRequirement::DirectNotConfirmed
-                        } else {
-                            RouteRequirement::DirectPeerUnknown
-                        };
+                    if peer != TailscalePeer::Direct
+                        && !(peer == TailscalePeer::Relay && route.allow_tailscale_relay)
+                    {
+                        direct_requirement =
+                            if matches!(peer, TailscalePeer::Idle | TailscalePeer::Relay) {
+                                RouteRequirement::DirectNotConfirmed
+                            } else {
+                                RouteRequirement::DirectPeerUnknown
+                            };
                         return false;
                     }
                     direct_requirement = RouteRequirement::DirectTcpUnreachable;
                     probe
-                        .tcp(endpoint, deadline(total, self.routes.probe_budget))
+                        .tcp(endpoint, deadline(total, route.probe_budget))
                         .await
                 },
                 async {
@@ -690,7 +734,7 @@ impl SelectionRequest {
                     probe
                         .tcp(
                             route.probe.as_ref().unwrap(),
-                            deadline(total, self.routes.probe_budget),
+                            deadline(total, route.probe_budget),
                         )
                         .await
                 }

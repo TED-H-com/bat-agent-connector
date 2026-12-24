@@ -177,7 +177,7 @@ def host_script(operation_id, plan, phase, *, snapshot=None, revision=None):
     # One unconditional helper understands the entire plan/spec/report chain.
     # Keep code readable on the host without consuming legacy intent capacity.
     source = _normalize_host_source(_host_source())
-    script = "python3 -c " + shlex.quote(source) + " " + shlex.quote(arg)
+    script = "python3 -I -S -B -c " + shlex.quote(source) + " " + shlex.quote(arg)
     if len(script.encode()) > 120_000:
         raise OperationError("PM_SNAPSHOT_TOO_LARGE", "The bounded snapshot exceeds the host transport limit", 422)
     return script
@@ -206,6 +206,7 @@ async def _host_call(ctx, plan, phase, *, check, snapshot=None, revision=None):
         raise NeedsAttention(result["error"], "The PM-owned carrier requires review")
     if not isinstance(result.get("result"), dict):
         raise AmbiguousOutcome("PM carrier host returned no result")
+    native_carrier.report_preparation(plan, phase, result["result"])
     return result["result"]
 
 

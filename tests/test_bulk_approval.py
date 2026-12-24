@@ -354,10 +354,14 @@ async def test_legacy_missing_preview_and_readonly_have_no_io_or_raw_fallback(se
     monkeypatch.setenv("BATC_TASK_URL", f"http://127.0.0.1:{port}/rpc")
     monkeypatch.setattr(cli, "load_config", lambda _: d.fleet.config)
     status, out = await api.http(port, "POST", "/rpc", tok=tok,
+        body={"method": "approve_pending", "params": {"host": "h1"}})
+    assert status == 400 and out["error"] == "CONFIRM_REQUIRED"
+    status, out = await api.http(port, "POST", "/rpc", tok=tok,
         body={"method": "approve_pending", "params": {"host": "h1", "confirm": True}})
     assert status == 400 and out["error"] == "BULK_PREVIEW_REQUIRED"
     server, fleet = build_server(d.fleet.config, principal_only=True)
     try:
+        assert "requires confirm=true" in await call(server, "approve_pending", {"host": "h1"})
         assert "BULK_PREVIEW_REQUIRED" in await call(server, "approve_pending", {"host": "h1", "confirm": True})
         code = await asyncio.to_thread(cli.main, ["--read-only", "--json", "approve-pending", "h1", "--confirm",
             "--preview-file", str(tmp_path / "must-not-be-read"), "--selection", "[]"])

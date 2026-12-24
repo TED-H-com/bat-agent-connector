@@ -16,6 +16,7 @@ from . import (
     repository_sync,
     work_items,
 )
+from .agent_kinds import SESSION_KINDS
 from .errors import BatError
 from .github import GitHubAmbiguous
 from .operations import OperationError
@@ -255,7 +256,7 @@ def validate_preview_request(body):
             body['new_work'][field].encode('utf-8')
         except UnicodeError:
             raise _error() from None
-    if (body['agent'] not in ('claude', 'codex') or body['delivery'] not in ('pull_request', 'reviewable_changes')
+    if (body['agent'] not in SESSION_KINDS or body['delivery'] not in ('pull_request', 'reviewable_changes')
             or not _matches(body['expected_source_sha'], r'[0-9a-f]{40}')):
         raise _error()
     if 'model' in body:

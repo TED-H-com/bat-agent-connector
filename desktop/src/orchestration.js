@@ -1,3 +1,5 @@
+import {startDialogReason} from './error-presentation.js';
+import {CODEX_FIRST, SESSION_KINDS, agentOptions, sessionAgents} from './session-agents.js';
 import {skeleton} from './ui/components.js';
 import {operationStatusLabel} from './global-labels.js';
 // Explicit orchestration intents. Accepted recovery only reads the original operation.
@@ -11,8 +13,8 @@ export const orchestrationActions = {relay: 'session.relay', planner: 'fanout.pl
 const scopes = mode => mode === 'relay' ? ['observe', 'operate'] : mode === 'failover' ? ['observe', 'start', 'operate'] : ['observe', 'start'];
 const sessionMode = mode => ['relay', 'failover'].includes(mode);
 const managed = row => row?.api_access === 'managed' && row.provenance === 'connector_managed' &&
-  row.stale === false && row.scope_status === 'current' && ['claude', 'codex'].includes(row.agent_kind);
-const failoverSource = row => managed(row) && row.agent_kind === 'claude' && row.streaming === false &&
+  row.stale === false && row.scope_status === 'current' && SESSION_KINDS.includes(row.agent_kind);
+const failoverSource = row => managed(row) && sessionAgents.get(row.agent_kind)?.failover && row.streaming === false &&
   !row.task_id && Array.isArray(row.relations) && row.relations.length === 0;
 const admissionRefusals = new Set(['TIER_DISABLED', 'START_WORKTREE_REQUIRED', 'FANOUT_CAP']);
 const withinBodyLimit = r => new TextEncoder().encode(JSON.stringify(r)).length <= 200000; // central HTTP bound, including CJK/JSON encoding
@@ -25,7 +27,7 @@ function validRequest(r, mode) {
   if (mode === 'planner') return keys.length === 2 && text(p.message, 12000) && Number.isInteger(p.max_items) && p.max_items >= 1 && p.max_items <= 16;
   if (mode === 'failover') return keys.every(k => ['tail_messages', 'instructions'].includes(k)) && p.tail_messages === 12 &&
     (!('instructions' in p) || text(p.instructions, 4000));
-  return keys.length === 2 && ['claude', 'codex'].includes(p.agent) && Array.isArray(p.plan) && p.plan.length >= 1 && p.plan.length <= 16 &&
+  return keys.length === 2 && SESSION_KINDS.includes(p.agent) && Array.isArray(p.plan) && p.plan.length >= 1 && p.plan.length <= 16 &&
     p.plan.every((v, i) => object(v) && Object.keys(v).length === 3 && v.index === i + 1 && text(v.title, 200) && text(v.prompt, 19000));
 }
 export function orchestrationPanel({h, t, api, caps, guard, ready, errorBox, opStatus, storageKey, mode, context = {}}) {
@@ -35,7 +37,7 @@ export function orchestrationPanel({h, t, api, caps, guard, ready, errorBox, opS
   let saved = {host: typeof raw?.host === 'string' ? raw.host : context.host || '',
     selection: typeof raw?.selection === 'string' ? raw.selection : context.session_id || '',
     message: typeof raw?.message === 'string' ? raw.message : '', queue: raw?.queue === true,
-    agent: raw?.agent === 'claude' ? 'claude' : 'codex', max_items: Number.isInteger(raw?.max_items) ? raw.max_items : 3,
+    agent: typeof raw?.agent === 'string' && raw.agent ? raw.agent : 'codex', max_items: Number.isInteger(raw?.max_items) ? raw.max_items : 3,
     items: Array.isArray(raw?.items) && raw.items.length >= 1 && raw.items.length <= 16 ? raw.items.map(v => ({title: typeof v?.title === 'string' ? v.title : '', prompt: typeof v?.prompt === 'string' ? v.prompt : ''})) : [{title: '', prompt: ''}]};
   if (raw?.intent) {
     const valid = validRequest(raw.intent.request, mode) && text(raw.intent.key, 200);
@@ -46,7 +48,7 @@ export function orchestrationPanel({h, t, api, caps, guard, ready, errorBox, opS
       const r = raw.intent.request;
       Object.assign(saved, {host: r.target.host, selection: r.target.session_id || r.target.workspace,
         message: r.params.message || r.params.instructions || '', queue: r.params.queue === true,
-        max_items: r.params.max_items || 3, agent: r.params.agent || 'codex', items: r.params.plan || saved.items});
+        max_items: r.params.max_items || 3, agent: r.params.agent || saved.agent, items: r.params.plan || saved.items});
     }
   }
   let operation = null, busy = false, submission = null, refreshing = null, readFailed = false, rows = [], selected = null;
@@ -75,7 +77,7 @@ export function orchestrationPanel({h, t, api, caps, guard, ready, errorBox, opS
   if (saved.host && ![...host.options].some(o => o.value === saved.host)) host.append(h('option', {value: saved.host}, saved.host));
   const selection = h('select', {'aria-label': t(sessionMode(mode) ? 'orch_session' : 'start_workspace')});
   const message = h('textarea', {'aria-label': t(mode === 'failover' ? 'orch_instructions' : 'orch_message'), rows: 5, maxlength: mode === 'failover' ? 4000 : 12000});
-  const queue = h('input', {type: 'checkbox'}), agent = h('select', {'aria-label': t('start_agent')}, h('option', {value: 'codex'}, 'Codex'), h('option', {value: 'claude'}, 'Claude'));
+  const queue = h('input', {type: 'checkbox'}), agent = h('select', {'aria-label': t('start_agent')}, ...agentOptions(h, {order: CODEX_FIRST, selected: saved.agent, t}));
   const maximum = h('input', {type: 'number', min: 1, max: 16, 'aria-label': t('orch_max_items')});
   const review = h('input', {type: 'checkbox'}), items = h('div', {'data-orchestration-items': ''});
   const label = (key, input) => h('label', {}, t(key), input);
@@ -214,8 +216,9 @@ export function orchestrationPanel({h, t, api, caps, guard, ready, errorBox, opS
     if (!allowed()) result.append(h('p', {class: 'muted'}, t('orch_unavailable', {scopes: scopes(mode).join(' + ')})));
     if (!saved.intent) return;
     const intent = saved.intent;
+    const reason = startDialogReason(operation, t);
     result.append(h('p', {}, operation ? operation.status === 'waiting_external' ? t('orch_waiting_children') : opStatus(operation) : t(intent.refused ? 'start_refused' : 'start_unknown'), ' ',
-      ...(intent.operation_id ? [h('a', {href: `#/op/${intent.operation_id}`}, t('permissions_details'))] : []), operation?.status_reason ? ` · ${operation.status_reason}` : ''));
+      ...(intent.operation_id ? [h('a', {href: `#/op/${intent.operation_id}`}, t('permissions_details'))] : []), reason ? ` · ${reason}` : ''));
     result.append(h('p', {class: 'muted'}, t('orch_fixed')));
     if (!intent.request || !intent.key) result.append(h('p', {class: 'error'}, t('permissions_damaged')));
     if (!operation) return;

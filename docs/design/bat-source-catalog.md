@@ -121,6 +121,12 @@ the guarantee. Tests use synthetic JSON and temporary
 disk files, never personal BAT stores, credentials or live BAT processes. Linux
 checks are separate from Windows/macOS CI and installed-account/native acceptance.
 
+The Python reader also records, outside the shared listing shape, which listed
+profiles carry a non-empty `sshTarget` (`ProfileCatalog.ssh_routes`); the route
+itself is never kept. The shared vector and the native listing are unchanged.
+A central host that follows its application profile uses this catalog before
+every connection; see [host connections](host-connections.md).
+
 ## Known differences and limits
 
 - Case competition uses each runtime's Unicode lowercase tables. Measurements use

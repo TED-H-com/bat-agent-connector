@@ -12,11 +12,11 @@ export const validSetupHostId = value => /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.tes
 // Guided repository setup accepts the credential-free GitHub forms in config._integrate_url.
 export const validSetupRemoteUrl = value => typeof value === 'string' && !/\s/.test(value) &&
   /^(?:git@github\.com:|ssh:\/\/git@github\.com\/|https:\/\/github\.com\/)[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}(?:\.git)?$/i.test(value);
-const setupDraftFields = ['host', 'url', 'fingerprint', 'profile_id', 'import_profile_id', 'managed_roots', 'ssh_alias',
+const setupDraftFields = ['host', 'url', 'fingerprint', 'profile_id', 'import_profile_id', 'import_local_host', 'managed_roots', 'ssh_alias',
   'repository', 'repository_host', 'workspace_id', 'remote_url', 'verification_project', 'verification_executable',
   'verification_arguments', 'verification_timeout', 'writes', 'orchestrate', 'shared_clone_worktrees',
-  'allow_integrate', 'allow_merge', 'allow_pr_update'];
-const setupFlags = new Set(['writes', 'orchestrate', 'shared_clone_worktrees', 'allow_integrate', 'allow_merge', 'allow_pr_update']);
+  'allow_integrate', 'allow_merge', 'allow_pr_update', 'follow_profile'];
+const setupFlags = new Set(['import_local_host', 'writes', 'orchestrate', 'shared_clone_worktrees', 'allow_integrate', 'allow_merge', 'allow_pr_update', 'follow_profile']);
 const object = value => !!value && typeof value === 'object' && !Array.isArray(value);
 const text = value => typeof value === 'string';
 const digest = value => text(value) && /^[0-9a-f]{64}$/.test(value);
@@ -24,10 +24,11 @@ const strings = value => Array.isArray(value) && value.every(text);
 const commands = value => object(value) && Object.values(value).every(strings);
 const verificationFields = {commands, timeout_s: Number.isInteger};
 const requestFields = {
-  'setup.host': {url: validSetupEndpoint, fingerprint: text, profile_id: text, import_profile_id: text,
+  'setup.host': {url: validSetupEndpoint, fingerprint: text, profile_id: text, import_profile_id: text, import_local_host: value => value === true,
     writes: value => typeof value === 'boolean', orchestrate: value => typeof value === 'boolean',
     shared_clone_worktrees: value => typeof value === 'boolean', managed_roots: strings, ssh_alias: text,
-    git: value => ['ssh', 'local'].includes(value), local_confirmation: value => typeof value === 'boolean', source_digest: digest},
+    git: value => ['ssh', 'local'].includes(value), local_confirmation: value => typeof value === 'boolean', source_digest: digest,
+    follow_profile: value => typeof value === 'boolean'},
   'setup.repository': {host: text, workspace_id: text, remote_url: validSetupRemoteUrl,
     allow_integrate: value => typeof value === 'boolean', allow_merge: value => typeof value === 'boolean', allow_pr_update: value => typeof value === 'boolean'},
   'setup.verification': verificationFields,

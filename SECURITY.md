@@ -12,7 +12,7 @@ connector deliberately exposes a small subset:
 
 | Tier | Default | Channels sent |
 |---|---|---|
-| read | on | `workspace:load`, `claude:get-session-meta/state`, `claude:load-archived`, `claude:list-sessions`, `worktree:status`, `git:status/branch/getRoot`, version/profile/notification reads |
+| read | on | `workspace:load`, `claude:get-session-meta/state`, `claude:remote-history`, `claude:load-archived`, `claude:list-sessions`, `worktree:status`, `git:status/branch/getRoot`, version/profile/notification reads |
 | write | off (`writes = true`) | `claude:send-message`, `claude:client-resume`, `claude:interrupt-turn`, `claude:abort-session`, `claude:resolve-ask-user`, `claude:resolve-permission` |
 | orchestrate | off (`orchestrate = true`, needs writes) | `claude:start-session`, `worktree:create/merge/remove/rehydrate`; when `orchestrate_register_tabs = true`, the tab helper alone sends either `bac:workspace-add-terminal` (on a connection whose handshake negotiated the workspace read and the append) or `workspace:save` (append-only, on every other host) |
 | connection handshake | only after an exact compatible `bac` advertisement | `bac:hello`; never callable through invoke or guard reads, in any tier |

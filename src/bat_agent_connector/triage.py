@@ -15,7 +15,7 @@ import re
 import time
 from typing import Any
 
-from . import confinement, registry
+from . import confinement, live_history, registry
 from .client import BatClient
 from .fleet import Fleet
 from .jev import Jev
@@ -145,6 +145,8 @@ def classify_messages(
             state="working", confidence=0.9, evidence=_evidence_line(newest) if newest else "streaming"
         )
         return out
+    if replies and live_history.preview(replies[-1][0]):
+        return out
     # quota: newest reply, or any reply since the last user prompt with nothing substantive after it
     for idx in range(len(replies) - 1, -1, -1):
         t = replies[idx][1]
@@ -231,19 +233,25 @@ async def session_snapshot(c: BatClient, t: dict, meta: dict | None, tail: int =
     msgs: list[dict] = []
     pending = None
     streaming = bool((meta or {}).get("isStreaming"))
+    history = live_history.History()
     if _state_safe(kind, meta):
-        st = await c.invoke("claude:get-session-state", {"sessionId": t["id"]})
+        history = await live_history.read(
+            c, t["id"], need=lambda h: len(h.rows) < tail,
+            details=lambda h: (m for m in reversed(h.rows[-tail:]) if not is_tool(m)),
+        )
+        st = history.state
         if isinstance(st, dict):
-            msgs = [m for m in st.get("messages") or [] if isinstance(m, dict)]
+            msgs = history.rows
             streaming = streaming or bool(st.get("isStreaming"))
             pending = summarize_pending(st.get("pendingPermission"), "permission") or summarize_pending(
                 st.get("pendingAskUser"), "ask_user"
             )
-    if not msgs:
+    if not msgs and not history.issue:
         r = await c.invoke("claude:load-archived", {"sessionId": t["id"], "offset": 0, "limit": tail})
         if isinstance(r, dict):
             msgs = [m for m in r.get("messages") or [] if isinstance(m, dict)]
-    return {"messages": msgs[-tail:], "pending": pending, "streaming": streaming}
+    recent = history.tail(tail) if history.rows else msgs[-tail:]
+    return {"messages": recent, "pending": pending, "streaming": streaming}
 
 
 async def _host_triage(

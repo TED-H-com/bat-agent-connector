@@ -1,5 +1,5 @@
 // Generated from desktop/src. Run: cd desktop && npm ci && npm run build:browser. Do not edit.
-//#region \0rolldown/runtime.js
+// \0rolldown/runtime.js
 var __defProp = Object.defineProperty;
 var __esmMin = (fn, res, err) => () => {
 	if (err) throw err[0];
@@ -18,8 +18,64 @@ var __exportAll = (all, no_symbols) => {
 	if (!no_symbols) __defProp(target, Symbol.toStringTag, { value: "Module" });
 	return target;
 };
-//#endregion
-//#region src/relative-age.js
+// src/session-agents.js
+var sessionAgents = new Map([
+	["claude", {
+		label: "Claude",
+		mark: "CL",
+		sidecar: true,
+		nativeTurn: true,
+		failover: true
+	}],
+	["codex", {
+		label: "Codex",
+		mark: "CX",
+		nativeTurn: true,
+		nextTurn: true
+	}],
+	["agy", {
+		label: "Antigravity",
+		mark: "AG",
+		sidecar: true,
+		program: true,
+		preview: true
+	}],
+	["grok", {
+		label: "Grok",
+		mark: "GK",
+		sidecar: true,
+		program: true,
+		preview: true
+	}]
+]);
+var SESSION_KINDS = [...sessionAgents.keys()];
+SESSION_KINDS.filter((id) => sessionAgents.get(id).program);
+SESSION_KINDS.filter((id) => sessionAgents.get(id).sidecar);
+SESSION_KINDS.filter((id) => sessionAgents.get(id).nativeTurn);
+var CODEX_FIRST = ["codex", ...SESSION_KINDS.filter((id) => id !== "codex")];
+function agentLabel(id, t) {
+	const agent = sessionAgents.get(id);
+	if (!agent) return id;
+	return t && agent.preview ? t("agent_preview_label", { label: agent.label }) : agent.label;
+}
+function agentOptions(h, { offered = SESSION_KINDS, order = SESSION_KINDS, selected, t } = {}) {
+	const ids = new Set(offered);
+	const known = order.filter((id) => ids.has(id));
+	const unknown = [...ids].filter((id) => typeof id === "string" && id && !sessionAgents.has(id));
+	const options = [...known, ...unknown].map((value) => {
+		const label = agentLabel(value, t);
+		return h("option", {
+			value,
+			"data-agent-label": sessionAgents.has(value) ? label : null
+		}, label);
+	});
+	if (selected && !ids.has(selected)) options.push(h("option", {
+		value: selected,
+		disabled: true
+	}, selected));
+	return options;
+}
+// src/relative-age.js
 function relativeAgeTranslator(locale = "en") {
 	const strings = relativeAgeStrings[String(locale).toLowerCase().startsWith("zh") ? "zh-TW" : "en"];
 	return (key, vars = {}) => (strings[key] ?? key).replace(/\{(\w+)\}/g, (_, name) => String(vars[name] ?? ""));
@@ -57,8 +113,7 @@ var init_relative_age = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/health-fact.js
+// src/health-fact.js
 function healthReadError(reason, error) {
 	return reason === "host_unreachable" && error?.unchangedDeadline === true ? null : error;
 }
@@ -114,8 +169,7 @@ var init_health_fact = __esmMin((() => {
 	init_relative_age();
 	time$2 = (value) => typeof value === "number" && Number.isFinite(value) ? value : typeof value === "string" && value ? Date.parse(value) : NaN;
 }));
-//#endregion
-//#region src/health-summary.js
+// src/health-summary.js
 init_health_fact();
 function healthSummaryContent(projection, { h, t }) {
 	const summary = projection.summary;
@@ -176,8 +230,7 @@ function healthSummaryContent(projection, { h, t }) {
 		}, t("health_checking")) : null
 	].filter(Boolean);
 }
-//#endregion
-//#region src/managed-service.js
+// src/managed-service.js
 async function managedServiceControls(root, { h, t, managedControl, errorBox, guard, onStarted }) {
 	const box = h("section", { "data-managed-service": "" });
 	const facts = h("p", {
@@ -313,8 +366,7 @@ async function managedServiceControls(root, { h, t, managedControl, errorBox, gu
 	}
 	return status;
 }
-//#endregion
-//#region src/startup-role.js
+// src/startup-role.js
 function startupRoleChoice({ h, t, errorBox, snapshot, select }) {
 	let busy = false;
 	const info = h("div", { "aria-live": "polite" });
@@ -357,8 +409,7 @@ function startupRoleChoice({ h, t, errorBox, snapshot, select }) {
 		"aria-labelledby": "startup-role-title"
 	}, h("h2", { id: "startup-role-title" }, t("desktop_role_title")), h("p", {}, t("desktop_role_help")), ...options, info);
 }
-//#endregion
-//#region src/ui/dom.js
+// src/ui/dom.js
 function place(node, method, ...children) {
 	const kept = children.flat(Infinity).filter((child) => child !== null && child !== void 0 && child !== false);
 	node[method](...kept);
@@ -382,12 +433,12 @@ function h$1(tag, attrs = {}, ...children) {
 	}
 	return el;
 }
-//#endregion
-//#region src/operation-audit-strings.js
+// src/operation-audit-strings.js
 var operationAuditStrings;
 var init_operation_audit_strings = __esmMin((() => {
 	operationAuditStrings = {
 		en: {
+			operation_completed_effects: "Starting again may repeat the confirmed actions in {steps}. A host write is listed only after explicit acceptance or a valid reply accepted by a successful step. The list may be incomplete. A missing name proves nothing. Resends, retries and cleanup never use this list.",
 			audit_result_title: "Audit result could not be saved",
 			audit_result_accepted: "This request was accepted. Its audit result could not be written; the original receipt is saved. Do not send it again.",
 			audit_result_error: "The request returned an error. The original error is saved, but its audit result could not be written. Read this operation before deciding what to do next.",
@@ -395,6 +446,7 @@ var init_operation_audit_strings = __esmMin((() => {
 			audit_result_repair: "Check the original operation and repair the audit storage."
 		},
 		"zh-TW": {
+			operation_completed_effects: "重新執行可能會重複步驟 {steps} 中已確認的動作。主機寫入須獲明確確認，或由成功的步驟接受有效回覆，才會列出。清單可能不完整，缺少名稱無法證明動作未發生。重送、重試與清理都不使用這份清單。",
 			audit_result_title: "稽核結果未能儲存",
 			audit_result_accepted: "此請求已被接受，但稽核結果未能寫入；原回執已保留。請勿再次傳送。",
 			audit_result_error: "此請求已回覆錯誤。原錯誤已保留，但稽核結果未能寫入。請先查看此操作，再決定後續處理。",
@@ -403,8 +455,7 @@ var init_operation_audit_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/health-strings.js
+// src/health-strings.js
 var healthStrings;
 var init_health_strings = __esmMin((() => {
 	healthStrings = {
@@ -468,8 +519,7 @@ var init_health_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/session-archive-strings.js
+// src/session-archive-strings.js
 var sessionArchiveStrings;
 var init_session_archive_strings = __esmMin((() => {
 	sessionArchiveStrings = {
@@ -527,8 +577,7 @@ var init_session_archive_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/connection-operation-strings.js
+// src/connection-operation-strings.js
 var connectionOperationStrings;
 var init_connection_operation_strings = __esmMin((() => {
 	connectionOperationStrings = {
@@ -568,8 +617,7 @@ var init_connection_operation_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/setup-observation-strings.js
+// src/setup-observation-strings.js
 var setupObservationStrings;
 var init_setup_observation_strings = __esmMin((() => {
 	setupObservationStrings = {
@@ -619,8 +667,173 @@ var init_setup_observation_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/result-sources-strings.js
+// src/host-source.js
+function hostSourceLine(source, version, acceptedUrl) {
+	if (version !== 1 || !source) return null;
+	if (source.kind === "manual" && source.url) return {
+		key: "setup_source_local",
+		state: "",
+		follow: true,
+		url: source.url,
+		consequence: null
+	};
+	if (source.kind !== "bat_profile") return null;
+	const name = [source.profile_name, source.profile_id].find((value) => typeof value === "string" && value.trim());
+	if (!name) return null;
+	const follow = source.follow === true;
+	const state = typeof source.state === "string" ? source.state : "";
+	if (follow && state === "PROFILE_DRIFT") return {
+		key: "setup_source_new_certificate",
+		name,
+		state,
+		follow,
+		consequence: null
+	};
+	if (follow && !state && source.url && acceptedUrl) try {
+		if (new URL(source.url).href !== new URL(acceptedUrl).href) return {
+			key: "setup_source_moved",
+			name,
+			state,
+			follow,
+			url: source.url,
+			consequence: null
+		};
+	} catch {}
+	if (!state) return {
+		key: follow ? "setup_source_following" : "setup_source_copied",
+		name,
+		state,
+		follow,
+		consequence: null
+	};
+	return {
+		key: PROFILE_SOURCE_STATES.includes(state) ? `setup_source_state_${state}` : "setup_source_state_unknown",
+		name,
+		state,
+		follow,
+		consequence: follow ? "setup_source_consequence_following" : "setup_source_consequence_copied"
+	};
+}
+function hostSourceText(line, t) {
+	if (!line) return "";
+	const first = t(line.key, {
+		name: line.name,
+		url: line.url
+	});
+	if (!line.consequence) return first;
+	return `${first}${first.endsWith("。") ? "" : " "}${t(line.consequence)}`;
+}
+var PROFILE_SOURCE_STATES, followsProfiles, sameFor, directories, indexes, prefixed, en, zh$1, strings$1, hostSourceStrings;
+var init_host_source = __esmMin((() => {
+	PROFILE_SOURCE_STATES = Object.freeze([
+		"DATA_DIRECTORY_UNAVAILABLE",
+		"DATA_DIRECTORY_INVALID",
+		"DATA_DIRECTORY_UNREADABLE",
+		"PROFILE_INDEX_UNAVAILABLE",
+		"PROFILE_INDEX_INVALID",
+		"PROFILE_MISSING",
+		"PROFILE_ROUTE_UNSUPPORTED",
+		"PROFILE_DRIFT"
+	]);
+	followsProfiles = (state) => state?.profile_follow_contract_version === 1;
+	sameFor = (codes, text) => Object.fromEntries(codes.map((code) => [code, text]));
+	directories = [
+		"DATA_DIRECTORY_UNAVAILABLE",
+		"DATA_DIRECTORY_INVALID",
+		"DATA_DIRECTORY_UNREADABLE"
+	];
+	indexes = ["PROFILE_INDEX_UNAVAILABLE", "PROFILE_INDEX_INVALID"];
+	prefixed = (prefix, entries) => Object.fromEntries(Object.entries(entries).map(([code, text]) => [prefix + code, text]));
+	en = {
+		state: {
+			PROFILE_DRIFT: "The BAT connection profile \"{name}\" now has a different address or certificate.",
+			PROFILE_MISSING: "The BAT connection profile \"{name}\" is no longer available or is incomplete.",
+			PROFILE_ROUTE_UNSUPPORTED: "The BAT connection profile \"{name}\" uses an SSH route, which cannot be followed yet.",
+			...sameFor(directories, "The BAT application's data folder cannot be read, so the profile \"{name}\" cannot be checked."),
+			...sameFor(indexes, "The BAT application's profile list cannot be read, so the profile \"{name}\" cannot be checked.")
+		},
+		reason: {
+			PROFILE_DRIFT: "Not connecting because the BAT profile has a different certificate.",
+			PROFILE_MISSING: "Not connecting: the BAT connection profile is no longer available or is incomplete.",
+			PROFILE_ROUTE_UNSUPPORTED: "Not connecting: the BAT connection profile uses an SSH route, which cannot be followed yet.",
+			...sameFor(directories, "Not connecting: the BAT application's data folder cannot be read."),
+			...sameFor(indexes, "Not connecting: the BAT application's profile list cannot be read.")
+		},
+		refusal: {
+			PROFILE_DRIFT: "The BAT profile has a different certificate. Use a new host name to connect.",
+			PROFILE_MISSING: "The BAT connection profile is no longer available or is incomplete, so the host cannot follow it.",
+			PROFILE_ROUTE_UNSUPPORTED: "The BAT connection profile uses an SSH route, which cannot be followed yet.",
+			...sameFor(directories, "The BAT application's data folder cannot be read, so the profile cannot be checked."),
+			...sameFor(indexes, "The BAT application's profile list cannot be read, so the profile cannot be checked.")
+		},
+		other: {
+			setup_source_following: "Follows the BAT connection profile \"{name}\".",
+			setup_source_local: "Connects to BAT on this computer at {url}.",
+			setup_source_moved: "Follows the BAT connection profile \"{name}\" and connects to {url}.",
+			setup_source_new_certificate: "The server in the BAT profile \"{name}\" has a new certificate. This host stays unchanged and keeps its history. To connect with the new certificate, create a new host from this profile.",
+			setup_source_create_host: "Create a new host from this profile",
+			setup_source_copied: "Made from the BAT connection profile \"{name}\"; its address and certificate were copied.",
+			setup_source_state_unknown: "The BAT connection profile \"{name}\" cannot be checked.",
+			setup_source_consequence_following: "This host does not connect until the profile matches again or you import it again.",
+			setup_source_consequence_copied: "This host keeps the copied address and certificate.",
+			setup_follow_profile: "Follow the BAT connection profile",
+			setup_follow_profile_hint: "Use the current address in the profile while the certificate matches.",
+			setup_follow_profile_route: "This profile reaches BAT through an SSH route, which cannot be followed yet.",
+			setup_follow_on: "Following",
+			setup_follow_off: "Not following"
+		}
+	};
+	zh$1 = {
+		state: {
+			PROFILE_DRIFT: "BAT 連線設定檔「{name}」的位址或憑證指紋已變更。",
+			PROFILE_MISSING: "BAT 連線設定檔「{name}」已不存在或資料不完整。",
+			PROFILE_ROUTE_UNSUPPORTED: "BAT 連線設定檔「{name}」使用 SSH 路由，目前還無法跟隨。",
+			...sameFor(directories, "無法讀取 BAT 應用程式的資料資料夾，因此無法檢查設定檔「{name}」。"),
+			...sameFor(indexes, "無法讀取 BAT 應用程式的設定檔清單，因此無法檢查設定檔「{name}」。")
+		},
+		reason: {
+			PROFILE_DRIFT: "未連線，因為 BAT 連線設定檔的憑證指紋已變更。",
+			PROFILE_MISSING: "未連線：BAT 連線設定檔已不存在或資料不完整。",
+			PROFILE_ROUTE_UNSUPPORTED: "未連線：BAT 連線設定檔使用 SSH 路由，目前還無法跟隨。",
+			...sameFor(directories, "未連線：無法讀取 BAT 應用程式的資料資料夾。"),
+			...sameFor(indexes, "未連線：無法讀取 BAT 應用程式的設定檔清單。")
+		},
+		refusal: {
+			PROFILE_DRIFT: "BAT 連線設定檔的憑證指紋已變更。請使用新的主機名稱連線。",
+			PROFILE_MISSING: "BAT 連線設定檔已不存在或資料不完整，因此無法跟隨。",
+			PROFILE_ROUTE_UNSUPPORTED: "BAT 連線設定檔使用 SSH 路由，目前還無法跟隨。",
+			...sameFor(directories, "無法讀取 BAT 應用程式的資料資料夾，因此無法檢查設定檔。"),
+			...sameFor(indexes, "無法讀取 BAT 應用程式的設定檔清單，因此無法檢查設定檔。")
+		},
+		other: {
+			setup_source_following: "跟隨 BAT 連線設定檔「{name}」。",
+			setup_source_local: "透過 {url} 連線到這台電腦上的 BAT。",
+			setup_source_moved: "跟隨 BAT 連線設定檔「{name}」，連線至 {url}。",
+			setup_source_new_certificate: "BAT 連線設定檔「{name}」的伺服器已更換憑證。這台主機會維持原設定並保留歷程。若要用新憑證連線，請從此設定檔建立新主機。",
+			setup_source_create_host: "從此設定檔建立新主機",
+			setup_source_copied: "由 BAT 連線設定檔「{name}」建立，已複製其位址與憑證指紋。",
+			setup_source_state_unknown: "無法檢查 BAT 連線設定檔「{name}」。",
+			setup_source_consequence_following: "在設定檔恢復一致或重新匯入之前，這台主機不會連線。",
+			setup_source_consequence_copied: "這台主機保留已複製的位址與憑證指紋。",
+			setup_follow_profile: "跟隨 BAT 連線設定檔",
+			setup_follow_profile_hint: "憑證指紋相符時，使用設定檔目前的位址連線。",
+			setup_follow_profile_route: "這個設定檔經由 SSH 路由連到 BAT，目前還無法跟隨。",
+			setup_follow_on: "跟隨",
+			setup_follow_off: "不跟隨"
+		}
+	};
+	strings$1 = (copy) => ({
+		...prefixed("setup_source_state_", copy.state),
+		...prefixed("setup_observation_reason_", copy.reason),
+		...prefixed("error_code_", copy.refusal),
+		...copy.other
+	});
+	hostSourceStrings = {
+		en: strings$1(en),
+		"zh-TW": strings$1(zh$1)
+	};
+}));
+// src/result-sources-strings.js
 var resultSourcesStrings;
 var init_result_sources_strings = __esmMin((() => {
 	resultSourcesStrings = {
@@ -638,8 +851,7 @@ var init_result_sources_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/earlier-drafts-strings.js
+// src/earlier-drafts-strings.js
 var earlierDraftStrings;
 var init_earlier_drafts_strings = __esmMin((() => {
 	earlierDraftStrings = {
@@ -1045,8 +1257,7 @@ var init_earlier_drafts_strings = __esmMin((() => {
 		earlierDraftStrings["zh-TW"]["earlier_field_" + name] = zh;
 	}
 }));
-//#endregion
-//#region src/pm-external-history-strings.js
+// src/pm-external-history-strings.js
 var externalHistoryStrings;
 var init_pm_external_history_strings = __esmMin((() => {
 	externalHistoryStrings = {
@@ -1292,8 +1503,7 @@ var init_pm_external_history_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-adopt-start-strings.js
+// src/pm-adopt-start-strings.js
 var adoptStartStrings;
 var init_pm_adopt_start_strings = __esmMin((() => {
 	adoptStartStrings = {
@@ -1395,8 +1605,7 @@ var init_pm_adopt_start_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-work-profile-strings.js
+// src/pm-work-profile-strings.js
 var workProfileStrings;
 var init_pm_work_profile_strings = __esmMin((() => {
 	workProfileStrings = {
@@ -1540,8 +1749,7 @@ var init_pm_work_profile_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/workbench-strings.js
+// src/workbench-strings.js
 var workbenchStrings$1;
 var init_workbench_strings = __esmMin((() => {
 	workbenchStrings$1 = {
@@ -1673,8 +1881,7 @@ var init_workbench_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/work-paths-strings.js
+// src/work-paths-strings.js
 var workPathsStrings;
 var init_work_paths_strings = __esmMin((() => {
 	workPathsStrings = {
@@ -1806,8 +2013,7 @@ var init_work_paths_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/diagnostics-strings.js
+// src/diagnostics-strings.js
 var diagnosticsStrings;
 var init_diagnostics_strings = __esmMin((() => {
 	diagnosticsStrings = {
@@ -2045,8 +2251,7 @@ var init_diagnostics_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-overview-assessment-strings.js
+// src/pm-overview-assessment-strings.js
 var overviewAssessmentStrings;
 var init_pm_overview_assessment_strings = __esmMin((() => {
 	overviewAssessmentStrings = {
@@ -2178,8 +2383,7 @@ var init_pm_overview_assessment_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-overview-strings.js
+// src/pm-overview-strings.js
 var overviewStrings;
 var init_pm_overview_strings = __esmMin((() => {
 	overviewStrings = {
@@ -2319,8 +2523,7 @@ var init_pm_overview_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-schedule-strings.js
+// src/pm-schedule-strings.js
 var scheduleStrings;
 var init_pm_schedule_strings = __esmMin((() => {
 	scheduleStrings = {
@@ -2422,8 +2625,7 @@ var init_pm_schedule_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-work-view-strings.js
+// src/pm-work-view-strings.js
 var workViewStrings;
 var init_pm_work_view_strings = __esmMin((() => {
 	workViewStrings = {
@@ -2623,8 +2825,7 @@ var init_pm_work_view_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/ui/ui-strings.js
+// src/ui/ui-strings.js
 function reasonLabel(t, reason) {
 	return t("ui_reason_" + (Object.hasOwn(reasonLabels, reason) ? reason : "unavailable"));
 }
@@ -3017,6 +3218,12 @@ var init_ui_strings = __esmMin((() => {
 	};
 	for (const lang of ["en", "zh-TW"]) for (const [key, row] of Object.entries(statusVocabulary)) uiStrings[lang]["ui_status_" + key] = row[lang];
 	reasonLabels = Object.freeze({
+		AGENT_NOT_OFFERED: ["Agent or start mode not offered", "未提供代理或啟動方式"],
+		AGENT_TURN_IDS_NOT_OFFERED: ["Host does not provide turn IDs", "主機未提供回合識別碼"],
+		CLAUDE_TURN_IDS_NOT_OFFERED: ["Host does not provide Claude turn IDs", "主機未提供 Claude 回合識別碼"],
+		AGENT_NOT_INSTALLED: ["Agent program not found", "找不到代理程式"],
+		START_SESSION_MISMATCH: ["Unexpected session", "工作階段不符"],
+		CONFINEMENT_UNSUPPORTED: ["Confinement unavailable", "不支援所需隔離"],
 		creator_is_not_assignee: ["Owner not recorded", "尚未記錄負責人"],
 		not_on_current_revision: ["Not on this revision", "不在這個版本"],
 		repository_name_not_stored: ["Repository name was not stored", "沒有儲存儲存庫名稱"],
@@ -3068,7 +3275,6 @@ var init_ui_strings = __esmMin((() => {
 		unsupported_field: ["Unsupported field", "不支援的欄位"],
 		dev_unclassified: ["Dev dependency", "開發用相依"],
 		workflow_step: ["CI step", "CI 步驟"],
-		same_ci_job: ["Same CI job", "同一個 CI 工作"],
 		python_group: ["Python group", "Python 群組"],
 		exact_published_package: ["Published package", "已發布套件"],
 		python_dynamic_dependencies: ["Dynamic dependencies", "動態相依"],
@@ -3134,6 +3340,7 @@ var init_ui_strings = __esmMin((() => {
 		incomplete: ["Sources incomplete", "來源不完整"],
 		not_assessed: ["Not assessed", "未評估"],
 		unknown: ["Unknown", "未知"],
+		configured_host_local_files_only: ["Connected host-local files", "已連接的各主機本機檔案"],
 		configured_local_files_only: ["Connected local files", "已連接的本機檔案"],
 		insufficient_evidence: ["Not enough evidence", "證據不足"],
 		binding_changed: ["Binding changed", "綁定已變更"],
@@ -3146,8 +3353,7 @@ var init_ui_strings = __esmMin((() => {
 		uiStrings["zh-TW"]["ui_reason_" + reason] = labels[1];
 	}
 }));
-//#endregion
-//#region src/board-github-strings.js
+// src/board-github-strings.js
 var boardGitHubStrings;
 var init_board_github_strings = __esmMin((() => {
 	boardGitHubStrings = {
@@ -3241,8 +3447,7 @@ var init_board_github_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/global-strings.js
+// src/global-strings.js
 var globalStrings;
 var init_global_strings = __esmMin((() => {
 	init_board_github_strings();
@@ -3679,8 +3884,7 @@ var init_global_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-ahp-observer-strings.js
+// src/pm-ahp-observer-strings.js
 var ahpObserverStrings;
 var init_pm_ahp_observer_strings = __esmMin((() => {
 	ahpObserverStrings = {
@@ -3796,8 +4000,7 @@ var init_pm_ahp_observer_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-maintenance-repairs-strings.js
+// src/pm-maintenance-repairs-strings.js
 var pmMaintenanceRepairsStrings;
 var init_pm_maintenance_repairs_strings = __esmMin((() => {
 	pmMaintenanceRepairsStrings = {
@@ -4031,8 +4234,7 @@ var init_pm_maintenance_repairs_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-quality-reviews-strings.js
+// src/pm-quality-reviews-strings.js
 var pmQualityReviewsStrings;
 var init_pm_quality_reviews_strings = __esmMin((() => {
 	pmQualityReviewsStrings = {
@@ -4290,8 +4492,7 @@ var init_pm_quality_reviews_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-quality-projection-strings.js
+// src/pm-quality-projection-strings.js
 var qualityProjectionStrings;
 var init_pm_quality_projection_strings = __esmMin((() => {
 	qualityProjectionStrings = {
@@ -4369,8 +4570,7 @@ var init_pm_quality_projection_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-work-deliveries-strings.js
+// src/pm-work-deliveries-strings.js
 var workDeliveryStrings;
 var init_pm_work_deliveries_strings = __esmMin((() => {
 	workDeliveryStrings = {
@@ -4494,8 +4694,7 @@ var init_pm_work_deliveries_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-work-batches-strings.js
+// src/pm-work-batches-strings.js
 var pmWorkBatchesStrings;
 var init_pm_work_batches_strings = __esmMin((() => {
 	pmWorkBatchesStrings = {
@@ -4691,8 +4890,7 @@ var init_pm_work_batches_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-maintenance-findings-strings.js
+// src/pm-maintenance-findings-strings.js
 var maintenanceFindingStrings;
 var init_pm_maintenance_findings_strings = __esmMin((() => {
 	maintenanceFindingStrings = {
@@ -4782,8 +4980,7 @@ var init_pm_maintenance_findings_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/ui/finding-name.js
+// src/ui/finding-name.js
 function plain(value) {
 	return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
@@ -4934,8 +5131,7 @@ var init_finding_name = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-maintenance-review-strings.js
+// src/pm-maintenance-review-strings.js
 var rows$1, maintenanceReviewStrings;
 var init_pm_maintenance_review_strings = __esmMin((() => {
 	rows$1 = {
@@ -5150,8 +5346,7 @@ var init_pm_maintenance_review_strings = __esmMin((() => {
 	};
 	maintenanceReviewStrings = Object.fromEntries(["en", "zh-TW"].map((locale, index) => [locale, Object.fromEntries(Object.entries(rows$1).map(([key, value]) => ["pmrv_" + key, value[index]]))]));
 }));
-//#endregion
-//#region src/pm-spec-materialization-strings.js
+// src/pm-spec-materialization-strings.js
 var rows, pmSpecMaterializationStrings;
 var init_pm_spec_materialization_strings = __esmMin((() => {
 	rows = {
@@ -5189,8 +5384,7 @@ var init_pm_spec_materialization_strings = __esmMin((() => {
 	};
 	pmSpecMaterializationStrings = Object.fromEntries(["en", "zh-TW"].map((locale, index) => [locale, Object.fromEntries(Object.entries(rows).map(([key, value]) => ["psm_" + key, value[index]]))]));
 }));
-//#endregion
-//#region src/pm-maintenance-checks-strings.js
+// src/pm-maintenance-checks-strings.js
 var maintenanceCheckStrings;
 var init_pm_maintenance_checks_strings = __esmMin((() => {
 	maintenanceCheckStrings = {
@@ -5318,8 +5512,7 @@ var init_pm_maintenance_checks_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-maintenance-observation-strings.js
+// src/pm-maintenance-observation-strings.js
 var maintenanceObservationStrings;
 var init_pm_maintenance_observation_strings = __esmMin((() => {
 	maintenanceObservationStrings = {
@@ -5477,8 +5670,7 @@ var init_pm_maintenance_observation_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-maintenance-policy-strings.js
+// src/pm-maintenance-policy-strings.js
 var pmMaintenancePolicyStrings;
 var init_pm_maintenance_policy_strings = __esmMin((() => {
 	pmMaintenancePolicyStrings = {
@@ -5698,8 +5890,7 @@ var init_pm_maintenance_policy_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-release-baseline-strings.js
+// src/pm-release-baseline-strings.js
 var pmReleaseBaselineStrings;
 var init_pm_release_baseline_strings = __esmMin((() => {
 	pmReleaseBaselineStrings = {
@@ -5839,8 +6030,7 @@ var init_pm_release_baseline_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-dependencies-strings.js
+// src/pm-dependencies-strings.js
 var dependencyStrings;
 var init_pm_dependencies_strings = __esmMin((() => {
 	dependencyStrings = {
@@ -6102,8 +6292,7 @@ var init_pm_dependencies_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-package-handoff-strings.js
+// src/pm-package-handoff-strings.js
 var pmPackageHandoffStrings;
 var init_pm_package_handoff_strings = __esmMin((() => {
 	pmPackageHandoffStrings = {
@@ -6133,7 +6322,9 @@ var init_pm_package_handoff_strings = __esmMin((() => {
 			ph_rationale: "Why use this implementation base?",
 			ph_prompt: "Instructions for this implementation",
 			ph_agent: "Agent",
-			ph_agent_help: "Choose Claude or Codex. The start is checked when you submit; a listed choice is not proof the destination is ready.",
+			ph_agent_help: "Choose a session agent. Connector checks the destination when you submit. Batches and maintenance repairs with Claude, Antigravity or Grok require a host that provides turn IDs for that agent.",
+			ph_batch_unknown_turn_ids: "The host has not yet confirmed turn IDs for this agent. Review the base again or choose Codex for a batch or repair.",
+			ph_batch_no_turn_ids: "This host does not provide turn IDs for this agent. Start a single session or choose Codex for a batch or repair.",
 			ph_options: "Session options",
 			ph_start: "Start implementation",
 			ph_sources: "Fixed versions and original sources",
@@ -6177,7 +6368,9 @@ var init_pm_package_handoff_strings = __esmMin((() => {
 			ph_rationale: "為何使用這個實作基底？",
 			ph_prompt: "這次實作的指示",
 			ph_agent: "代理",
-			ph_agent_help: "選擇 Claude 或 Codex。送出時會核對能否啟動；選單上的選項不代表目的地已就緒。",
+			ph_agent_help: "選擇工作階段代理。送出時會核對目的地能否啟動。批次執行與維護修復選用 Claude、Antigravity 或 Grok 時，主機需提供該代理的回合識別碼。",
+			ph_batch_unknown_turn_ids: "尚未確認主機是否提供此代理的回合識別碼。請重新核對基底，或為批次執行與維護修復改選 Codex。",
+			ph_batch_no_turn_ids: "這台主機未提供此代理的回合識別碼。可啟動單一工作階段，或為批次執行與維護修復改選 Codex。",
 			ph_options: "工作階段選項",
 			ph_start: "開始實作",
 			ph_sources: "固定版本與原始來源",
@@ -6197,8 +6390,7 @@ var init_pm_package_handoff_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-discussions-strings.js
+// src/pm-discussions-strings.js
 var discussionStrings;
 var init_pm_discussions_strings = __esmMin((() => {
 	discussionStrings = {
@@ -6516,8 +6708,7 @@ var init_pm_discussions_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-effective-route-strings.js
+// src/pm-effective-route-strings.js
 var pmEffectiveRouteStrings;
 var init_pm_effective_route_strings = __esmMin((() => {
 	pmEffectiveRouteStrings = {
@@ -6545,8 +6736,7 @@ var init_pm_effective_route_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-resources-strings.js
+// src/pm-resources-strings.js
 var resourceStrings;
 var init_pm_resources_strings = __esmMin((() => {
 	resourceStrings = {
@@ -6569,7 +6759,7 @@ var init_pm_resources_strings = __esmMin((() => {
 			res_empty: "No usage sources are connected to this workspace.",
 			res_no_match: "No sources match this filter.",
 			res_unknown: "Unknown",
-			res_local: "Connector host · local files",
+			res_local: "Configured hosts · local files",
 			res_observations: "Usage observations",
 			res_calls: "Messages",
 			res_current: "Up to date",
@@ -6593,8 +6783,8 @@ var init_pm_resources_strings = __esmMin((() => {
 			res_partial: "{count} observed · incomplete coverage",
 			res_codex_units: "Input includes cache; output includes reasoning. Total adds input and output once. Model context records describe the requested model.",
 			res_claude_units: "Input excludes cache. Total adds input, cache read, cache write and output once. Repeated fragments of one message are counted once.",
-			res_scope: "Only explicitly connected local files are included. These observations do not establish complete project cost, execution capacity or accepted delivery performance.",
-			res_setup: "A Connector administrator can connect a versioned CLI source to this workspace. Other hosts and unconnected sessions are outside this view.",
+			res_scope: "Only explicitly connected host-local files are included. These observations do not establish complete project cost, execution capacity or accepted delivery performance.",
+			res_setup: "A Connector administrator can connect a versioned CLI source to this workspace. Unconnected hosts and sessions are outside this view.",
 			res_forecast: "Remaining usage estimate: insufficient comparable accepted-work evidence.",
 			res_quota_unknown: "No current quota balance was provided.",
 			res_quota_scope: "Pools use explicit operator bindings. Each limit is shown once; balances are never added. Reports expire after five minutes or at reset.",
@@ -6670,7 +6860,7 @@ var init_pm_resources_strings = __esmMin((() => {
 			res_empty: "此工作區尚未連接用量來源。",
 			res_no_match: "沒有符合篩選條件的來源。",
 			res_unknown: "未知",
-			res_local: "Connector 主機 · 本機檔案",
+			res_local: "已設定的主機 · 本機檔案",
 			res_observations: "用量觀測筆數",
 			res_calls: "訊息數",
 			res_current: "最新",
@@ -6694,8 +6884,8 @@ var init_pm_resources_strings = __esmMin((() => {
 			res_partial: "已觀測 {count}・涵蓋不完整",
 			res_codex_units: "輸入已包含快取，輸出已包含推理；總量僅將輸入與輸出各加一次。模型脈絡紀錄代表要求的模型。",
 			res_claude_units: "輸入不含快取；總量將輸入、快取讀取、快取寫入與輸出各加一次。同一訊息的重複片段只計一次。",
-			res_scope: "只涵蓋已明確連接的本機檔案。這些觀測尚不能代表完整專案成本、執行容量或已驗收交付表現。",
-			res_setup: "Connector 管理者可將具名版本的 CLI 來源連接到此工作區。其他主機與未連接的工作階段不在此頁涵蓋範圍。",
+			res_scope: "只涵蓋已明確連接的各主機本機檔案。這些觀測尚不能代表完整專案成本、執行容量或已驗收交付表現。",
+			res_setup: "Connector 管理者可將具名版本的 CLI 來源連接到此工作區。未連接的主機與工作階段不在此頁涵蓋範圍。",
 			res_forecast: "剩餘耗量預估：可比較的已驗收工作證據不足。",
 			res_quota_unknown: "來源未提供目前可用的配額餘額。",
 			res_quota_scope: "配額池依管理者明確綁定，各限制只顯示一次，不相加餘額。回報超過五分鐘或到達重設時間即失效。",
@@ -6754,8 +6944,7 @@ var init_pm_resources_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-workbench-strings.js
+// src/pm-workbench-strings.js
 var workbenchStrings;
 var init_pm_workbench_strings = __esmMin((() => {
 	workbenchStrings = {
@@ -6939,8 +7128,7 @@ var init_pm_workbench_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-plan-proposal-strings.js
+// src/pm-plan-proposal-strings.js
 var pmPlanProposalStrings;
 var init_pm_plan_proposal_strings = __esmMin((() => {
 	pmPlanProposalStrings = {
@@ -7088,8 +7276,7 @@ var init_pm_plan_proposal_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-context-bundle-strings.js
+// src/pm-context-bundle-strings.js
 var pmContextBundleStrings;
 var init_pm_context_bundle_strings = __esmMin((() => {
 	pmContextBundleStrings = {
@@ -7141,8 +7328,7 @@ var init_pm_context_bundle_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-governance-strings.js
+// src/pm-governance-strings.js
 function panelActorLabel(t, actor) {
 	return [
 		"owner",
@@ -7396,8 +7582,7 @@ var init_pm_governance_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-lifecycle-strings.js
+// src/pm-lifecycle-strings.js
 var pmLifecycleStrings;
 var init_pm_lifecycle_strings = __esmMin((() => {
 	init_ui_strings();
@@ -7498,8 +7683,7 @@ var init_pm_lifecycle_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-issue-strings.js
+// src/pm-issue-strings.js
 var pmIssueStrings;
 var init_pm_issue_strings = __esmMin((() => {
 	pmIssueStrings = {
@@ -7571,8 +7755,7 @@ var init_pm_issue_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-register-strings.js
+// src/pm-register-strings.js
 var pmRegisterStrings;
 var init_pm_register_strings = __esmMin((() => {
 	pmRegisterStrings = {
@@ -7832,8 +8015,7 @@ var init_pm_register_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-spec-sources-strings.js
+// src/pm-spec-sources-strings.js
 function specSourceText(t, key, values = {}) {
 	const supplied = t(key, values);
 	if (supplied !== key) return supplied;
@@ -7957,8 +8139,7 @@ var init_pm_spec_sources_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-follow-up-strings.js
+// src/pm-follow-up-strings.js
 var pmFollowUpStrings;
 var init_pm_follow_up_strings = __esmMin((() => {
 	init_pm_governance_strings();
@@ -8227,8 +8408,7 @@ var init_pm_follow_up_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-follow-up-analysis-strings.js
+// src/pm-follow-up-analysis-strings.js
 var followUpAnalysisStrings;
 var init_pm_follow_up_analysis_strings = __esmMin((() => {
 	init_pm_governance_strings();
@@ -8347,8 +8527,7 @@ var init_pm_follow_up_analysis_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-brief-export-strings.js
+// src/pm-brief-export-strings.js
 var briefExportStrings;
 var init_pm_brief_export_strings = __esmMin((() => {
 	briefExportStrings = {
@@ -8402,8 +8581,7 @@ var init_pm_brief_export_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-work-packages-strings.js
+// src/pm-work-packages-strings.js
 var workPackageStrings;
 var init_pm_work_packages_strings = __esmMin((() => {
 	workPackageStrings = {
@@ -8613,8 +8791,7 @@ var init_pm_work_packages_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-sprint-strings.js
+// src/pm-sprint-strings.js
 var pmSprintStrings;
 var init_pm_sprint_strings = __esmMin((() => {
 	pmSprintStrings = {
@@ -8824,8 +9001,7 @@ var init_pm_sprint_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-kanban-strings.js
+// src/pm-kanban-strings.js
 var pmKanbanStrings;
 var init_pm_kanban_strings = __esmMin((() => {
 	pmKanbanStrings = {
@@ -9109,8 +9285,7 @@ var init_pm_kanban_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-meetings-strings.js
+// src/pm-meetings-strings.js
 var pmMeetingStrings;
 var init_pm_meetings_strings = __esmMin((() => {
 	init_pm_governance_strings();
@@ -9457,8 +9632,7 @@ var init_pm_meetings_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-strings.js
+// src/pm-strings.js
 var pmStrings;
 var init_pm_strings = __esmMin((() => {
 	init_pm_discussions_strings();
@@ -10266,8 +10440,7 @@ var init_pm_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/instruction-receipts-strings.js
+// src/instruction-receipts-strings.js
 var instructionReceiptStrings;
 var init_instruction_receipts_strings = __esmMin((() => {
 	instructionReceiptStrings = {
@@ -10309,8 +10482,7 @@ var init_instruction_receipts_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/create-record-strings.js
+// src/create-record-strings.js
 var createRecordStrings;
 var init_create_record_strings = __esmMin((() => {
 	createRecordStrings = {
@@ -10318,8 +10490,7 @@ var init_create_record_strings = __esmMin((() => {
 		"zh-TW": { create_project: "新增專案" }
 	};
 }));
-//#endregion
-//#region src/pm-work-start-strings.js
+// src/pm-work-start-strings.js
 var workStartStrings;
 var init_pm_work_start_strings = __esmMin((() => {
 	workStartStrings = {
@@ -10485,8 +10656,7 @@ var init_pm_work_start_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-work-result-strings.js
+// src/pm-work-result-strings.js
 var workResultStrings;
 var init_pm_work_result_strings = __esmMin((() => {
 	workResultStrings = {
@@ -10606,10 +10776,8 @@ var init_pm_work_result_strings = __esmMin((() => {
 			wres_uncommitted_changes: "未提交的修改：{n}",
 			wres_uncommitted_unknown: "未知：BAT 無法證明工作樹沒有未提交的修改。",
 			wres_status_unavailable: "不可用",
-			wres_reason_session_not_found: "找不到工作階段。",
 			wres_reason_transcript_truncated_by_size: "對話記錄因大小限制已截斷。",
 			wres_reason_archived_messages_omitted: "已略過封存的訊息。",
-			wres_reason_parse_error: "解析工作階段資料失敗。",
 			wres_reason_session_not_started_yet: "工作階段尚未開始。",
 			wres_reason_start_outcome_uncertain: "啟動結果尚未確定。",
 			wres_reason_turn_slice_bounded: "回合切片受到筆數上限限制。",
@@ -10661,7 +10829,6 @@ var init_pm_work_result_strings = __esmMin((() => {
 			wres_diff_not_found: "此 commit 或檔案已不在本嘗試的範圍內。請重新讀取目前修改。",
 			wres_uncommitted_no_diff: "BAT 不提供未提交檔案的差異。",
 			wres_reason_uncommitted_diff_not_supported_by_bat: "BAT 不提供未提交檔案的差異。",
-			wres_reason_changeset_file_limit_exceeded: "變更檔案數超出上限。",
 			error_code_PM_DIFF_NOT_FOUND: "此 commit 或檔案已不在本嘗試的範圍內。請重新讀取目前修改。",
 			error_code_PM_DIFF_UNAVAILABLE: "無法自 BAT 讀取工作樹差異。"
 		},
@@ -10781,10 +10948,8 @@ var init_pm_work_result_strings = __esmMin((() => {
 			wres_uncommitted_changes: "Uncommitted changes: {n}",
 			wres_uncommitted_unknown: "Unknown: BAT cannot prove the working tree has no uncommitted changes.",
 			wres_status_unavailable: "Unavailable",
-			wres_reason_session_not_found: "The session was not found.",
 			wres_reason_transcript_truncated_by_size: "The transcript was truncated due to size limits.",
 			wres_reason_archived_messages_omitted: "Archived messages were omitted.",
-			wres_reason_parse_error: "Failed to parse session data.",
 			wres_reason_session_not_started_yet: "The session has not started yet.",
 			wres_reason_start_outcome_uncertain: "The start outcome is uncertain.",
 			wres_reason_turn_slice_bounded: "The turn slice was bounded by item limits.",
@@ -10836,14 +11001,12 @@ var init_pm_work_result_strings = __esmMin((() => {
 			wres_diff_not_found: "This commit or file is no longer in this attempt's range. Read current changes again.",
 			wres_uncommitted_no_diff: "BAT does not show diffs of uncommitted files.",
 			wres_reason_uncommitted_diff_not_supported_by_bat: "BAT does not show diffs of uncommitted files.",
-			wres_reason_changeset_file_limit_exceeded: "Changeset exceeded file limit.",
 			error_code_PM_DIFF_NOT_FOUND: "This commit or file is no longer in this attempt's range. Read current changes again.",
 			error_code_PM_DIFF_UNAVAILABLE: "Worktree diff could not be read from BAT."
 		}
 	};
 }));
-//#endregion
-//#region src/pm-work-follow-up-strings.js
+// src/pm-work-follow-up-strings.js
 var workFollowUpStrings;
 var init_pm_work_follow_up_strings = __esmMin((() => {
 	workFollowUpStrings = {
@@ -10981,8 +11144,7 @@ var init_pm_work_follow_up_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/pm-work-publish-strings.js
+// src/pm-work-publish-strings.js
 var workPublishStrings;
 var init_pm_work_publish_strings = __esmMin((() => {
 	workPublishStrings = {
@@ -11104,8 +11266,7 @@ var init_pm_work_publish_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/fleet-strings.js
+// src/fleet-strings.js
 var FLEET_STRINGS;
 var init_fleet_strings = __esmMin((() => {
 	FLEET_STRINGS = {
@@ -11229,8 +11390,7 @@ var init_fleet_strings = __esmMin((() => {
 		}
 	};
 }));
-//#endregion
-//#region src/i18n.js
+// src/i18n.js
 function detectLocale(language = globalThis.navigator?.language || "en") {
 	return /^zh-(?:tw|hk|mo|hant)(?:-|$)/i.test(language) ? "zh-TW" : "en";
 }
@@ -11259,6 +11419,7 @@ var init_i18n = __esmMin((() => {
 	init_session_archive_strings();
 	init_connection_operation_strings();
 	init_setup_observation_strings();
+	init_host_source();
 	init_relative_age();
 	init_result_sources_strings();
 	init_earlier_drafts_strings();
@@ -11348,6 +11509,7 @@ var init_i18n = __esmMin((() => {
 			...relativeAgeStrings["zh-TW"],
 			...healthStrings["zh-TW"],
 			...setupObservationStrings["zh-TW"],
+			...hostSourceStrings["zh-TW"],
 			...FLEET_STRINGS["zh-TW"],
 			...workbenchStrings$1["zh-TW"],
 			...resultSourcesStrings["zh-TW"],
@@ -11448,6 +11610,55 @@ var init_i18n = __esmMin((() => {
 			setup_view_sessions: "查看工作階段",
 			error_generic: "無法完成此要求，請查看詳細資料。",
 			error_generic_short: "無法完成此要求。",
+			error_code_AGENT_NOT_OFFERED: "這台主機未提供所選的代理或啟動方式。未送出啟動要求。",
+			error_code_AGENT_TURN_IDS_NOT_OFFERED: "這台主機未提供此代理的回合識別碼，批次執行與維護修復需要這項資訊。未送出啟動要求。可將工作包當作單一工作階段啟動，或改選 Codex。",
+			error_code_CLAUDE_TURN_IDS_NOT_OFFERED: "這台主機未提供 Claude 工作階段的回合識別碼，批次執行與維護修復需要這項資訊。未送出啟動要求。可將工作包當作單一工作階段啟動，或改選 Codex。",
+			error_code_AGENT_NOT_INSTALLED: "這台主機尚未安裝所選的代理，或找不到執行檔。未送出啟動要求。",
+			error_code_START_SESSION_MISMATCH: "主機回報的工作階段與要求不符。已保留工作階段，未送出指示。請查看原始操作。",
+			error_code_CONFINEMENT_UNSUPPORTED: "這台主機無法提供此工作階段所需的隔離。以隔離模式啟動 Antigravity 或 Grok 需要 Connector 已驗證的主機帳號；接替的工作階段也必須保留前一個工作階段的受保護資料夾。",
+			error_code_CONFINEMENT_MISMATCH: "工作階段的權限設定與記錄的隔離設定不符，Connector 已停止處理。請先查看原始操作。",
+			error_code_CONFINEMENT_START_UNSETTLED: "Connector 目前無法確認此工作階段先前的啟動結果。請查看原始操作的結果，不要重新啟動。",
+			error_code_CONFINEMENT_RAISE_REFUSED: "此工作階段處於隔離模式，無法放寬權限，已拒絕這項變更。請維持目前的權限。",
+			error_code_CONFINEMENT_EVIDENCE_MISSING: "此隔離工作階段缺少原始的權限政策，無法恢復執行。請啟動新的工作階段繼續作業。",
+			error_code_HOST_ACCOUNT_UNVERIFIED: "Connector 無法驗證此工作階段要使用的主機帳號，未送出啟動要求。請檢查這台主機的主機帳號設定後再試。",
+			error_code_SESSION_RETIRED: "此工作階段代號已在主機上停用，請改為啟動新的工作階段。",
+			error_code_START_IN_PROGRESS: "另一個要求正在啟動此工作階段。請稍後查看結果，不要重新啟動。",
+			error_code_START_NOT_SENT: "此次啟動有一個步驟未送到主機。重新啟動前，請檢查連線並查看原始操作。",
+			error_code_FAILOVER_SUCCESSOR_MISMATCH: "主機回報的接續工作階段與容錯轉移要求不符。繼續之前，請先查看原始操作。",
+			error_code_PERMISSIONS_HOST_POLICY: "這台主機的政策不允許「全部允許」模式，已拒絕這項變更。請維持目前的權限模式。",
+			error_code_PERMISSIONS_AGENT_UNSUPPORTED: "Connector 無法變更此工作階段代理的權限，已拒絕這項變更。如有需要，請在 BAT 中變更。",
+			error_code_PERMISSIONS_UNLOADED: "工作階段未在主機上載入，未送出權限變更。請先在 BAT 中載入工作階段，再送出新的變更。",
+			error_code_PERMISSIONS_STREAMING: "工作階段仍在回應中，已拒絕權限變更。請等它閒置後，再送出新的變更。",
+			error_code_PERMISSIONS_IDLE_UNPROVEN: "Connector 無法確認工作階段已閒置，已拒絕權限變更。請等工作階段閒置後，再送出新的變更。",
+			error_code_PERMISSIONS_PENDING: "此工作階段先前的權限變更尚未完成。請先查看該操作，再進行其他變更。",
+			error_code_PERMISSIONS_ACK_UNPROVEN: "主機未確認權限變更的每個部分。繼續之前，請查看原始操作中已確認的部分。",
+			error_code_PERMISSIONS_NOT_SENT: "權限變更未送到主機。連線恢復後，請送出新的變更。",
+			error_code_TASK_BINDING_MISMATCH: "此要求受理後，工作階段或控制它的任務已變更。提出新要求前，請先查看工作階段與原始操作。",
+			error_code_TASK_COMMAND_MISSING: "找不到此要求原始任務指令的紀錄。繼續之前，請先查看原始操作。",
+			error_code_BULK_BINDING_CHANGED: "審閱核准請求後，工作階段已變更，已拒絕這項核准。請重新審閱待核准請求。",
+			error_code_RELAY_NOT_SENT: "訊息未送到工作階段。請檢查連線後，再送出新的要求。",
+			error_code_BULK_NOT_SENT: "回覆未送到工作階段。請檢查連線後，再送出新的要求。",
+			error_code_FAILOVER_NOT_SENT: "容錯轉移要求未送到主機。重試前，請檢查連線並查看原始操作。",
+			error_code_FAILOVER_HANDOFF_NOT_SENT: "交接內容未送到接續工作階段。原始操作須通過檢查後才能繼續，請查看原始操作。",
+			error_code_FANOUT_STOP_NOT_SENT: "未送出停止規劃者的要求，已保留規劃者工作階段供審閱。請先審閱後再繼續。",
+			error_code_MERGE_NOT_SENT: "合併要求未送到主機。重試前，請檢查連線並查看原始操作。",
+			error_code_TASK_CLEANUP_STOP_NOT_SENT: "停止任務工作階段的要求在送出前遭拒。重試前，請先查看整理操作。",
+			error_code_GRANT_REQUIRED: "資源政策未授權這項變更，已拒絕。請查看原始操作。",
+			error_code_GRANT_MISMATCH: "資源政策的授權不涵蓋這項變更，已拒絕。請查看原始操作。",
+			error_code_CONTROLLER_OWNER_UNPROVEN: "Connector 無法證明此資源由它控制，已拒絕這項變更。請查看原始操作。",
+			error_code_BINDING_MISMATCH: "主機回報的工作階段資料夾與 Connector 的紀錄不符，已拒絕這項變更。請在 BAT 中檢查工作階段。",
+			error_code_MANUAL_READ_ONLY: "此工作階段是在 BAT 中建立，不是由 Connector 建立，因此 Connector 只會讀取。請在 BAT 中進行這項變更。",
+			error_code_UNKNOWN_READ_ONLY: "Connector 無法證明此工作階段由它建立，已拒絕這項變更。請在 BAT 中檢查工作階段。",
+			error_code_WORKDIR_NOT_MANAGED: "此資料夾不由 Connector 管理，已拒絕這項變更。請在 BAT 中處理。",
+			error_code_NOT_A_BAT_WORKTREE: "無法確認此工作階段的工作樹是 BAT 工作樹，已拒絕 BAT 工作樹操作。請在 BAT 中檢查工作樹。",
+			error_code_WORKDIR_MISSING: "無法在主機上讀取工作階段的資料夾，已拒絕這項變更。請確認資料夾仍然存在。",
+			error_code_DESTINATION_MANUAL: "此位置不是 Connector 管理的資料夾，Connector 不會在其中作業。請改用受管目錄或新的工作樹。",
+			error_code_DESTINATION_UNKNOWN: "Connector 無法確認此位置屬於它，已拒絕這項變更。請查看原始操作。",
+			error_code_TIER_DISABLED: "這台主機的 write／orchestrate tier 未啟用，因此不允許此操作。請先為主機啟用所需的 tier，再試一次。",
+			error_code_PR_CLOSED: "此 PR 已非開啟狀態，已拒絕這項變更。請選擇仍開啟的 PR。",
+			error_code_PR_HEAD_IN_FORK: "此 PR 的分支位於其他儲存庫，Connector 無法推送到該分支。請選擇分支位於同一儲存庫的 PR。",
+			error_code_TARGET_REF_FORBIDDEN: "目標分支是基底、預設或受保護的分支，Connector 不會推送到該分支。請改用分支未受保護的 PR。",
+			error_code_INTERNAL_PUSH_SHAPE: "Connector 無法準備有效的推送：需要完整的 commit ID 與有效的分支名稱。請查看原始操作。",
 			error_code_CHECKPOINT_STAGING_RETAINED: "先前的嘗試可能留下未完成的副本，目前已保留。",
 			error_code_CHECKPOINT_DESTINATION_APPEARED: "準備副本時，目的地已出現；兩個路徑都已保留。",
 			checkpoint_retained_path: "保留的副本",
@@ -11489,7 +11700,6 @@ var init_i18n = __esmMin((() => {
 			error_code_SETUP_PROBE_FAILED: "連線驗證失敗，請核對憑證指紋、登入狀態與連線位址。",
 			error_code_NOT_FOUND: "找不到這筆資料，請重新整理。",
 			error_code_VERSION_CONFLICT: "資料版本已變更，請重新整理後再試。",
-			error_code_SOURCE_TOO_LARGE: "來源資料過大，請縮小範圍後再試。",
 			error_code_NETWORK_ERROR: "連線中斷，請檢查網路後查回原請求。",
 			error_code_TIMEOUT: "連線逾時，請查回原請求。",
 			error_code_CENTRAL_OFFLINE: "Connector 離線，請恢復連線後再試。",
@@ -11527,6 +11737,10 @@ var init_i18n = __esmMin((() => {
 			setup_review_unset: "未設定",
 			setup_review_yes: "允許",
 			setup_review_no: "不允許",
+			setup_local_host: "這台電腦",
+			setup_review_source_bat_local_host: "來源：這台電腦上的 Better Agent Terminal（由應用程式分享的連線）",
+			setup_local_host_stopped: "Better Agent Terminal 已停止分享主機「{hosts}」的連線。請在應用程式的 Dashboard 對話框中重新允許分享。",
+			setup_local_host_unusable: "無法使用應用程式分享的連線（{code}）。你可以改為貼上連線網址。",
 			setup_review_source_bat_profile: "來源：BAT 設定檔 {reference}",
 			setup_review_source_staged_secret: "來源：已暫存的憑證參照 {reference}",
 			setup_review_source_existing_connection: "來源：既有連線 {reference}",
@@ -12022,6 +12236,7 @@ var init_i18n = __esmMin((() => {
 			start_workspace: "工作區",
 			start_choose_workspace: "選擇工作區",
 			start_agent: "代理",
+			agent_preview_label: "{label}（試演模式）",
 			start_model: "模型（選填）",
 			start_model_default: "使用主機或代理的預設模型",
 			start_title: "標題（選填）",
@@ -12093,6 +12308,8 @@ var init_i18n = __esmMin((() => {
 			permissions_new: "建立另一筆變更",
 			permissions_retry: "重試原請求",
 			permissions_details: "檢視操作與逐步回執",
+			permissions_program_help: "{agent} 本身的設定決定何時詢問。工作階段閒置時，BAT 會立即套用回覆模式。",
+			permissions_program_allow: "自動同意代理提出的要求，包括寫入與執行命令。主機仍可拒絕變更模式。",
 			permissions_help: "選擇要套用的權限。這裡不表示目前實際模式；主機政策與隔離限制仍然適用。",
 			permissions_default_help: "使用一般核准流程，保留需要確認的操作提示。",
 			permissions_allow_help: "略過代理的操作核准提示，包括寫入與命令執行。主機仍可拒絕此變更。",
@@ -12371,7 +12588,6 @@ var init_i18n = __esmMin((() => {
 			"cleanup_reason_ACTIVE_EXECUTION": "另一個執行仍需要資源。",
 			"cleanup_reason_CONTENT_REQUIRED": "有效整合預覽或執行仍需要內容。",
 			"cleanup_reason_TASK_OWNED": "此資源屬於執行任務，須在該任務範圍確認可整理；目前仍保留。",
-			"cleanup_reason_RETAINED_COPY": "保留原分支作為內容副本。",
 			"cleanup_reason_UNCOMMITTED_CHANGES": "有未提交、未追蹤或 ignored 內容。",
 			"cleanup_reason_RESULTS_NOT_DELIVERED": "送達回執未涵蓋全部結果 commits。",
 			"cleanup_reason_DELIVERY_UNCERTAIN": "送達結果尚未確認。",
@@ -12763,7 +12979,7 @@ var init_i18n = __esmMin((() => {
 			conversation_unread: "上次觀察：{count} 則未讀",
 			conversation_unread_lower_bound: "{count}+ 則未讀",
 			conversation_message_ids_detail: "部分訊息沒有 ID，未計入未讀數。",
-			conversation_archive_budget: "顯示最近 3,000 則訊息",
+			conversation_archive_budget: "較早的訊息未計入",
 			conversation_archive_unconfirmed: "較早的訊息可能未載入",
 			conversation_archive_unconfirmed_detail: "BAT 未確認歷史紀錄是否已到結尾。",
 			conversation_partial: "{count}+ 則未讀 · 較早的訊息可能未載入",
@@ -12853,6 +13069,11 @@ var init_i18n = __esmMin((() => {
 			models_move_up: "上移模型 {model}",
 			models_move_down: "下移模型 {model}",
 			models_unknown_current: "{model} 不在目前可驗證目錄內；已保留此值，沒有代換其他模型。",
+			agent_not_offered: "這台主機未提供",
+			agent_mode_unavailable: "未提供這種啟動方式",
+			agent_not_installed: "找不到程式",
+			agent_catalog_stale: "清單已過期",
+			models_unobserved: "尚未觀測到此代理的工作階段",
 			models_catalog_unavailable: "模型目錄尚不可用：{reason}",
 			models_catalog_ready: "{host} 提供 {count} 個可見模型候選。",
 			models_catalog_stale: "{host} 的模型目錄已過期，請重新取得。",
@@ -12907,6 +13128,30 @@ var init_i18n = __esmMin((() => {
 			load_more: "載入更多",
 			session_untitled: "未命名工作階段",
 			session_details_session: "工作階段詳細資料",
+			placement_title: "此連線設定中的註冊位置",
+			placement_check: "查詢註冊位置",
+			placement_checking: "正在查詢註冊位置…",
+			placement_help: "依序查詢註冊紀錄。結果無法確認視窗是否開啟或代理是否正在執行。",
+			placement_live: "記憶中的註冊",
+			placement_persisted: "已儲存的註冊",
+			placement_ambiguous: "找到多個註冊位置。尚未選定位置。",
+			placement_unregistered: "此連線設定中查無註冊",
+			placement_unsupported: "此主機不支援位置查詢",
+			placement_unaddressable: "此識別碼無法用於位置查詢",
+			placement_unavailable: "無法查詢註冊位置",
+			placement_profile: "連線設定",
+			placement_workspace: "工作區 ID",
+			placement_terminal: "終端機 ID",
+			placement_window: "視窗 ID",
+			placement_timeout: "查詢逾時。",
+			placement_connection_failed: "無法連線至主機。",
+			placement_invalid_reply: "主機回覆格式錯誤。",
+			placement_host_read_failed: "主機無法完成掃描。",
+			placement_negotiation_unavailable: "無法確認主機身分或支援的功能。",
+			placement_host_contract_unsupported: "主機未提供相容的協定。",
+			placement_session_locate_unsupported: "主機未啟用此功能。",
+			placement_changed: "連線或工作階段已變更，請重新確認目標。",
+			placement_access: "目前無法存取此工作階段。",
 			session_tools_history: "更多工具與歷史",
 			session_send_details: "傳送紀錄",
 			session_label_details: "標籤詳細資料",
@@ -13006,6 +13251,7 @@ var init_i18n = __esmMin((() => {
 			confinement_gap_execution_restriction_unverified: "尚無執行限制證據",
 			confinement_gap_legacy_evidence_missing: "舊工作階段缺少建立時證據；不自動升級",
 			confinement_claude_note: "Claude 使用一般權限模式：未預先授權的編輯及 Bash 會詢問。既有批准規則仍適用，沒有作業系統的寫入隔離。建議使用 Codex；個別批准可能允許外部寫入。",
+			confinement_program_note: "是否在執行前詢問，由 {agent} 本身的設定決定。Connector 只能選擇如何回覆。以隔離模式啟動需要 Connector 已驗證的主機帳號。",
 			confinement_codex_note: "Codex 採用工作區寫入與要求批准的模式。未完成實機阻擋驗證；網路及可寫目錄無法由 BAT 設定，安裝與本機測試可能受限。個別批准可能越過限制。",
 			confinement_account_note: "已查核 BAT 帳號不能寫宣告的私人目錄。Claude 可自動接受編輯；限制只涵蓋已查核的目錄，啟動前會重新核對。",
 			confinement_account_blocked: "已宣告帳號限制，但查核尚未通過；新工作階段會被拒絕。請修正主機配置。原因：{reason}。",
@@ -13169,6 +13415,7 @@ var init_i18n = __esmMin((() => {
 			...relativeAgeStrings.en,
 			...healthStrings.en,
 			...setupObservationStrings.en,
+			...hostSourceStrings.en,
 			...FLEET_STRINGS.en,
 			...workbenchStrings$1.en,
 			...resultSourcesStrings.en,
@@ -13269,6 +13516,55 @@ var init_i18n = __esmMin((() => {
 			setup_view_sessions: "View sessions",
 			error_generic: "This request could not be completed. Check Details.",
 			error_generic_short: "This request could not be completed.",
+			error_code_AGENT_NOT_OFFERED: "This host does not offer the selected agent or start mode. No start request was sent.",
+			error_code_AGENT_TURN_IDS_NOT_OFFERED: "This host does not provide turn IDs for this agent. Batches and maintenance repairs need them. No start request was sent. Start the package as a single session or choose Codex.",
+			error_code_CLAUDE_TURN_IDS_NOT_OFFERED: "This host does not provide turn IDs for Claude sessions. Batches and maintenance repairs need them. No start request was sent. Start the package as a single session or choose Codex.",
+			error_code_AGENT_NOT_INSTALLED: "The selected agent is not installed or could not be found on this host. No start request was sent.",
+			error_code_START_SESSION_MISMATCH: "The host reported an unexpected session. The session was kept and no instructions were sent. Check the original operation.",
+			error_code_CONFINEMENT_UNSUPPORTED: "The host cannot provide the confinement this session requires. A confined Antigravity or Grok start needs a host account verified by Connector, and a replacement session must keep its predecessor's protected folders.",
+			error_code_CONFINEMENT_MISMATCH: "The session's permission settings differ from the confinement recorded for it, so Connector did not continue. Check the original operation first.",
+			error_code_CONFINEMENT_START_UNSETTLED: "Connector cannot yet confirm how an earlier start of this session ended. Check the original operation for its result instead of starting again.",
+			error_code_CONFINEMENT_RAISE_REFUSED: "This session is confined, and a confined session cannot receive wider permissions. The change was refused. Keep the current permissions.",
+			error_code_CONFINEMENT_EVIDENCE_MISSING: "This confined session cannot be resumed because its original permission policy is missing. Start a new session to continue.",
+			error_code_HOST_ACCOUNT_UNVERIFIED: "Connector could not verify the host account this session would run under. No start request was sent. Check the host account setting for this host, then try again.",
+			error_code_SESSION_RETIRED: "This session ID has been retired on the host. Start a new session instead.",
+			error_code_START_IN_PROGRESS: "Another request is already starting this session. Check its result later instead of starting again.",
+			error_code_START_NOT_SENT: "A step of this start was not sent to the host. Check the connection and the original operation before you start again.",
+			error_code_FAILOVER_SUCCESSOR_MISMATCH: "The host reported a replacement session that does not match the failover request. Check the original operation before you continue.",
+			error_code_PERMISSIONS_HOST_POLICY: "This host's policy does not allow the Allow all mode, so the change was refused. Keep the current permission mode.",
+			error_code_PERMISSIONS_AGENT_UNSUPPORTED: "Connector cannot change permissions for this session's agent, so the change was refused. Change them in BAT if needed.",
+			error_code_PERMISSIONS_UNLOADED: "The session is not loaded on the host, so no permission change was sent. Load the session in BAT, then submit a new change.",
+			error_code_PERMISSIONS_STREAMING: "The session is still responding, so the permission change was refused. Wait until it is idle, then submit a new change.",
+			error_code_PERMISSIONS_IDLE_UNPROVEN: "Connector could not confirm that the session is idle, so the permission change was refused. Wait until the session is idle, then submit a new change.",
+			error_code_PERMISSIONS_PENDING: "An earlier permission change for this session has not finished. Check that operation before making another change.",
+			error_code_PERMISSIONS_ACK_UNPROVEN: "The host did not confirm every part of the permission change. Check the original operation to see what was confirmed before you continue.",
+			error_code_PERMISSIONS_NOT_SENT: "The permission change was not sent to the host. When the connection recovers, submit a new change.",
+			error_code_TASK_BINDING_MISMATCH: "The session or the task that controls it changed after this request was accepted. Check the session and the original operation before making a new request.",
+			error_code_TASK_COMMAND_MISSING: "The record of the original task command for this request is missing. Check the original operation before you continue.",
+			error_code_BULK_BINDING_CHANGED: "The session changed after the approval requests were reviewed, so this approval was refused. Review the pending approval requests again.",
+			error_code_RELAY_NOT_SENT: "The message was not sent to the session. Check the connection, then submit a new request.",
+			error_code_BULK_NOT_SENT: "The answer was not sent to the session. Check the connection, then submit a new request.",
+			error_code_FAILOVER_NOT_SENT: "The failover request was not sent to the host. Check the connection and the original operation before trying again.",
+			error_code_FAILOVER_HANDOFF_NOT_SENT: "The handoff to the replacement session was not sent. The original operation can continue only after its checks pass. Check the original operation.",
+			error_code_FANOUT_STOP_NOT_SENT: "The request to stop the planner was not sent. The planner session was kept for review. Review it before you continue.",
+			error_code_MERGE_NOT_SENT: "The merge request was not sent to the host. Check the connection and the original operation before trying again.",
+			error_code_TASK_CLEANUP_STOP_NOT_SENT: "The request to stop the task's session was refused before it was sent. Check the cleanup operation before trying again.",
+			error_code_GRANT_REQUIRED: "The resource policy did not authorize this change, so it was refused. Check the original operation.",
+			error_code_GRANT_MISMATCH: "The resource policy authorization does not cover this change, so it was refused. Check the original operation.",
+			error_code_CONTROLLER_OWNER_UNPROVEN: "Connector cannot prove that it controls this resource, so the change was refused. Check the original operation.",
+			error_code_BINDING_MISMATCH: "What the host reports for this session's folder differs from Connector's record, so the change was refused. Check the session in BAT.",
+			error_code_MANUAL_READ_ONLY: "This session was created in BAT, not by Connector, so Connector only reads it. Make this change in BAT.",
+			error_code_UNKNOWN_READ_ONLY: "Connector cannot prove that it created this session, so the change was refused. Check the session in BAT.",
+			error_code_WORKDIR_NOT_MANAGED: "This folder is not managed by Connector, so the change was refused. Handle it in BAT.",
+			error_code_NOT_A_BAT_WORKTREE: "This session's worktree cannot be confirmed as a BAT worktree, so the BAT worktree action was refused. Check the worktree in BAT.",
+			error_code_WORKDIR_MISSING: "The session's folder cannot be read on the host, so the change was refused. Check that the folder still exists.",
+			error_code_DESTINATION_MANUAL: "This location is not a folder managed by Connector, so Connector will not work in it. Use a managed directory or a new worktree.",
+			error_code_DESTINATION_UNKNOWN: "Connector cannot confirm that this location belongs to it, so the change was refused. Check the original operation.",
+			error_code_TIER_DISABLED: "This host's write or orchestrate tier is off, so this action is not allowed. Turn on the required tier for the host, then try again.",
+			error_code_PR_CLOSED: "This pull request is no longer open, so the change was refused. Choose an open pull request.",
+			error_code_PR_HEAD_IN_FORK: "This pull request's branch is in another repository, so Connector cannot push to it. Choose a pull request whose branch is in the same repository.",
+			error_code_TARGET_REF_FORBIDDEN: "The target branch is the base, default or a protected branch, so Connector will not push to it. Use a pull request whose branch is not protected.",
+			error_code_INTERNAL_PUSH_SHAPE: "Connector could not prepare a valid push: it needs a full commit ID and a valid branch name. Check the original operation.",
 			error_code_CHECKPOINT_STAGING_RETAINED: "An earlier attempt may have left an incomplete copy. It has been kept.",
 			error_code_CHECKPOINT_DESTINATION_APPEARED: "The destination appeared while the copy was being prepared. Both paths have been kept.",
 			checkpoint_retained_path: "Kept copy",
@@ -13310,7 +13606,6 @@ var init_i18n = __esmMin((() => {
 			error_code_SETUP_PROBE_FAILED: "Check the certificate fingerprint, sign-in and address; connection verification failed.",
 			error_code_NOT_FOUND: "This record is unavailable. Refresh the view.",
 			error_code_VERSION_CONFLICT: "The record changed. Refresh before trying again.",
-			error_code_SOURCE_TOO_LARGE: "This source is too large. Narrow the selection and try again.",
 			error_code_NETWORK_ERROR: "Connection failed. Check your network and the original request.",
 			error_code_TIMEOUT: "The connection timed out. Check the original request.",
 			error_code_CENTRAL_OFFLINE: "Reconnect to Connector before trying again.",
@@ -13348,6 +13643,10 @@ var init_i18n = __esmMin((() => {
 			setup_review_unset: "Not set",
 			setup_review_yes: "Allowed",
 			setup_review_no: "Not allowed",
+			setup_local_host: "This computer",
+			setup_review_source_bat_local_host: "Source: Better Agent Terminal on this computer (connection shared by the application)",
+			setup_local_host_stopped: "Better Agent Terminal no longer shares its connection for {hosts}. Allow sharing again in the application’s Dashboard dialog.",
+			setup_local_host_unusable: "The shared connection cannot be used ({code}). You can paste the Connection URL instead.",
 			setup_review_source_bat_profile: "Source: BAT profile {reference}",
 			setup_review_source_staged_secret: "Source: staged credential reference {reference}",
 			setup_review_source_existing_connection: "Source: existing connection {reference}",
@@ -13844,6 +14143,7 @@ var init_i18n = __esmMin((() => {
 			start_workspace: "Workspace",
 			start_choose_workspace: "Choose a workspace",
 			start_agent: "Agent",
+			agent_preview_label: "{label} (preview)",
 			start_model: "Model (optional)",
 			start_model_default: "Use the host or agent default",
 			start_title: "Title (optional)",
@@ -13957,6 +14257,8 @@ var init_i18n = __esmMin((() => {
 			permissions_new: "Start another change",
 			permissions_retry: "Retry original request",
 			permissions_details: "View operation and step receipts",
+			permissions_program_help: "{agent} decides when to ask. BAT applies the response mode immediately when the session is idle.",
+			permissions_program_allow: "Automatically approve requests from this agent, including writes and commands. The host can still refuse the mode change.",
 			permissions_help: "Choose the permissions to apply. This does not show the current mode; host policy and confinement limits still apply.",
 			permissions_default_help: "Use the normal approval flow, keeping prompts for actions that need confirmation.",
 			permissions_allow_help: "Bypass the agent's approval prompts, including file writes and command execution. The host may still refuse this change.",
@@ -14193,7 +14495,6 @@ var init_i18n = __esmMin((() => {
 			"cleanup_reason_ACTIVE_EXECUTION": "Another execution still needs this resource.",
 			"cleanup_reason_CONTENT_REQUIRED": "An active integration preview or execution needs the content.",
 			"cleanup_reason_TASK_OWNED": "This resource needs cleanup authority from its owning task. It remains retained in this scope or state.",
-			"cleanup_reason_RETAINED_COPY": "The original branch remains as a retained copy.",
 			"cleanup_reason_UNCOMMITTED_CHANGES": "Uncommitted tracked, staged, untracked or ignored content exists.",
 			"cleanup_reason_RESULTS_NOT_DELIVERED": "Delivery receipts do not cover all result commits.",
 			"cleanup_reason_DELIVERY_UNCERTAIN": "Delivery has an unresolved outcome.",
@@ -14585,7 +14886,7 @@ var init_i18n = __esmMin((() => {
 			conversation_unread: "Last observed: {count} unread",
 			conversation_unread_lower_bound: "{count}+ unread",
 			conversation_message_ids_detail: "Some messages have no ID and are not counted.",
-			conversation_archive_budget: "Showing the latest 3,000 messages",
+			conversation_archive_budget: "Older messages are not counted",
 			conversation_archive_unconfirmed: "Earlier messages may not be loaded",
 			conversation_archive_unconfirmed_detail: "BAT did not confirm the end of the history.",
 			conversation_partial: "{count}+ unread · earlier messages may not be loaded",
@@ -14675,6 +14976,11 @@ var init_i18n = __esmMin((() => {
 			models_move_up: "Move model {model} up",
 			models_move_down: "Move model {model} down",
 			models_unknown_current: "{model} is outside the currently verified catalog. Its value is preserved without substitution.",
+			agent_not_offered: "not offered on this host",
+			agent_mode_unavailable: "start mode not offered",
+			agent_not_installed: "program not found",
+			agent_catalog_stale: "catalog out of date",
+			models_unobserved: "no session observed for this agent",
 			models_catalog_unavailable: "Model catalog unavailable: {reason}",
 			models_catalog_ready: "{host} provides {count} visible model candidates.",
 			models_catalog_stale: "The model catalog for {host} is stale; refresh it.",
@@ -14729,6 +15035,30 @@ var init_i18n = __esmMin((() => {
 			load_more: "Load more",
 			session_untitled: "Untitled session",
 			session_details_session: "Session details",
+			placement_title: "Registration locations in this profile",
+			placement_check: "Check registration locations",
+			placement_checking: "Checking registrations…",
+			placement_help: "Registrations are read sequentially. This cannot confirm whether a window is open or an agent is running.",
+			placement_live: "In-memory registration",
+			placement_persisted: "Saved registration",
+			placement_ambiguous: "Multiple registrations. No location selected.",
+			placement_unregistered: "No registration found in this profile",
+			placement_unsupported: "This host does not support location lookup",
+			placement_unaddressable: "This identifier cannot be used for location lookup",
+			placement_unavailable: "Locations could not be checked",
+			placement_profile: "Profile",
+			placement_workspace: "Workspace ID",
+			placement_terminal: "Terminal ID",
+			placement_window: "Window ID",
+			placement_timeout: "The check timed out.",
+			placement_connection_failed: "Could not connect to the host.",
+			placement_invalid_reply: "The host returned an invalid reply.",
+			placement_host_read_failed: "The host could not complete the scan.",
+			placement_negotiation_unavailable: "Could not verify the host identity or features.",
+			placement_host_contract_unsupported: "The host has no compatible protocol.",
+			placement_session_locate_unsupported: "The host has this feature disabled.",
+			placement_changed: "The connection or session changed. Check the target again.",
+			placement_access: "This session is no longer accessible.",
 			session_tools_history: "More tools and history",
 			session_send_details: "Send record",
 			session_label_details: "Label details",
@@ -14828,6 +15158,7 @@ var init_i18n = __esmMin((() => {
 			confinement_gap_execution_restriction_unverified: "No execution restriction evidence",
 			confinement_gap_legacy_evidence_missing: "Legacy creation evidence is missing; no automatic upgrade",
 			confinement_claude_note: "Claude uses default: unapproved edits and Bash ask for approval. Existing approval rules still apply; there is no OS write isolation. Consider Codex. Individual approvals may permit outside writes.",
+			confinement_program_note: "The agent’s own settings determine when {agent} asks before acting. Connector can only choose how to answer. A confined start requires a verified host account.",
 			confinement_codex_note: "Codex uses workspace-write / on-request. Live enforcement is unverified; BAT cannot configure network or writable roots, so installs and localhost tests may be restricted. Individual approvals may escape these limits.",
 			confinement_account_note: "The BAT account was checked against declared personal roots. Claude may use acceptEdits; only those roots are covered and the account is checked again before starting.",
 			confinement_account_blocked: "A host account boundary is declared but its check has not passed. New sessions will be refused; fix the host configuration. Reason: {reason}.",
@@ -14946,8 +15277,7 @@ var init_i18n = __esmMin((() => {
 	locale = initialLocale();
 	if (globalThis.document) document.documentElement.lang = locale;
 }));
-//#endregion
-//#region src/board-github.js
+// src/board-github.js
 init_i18n();
 init_board_github_strings();
 var boardGitHubText = (key, fallback = key) => (boardGitHubStrings[locale] || boardGitHubStrings.en)[key] || fallback;
@@ -15191,16 +15521,14 @@ function boardGitHubPanel({ t, api, alive, caps, form, permitted, workspaceId = 
 		}
 	};
 }
-//#endregion
-//#region src/managed-recovery.js
+// src/managed-recovery.js
 function managedRecoveryKey(code) {
 	if (!code) return null;
 	if (code === "MANAGED_RECOVERING") return "managed_service_recovering";
 	if (code === "MANAGED_RECOVERY_IDENTITY_CHANGED") return "managed_service_identity";
 	return "managed_service_retry";
 }
-//#endregion
-//#region src/central-service-status.js
+// src/central-service-status.js
 function pollFailure(error, at) {
 	const status = Number.isFinite(error.status) ? error.status : 200;
 	const code = error.code || "INVALID_EVENT_PAGE";
@@ -15261,8 +15589,7 @@ var clientReasons = [
 var clientActionCode = (reason) => `CLIENT_ACTION_${reason.toUpperCase()}`;
 var clientActionMessageKey = (reason) => `error_code_${clientActionCode(reason)}`;
 var clientActionReason = (code) => clientReasons.find((reason) => clientActionCode(reason) === code) || null;
-//#endregion
-//#region src/state/sessions.js
+// src/state/sessions.js
 var text$7 = (value) => typeof value === "string" ? value : "";
 function workspaceGroup(session) {
 	const host = text$7(session.host), id = text$7(session.workspace_id), name = text$7(session.workspace);
@@ -15408,8 +15735,7 @@ function sessionPill(session) {
 	};
 	return null;
 }
-//#endregion
-//#region src/fleet-status.js
+// src/fleet-status.js
 function fleetDiagnosis(row, { snapshot, readable, kind = "host" } = {}) {
 	const layers = row?.layers || {};
 	const reason = row?.code || row?.blocking;
@@ -15562,13 +15888,16 @@ function paintDiagnosis(node, { state, steps, fact, title, help }, t) {
 		const target = node.querySelector(selector);
 		if (target.textContent !== value) target.textContent = value;
 	};
-	node.dataset.fleetState = state;
-	node.dataset.freshness = fact.freshness;
+	const data = (target, name, value) => {
+		if (target.dataset[name] !== value) target.dataset[name] = value;
+	};
+	data(node, "fleetState", state);
+	data(node, "freshness", fact.freshness);
 	text(".fleet-diagnosis-title", title);
 	text(".fleet-diagnosis-help", help);
 	for (const step of steps) {
 		const selector = `[data-fleet-check="${step.id}"]`;
-		node.querySelector(selector).dataset.checkState = step.state;
+		data(node.querySelector(selector), "checkState", step.state);
 		text(selector, t("fleet_check_" + step.state));
 	}
 }
@@ -15589,7 +15918,7 @@ function paintFleetHealth(content, { t, snapshot, readable, now = Date.now() }) 
 		const routeNode = node.querySelector("[data-fleet-route]");
 		const route = routeNode && routePresentation(row, options);
 		if (route) {
-			routeNode.dataset.freshness = route.freshness;
+			if (routeNode.dataset.freshness !== route.freshness) routeNode.dataset.freshness = route.freshness;
 			if (routeNode.textContent !== route.label) routeNode.textContent = route.label;
 		}
 	}
@@ -15687,8 +16016,7 @@ var init_fleet_status = __esmMin((() => {
 		CONFIGURED_ROUTES_EXHAUSTED: "exhausted"
 	};
 }));
-//#endregion
-//#region src/health-display.js
+// src/health-display.js
 init_health_fact();
 init_fleet_status();
 var time$1 = (value) => typeof value === "number" && Number.isFinite(value) ? value : typeof value === "string" && value ? Date.parse(value) : NaN;
@@ -16024,8 +16352,7 @@ function takeHealthRenewal(health, now = Date.now()) {
 	health.bootstrapRenewal = false;
 	return null;
 }
-//#endregion
-//#region src/credential-storage-key.js
+// src/credential-storage-key.js
 function credentialStorageDigest(token) {
 	const input = new TextEncoder().encode("batc.dashboard.credential-refusal.v1\0" + token);
 	const bytes = new Uint8Array(Math.ceil((input.length + 9) / 64) * 64);
@@ -16149,8 +16476,7 @@ var init_credential_storage_key = __esmMin((() => {
 	];
 	rotate = (word, bits) => word >>> bits | word << 32 - bits;
 }));
-//#endregion
-//#region src/credential-refusals.js
+// src/credential-refusals.js
 function isCredentialRefusal(status, method, path) {
 	return status === 401 || status === 403 && method === "GET" && [
 		"/capabilities",
@@ -16254,8 +16580,7 @@ var init_credential_refusals = __esmMin((() => {
 	BROWSER_TOKEN_KEY = "batc.dashboard.token";
 	browserCredentialRefusals = credentialRefusals();
 }));
-//#endregion
-//#region src/workbench-mode.js
+// src/workbench-mode.js
 init_credential_refusals();
 function decideLayout({ search = "", policy } = {}) {
 	const requested = new URLSearchParams(search).get("workbench");
@@ -16268,8 +16593,7 @@ function decideLayout({ search = "", policy } = {}) {
 	});
 }
 var layoutDecision = decideLayout({ search: globalThis.location?.search || "" });
-//#endregion
-//#region src/pm-assessment-selection.js
+// src/pm-assessment-selection.js
 var digest$14 = /^[0-9a-f]{64}$/;
 var fields$3 = {
 	partition: /^[^\u0000-\u001f\u007f]{1,2048}$/,
@@ -16382,8 +16706,7 @@ function contextualAssessment(value, envelope, serverId) {
 		return ref?.review_id === value.review_id && ref.operation_id === value.operation_id && ref.version === value.version && ref.document_digest === value.document_digest;
 	}) || null;
 }
-//#endregion
-//#region src/session-navigation.js
+// src/session-navigation.js
 var projectViews$2 = new Set([
 	"overview",
 	"discussions",
@@ -16562,8 +16885,7 @@ function parseDiscussRefs(query) {
 		...normalizeDetails(params.get("title"), params.get("from"), params.get("report"))
 	};
 }
-//#endregion
-//#region src/ui/icons.js
+// src/ui/icons.js
 /*!
 ISC License
 
@@ -16892,8 +17214,28 @@ function icon(name, { label, size = 16 } = {}) {
 	}
 	return svg;
 }
-//#endregion
-//#region src/error-presentation.js
+// src/label-text.js
+var SENTINEL = /^(?:undefined|null|nan|\[object object\])$/i;
+function labelSegment(value) {
+	if (typeof value === "string") {
+		const text = value.trim();
+		return text && !SENTINEL.test(text) ? text : "";
+	}
+	if (typeof value === "number") return Number.isFinite(value) ? String(value) : "";
+	if (typeof value === "boolean") return value ? "true" : "false";
+	return "";
+}
+function firstLabel(...values) {
+	for (const value of values) {
+		const text = labelSegment(value);
+		if (text) return text;
+	}
+	return "";
+}
+function joinLabel(parts, separator = " · ") {
+	return parts.map(labelSegment).filter(Boolean).join(separator);
+}
+// src/error-presentation.js
 var ApiError = class extends Error {
 	constructor(status, code, message, { localized = false } = {}) {
 		super(message || code);
@@ -16930,14 +17272,46 @@ function errorPresentation(error, t, { summary, fallback } = {}) {
 	const known = code && t(key) !== key;
 	const client = error?.localized === true || !code && error?.constructor === Error;
 	const text = summary ?? (known ? t(key) : client ? message : t(fallback || "error_generic"));
+	const warning = completedEffectsText(error?.operation, t);
 	return {
-		summary: text,
+		summary: warning ? `${text} ${warning}` : text,
 		code: code === text ? "" : code,
 		message: message === text ? "" : message
 	};
 }
-//#endregion
-//#region src/ui/sheet-history.js
+function completedEffectsText(operation, t) {
+	if (operation?.status !== "failed" || !Array.isArray(operation.completed_effects)) return "";
+	const steps = operation.completed_effects.filter((item) => item?.step && Array.isArray(item.effects) && item.effects.length).map((item) => `${item.step} (${item.effects.join(", ")})`);
+	return steps.length ? t("operation_completed_effects", { steps: steps.join(", ") }) : "";
+}
+function completedEffectsNotice(operation, { h, t }) {
+	const text = completedEffectsText(operation, t);
+	return text ? h("span", {
+		class: "note warn",
+		"data-completed-effects": ""
+	}, text) : null;
+}
+var startErrors = new Set([
+	"AGENT_NOT_OFFERED",
+	"AGENT_NOT_INSTALLED",
+	"AGENT_TURN_IDS_NOT_OFFERED",
+	"CLAUDE_TURN_IDS_NOT_OFFERED",
+	"START_SESSION_MISMATCH",
+	"CONFINEMENT_UNSUPPORTED",
+	"CONFINEMENT_MISMATCH",
+	"CONFINEMENT_START_UNSETTLED",
+	"CONFINEMENT_RAISE_REFUSED",
+	"HOST_ACCOUNT_UNVERIFIED",
+	"START_NOT_SENT"
+]);
+function startRefusal(operation, t) {
+	const code = operation?.error_code ?? operation?.error?.code;
+	return startErrors.has(code) ? t("error_code_" + code) : "";
+}
+function startDialogReason(operation, t) {
+	return joinLabel([startRefusal(operation, t), operation?.status_reason]);
+}
+// src/ui/sheet-history.js
 function sheetHistory({ show, hide, canRestore = () => true }) {
 	const id = crypto.randomUUID(), url = location.href;
 	const key = "batcSheet";
@@ -16986,8 +17360,7 @@ function sheetHistory({ show, hide, canRestore = () => true }) {
 		}
 	};
 }
-//#endregion
-//#region src/ui/components.js
+// src/ui/components.js
 init_i18n();
 init_ui_strings();
 var sequence = 0;
@@ -17279,14 +17652,13 @@ function contextChip({ icon, text, onRemove }) {
 	}) : null);
 }
 function agentMark(cli) {
-	const [initials, label] = {
-		codex: ["CX", "Codex"],
-		claude: ["CL", "Claude"],
-		grok: ["GK", "Grok"],
+	const marks = {
 		gemini: ["GM", "Gemini"],
 		bat: ["BT", "BAT"],
 		pm: ["PM", "PM"]
-	}[String(cli).toLowerCase()] || ["?", t("ui_status_unknown")];
+	};
+	const id = String(cli).toLowerCase(), agent = sessionAgents.get(id);
+	const [initials, label] = agent ? [agent.mark, agent.label] : Object.hasOwn(marks, id) ? marks[id] : ["?", cli || t("ui_status_unknown")];
 	return h$1("span", {
 		class: "ui-agent-mark",
 		role: "img",
@@ -17661,8 +18033,7 @@ function dataTable({ columns, rows, rowKey, selected, onSelect = () => {}, expan
 	});
 	return root;
 }
-//#endregion
-//#region src/ui/time.js
+// src/ui/time.js
 init_relative_age();
 var MONTHS = [
 	"Jan",
@@ -17735,8 +18106,7 @@ function fullTime(value, { locale = "en" } = {}) {
 		timeZoneName: "long"
 	}).format(date);
 }
-//#endregion
-//#region src/ui/stamps.js
+// src/ui/stamps.js
 init_i18n();
 var instant = (value, milliseconds) => typeof value === "number" ? new Date(value * (milliseconds ? 1 : 1e3)) : value;
 var timeText = (value, options = {}) => (options.dateOnly || calendarDate(value) ? compactDate : compactTime)(instant(value, options.milliseconds), {
@@ -17807,8 +18177,7 @@ function startTimeTicker() {
 	});
 	tick();
 }
-//#endregion
-//#region src/ui/view-state.js
+// src/ui/view-state.js
 var states$2 = new Map();
 function viewState(namespace, workspaceId, view) {
 	const key = JSON.stringify([
@@ -17822,8 +18191,7 @@ function viewState(namespace, workspaceId, view) {
 	if (states$2.size > 40) states$2.delete(states$2.keys().next().value);
 	return value;
 }
-//#endregion
-//#region src/workbench-projection.js
+// src/workbench-projection.js
 function workbenchProjection(data, record = null) {
 	const session = data.session;
 	if (!session?.host || !session?.session_id) return null;
@@ -17896,8 +18264,7 @@ function workbenchProjection(data, record = null) {
 		edges: [...new Map(edges.map((edge) => [edge.key, edge])).values()]
 	};
 }
-//#endregion
-//#region src/workbench-views.js
+// src/workbench-views.js
 function workbenchViews({ main, head, work, results, namespace, workspace, host, sessionId, workId, t }) {
 	const memory = viewState(namespace, workspace, "workbench:" + (workId || JSON.stringify([host, sessionId])));
 	let projection = null, panel = null, signature = "", inspected = null, updateInspector = null;
@@ -18105,8 +18472,7 @@ function workbenchViews({ main, head, work, results, namespace, workspace, host,
 		}
 	};
 }
-//#endregion
-//#region src/global-screens.js
+// src/global-screens.js
 init_i18n();
 function setupGuide() {
 	return locale === "zh-TW" ? "https://github.com/TED-H-com/bat-agent-connector/blob/main/docs/getting-started.zh-TW.md" : "https://github.com/TED-H-com/bat-agent-connector/blob/main/docs/getting-started.md";
@@ -18270,8 +18636,7 @@ function settingsFrame({ h, t, sections, exclusive = false, selected = "", onSel
 		reapply
 	};
 }
-//#endregion
-//#region src/work-paths.js
+// src/work-paths.js
 var actionAllowed = (caps, name) => caps?.actions?.some((a) => a.action === name && a.allowed === true) === true;
 var mayStartSession = (caps) => caps?.scopes?.includes("start") && actionAllowed(caps, "session.start");
 function checkpointReason(caps, host) {
@@ -18315,8 +18680,7 @@ function connectionReturn(value) {
 		label: path.endsWith("/board") ? "wpf_return_work" : path === "#/published" ? "wpf_return_published" : path.startsWith("#/dispatch/") ? "wpf_return_dispatch" : /^#\/sessions?(?:\/|$)/.test(path) ? "wpf_return_session" : "agents_back"
 	};
 }
-//#endregion
-//#region src/pm-availability.js
+// src/pm-availability.js
 var eligibilityReasons = {
 	PM_NATIVE_PLATFORM_UNSUPPORTED: "agents_platform",
 	PM_NATIVE_EXECUTABLE_UNAVAILABLE: "agents_executable",
@@ -18407,8 +18771,7 @@ function renderPmAvailability(node, { h, t, state, includeReady = false, include
 	node.replaceChildren(...children);
 	return node;
 }
-//#endregion
-//#region src/settings-agents.js
+// src/settings-agents.js
 function settingsAgents({ h, t, api, caps, guard, from }) {
 	const heading = h("h2", {
 		id: "settings-agents-heading",
@@ -18560,12 +18923,14 @@ function settingsAgents({ h, t, api, caps, guard, from }) {
 		load
 	};
 }
-//#endregion
-//#region src/frontend-identity.js
-var frontendDigest = (value) => typeof value === "string" && value.length === 64 && /^[a-f0-9]{64}$/.test(value) ? value : null;
-var frontendBuild = Object.freeze({ frontend_digest: frontendDigest("__BATC_FRONTEND_DIGEST_PLACEHOLDER______________________________") });
-//#endregion
-//#region src/version-projection.js
+// src/frontend-identity.js
+var frontendDigest, frontendBuild;
+var init_frontend_identity = __esmMin((() => {
+	frontendDigest = (value) => typeof value === "string" && value.length === 64 && /^[a-f0-9]{64}$/.test(value) ? value : null;
+	frontendBuild = Object.freeze({ frontend_digest: frontendDigest("__BATC_FRONTEND_DIGEST_PLACEHOLDER______________________________") });
+}));
+// src/version-projection.js
+init_frontend_identity();
 var version$3 = (value) => typeof value === "string" && value === value.trim() && /^\d+(?:\.\d+){1,3}(?:-(?:alpha|beta|rc|dev)\.?\d{0,4})?$/i.test(value) ? value : null;
 var commit = (value) => typeof value === "string" && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value) && [40, 64].includes(value.length) ? value : null;
 var digest$13 = frontendDigest;
@@ -18690,8 +19055,7 @@ function projectionBuild(projection) {
 		connector_source: connector.build_source
 	};
 }
-//#endregion
-//#region src/diagnostics.js
+// src/diagnostics.js
 var code = (value) => typeof value === "string" && /^[A-Z][A-Z0-9_]{0,79}$/.test(value) ? value : null;
 function nativeFailureCode(error) {
 	const value = typeof error === "string" ? error : error?.code || error?.message;
@@ -18978,8 +19342,7 @@ function buildDiagnostics(input) {
 					version: version$3(host.bat?.version ?? host.server_version),
 					protocol: select(host.bat?.protocol, protocols),
 					capabilities: flags(host.bat?.capabilities ?? discovery?.authority?.capabilities, [
-						"claude",
-						"codex",
+						...SESSION_KINDS,
 						"terminal",
 						"git"
 					])
@@ -19049,8 +19412,7 @@ function buildDiagnostics(input) {
 	};
 	return JSON.parse(scrubDiagnostics(JSON.stringify(bundle)));
 }
-//#endregion
-//#region src/version-facts.js
+// src/version-facts.js
 function versionFactText(row, t) {
 	const unknown = t("diag_unknown");
 	if ([
@@ -19081,8 +19443,7 @@ function versionFacts({ h, t, projection }) {
 		at: row.last.at || t("diag_version_time_unknown")
 	}), row.last.code ? " · " + row.last.code : "") : null, h("p", { "data-connector-installation-difference": "" }, t("diag_version_installation_" + projection.connector_installation_difference))) : null, row.published_at ? h("p", { class: "muted" }, t("diag_version_published", { time: row.published_at })) : null, row.recorded_at ? h("p", { class: "muted" }, t("diag_version_run_updated", { time: row.recorded_at })) : null)))), h("p", { "data-runtime-difference": "" }, t("diag_runtime_" + projection.runtime_difference)), h("p", { class: "muted" }, t("diag_adapter_observed_unknown")));
 }
-//#endregion
-//#region src/diagnostics-dialog.js
+// src/diagnostics-dialog.js
 function diagnosticsDialog({ h, t, load, save, onClose }) {
 	const origin = document.activeElement;
 	const summary = h("div", { "data-diagnostics-summary": "" });
@@ -19218,8 +19579,7 @@ function diagnosticsDialog({ h, t, load, save, onClose }) {
 		withdraw
 	};
 }
-//#endregion
-//#region src/pm-workbench.js
+// src/pm-workbench.js
 var selections = new Map();
 var workspaces = new Map();
 var aliases = {
@@ -19332,8 +19692,7 @@ function projectViews({ h, t, namespace, workspaceId, groups, view, onSelect = (
 		views: views.map((group) => group.id)
 	};
 }
-//#endregion
-//#region src/project-navigation.js
+// src/project-navigation.js
 var dailyViews = [
 	"overview",
 	"discussions",
@@ -19710,8 +20069,7 @@ function setupMobileSessionLayout({ head, composer, textarea, t, guard, infoRow 
 		}
 	};
 }
-//#endregion
-//#region src/shell.js
+// src/shell.js
 init_i18n();
 function dashboardShell({ navigation, namespace, caps, api, guard, onEvents, errorBox }) {
 	const candidate = layoutDecision.layout === "workbench";
@@ -20278,29 +20636,23 @@ function dashboardShell({ navigation, namespace, caps, api, guard, onEvents, err
 		}
 	};
 }
-//#endregion
-//#region src/pm-agents-trend.js
+// src/pm-agents-trend.js
 var CLI_ORDER = [
-	"codex",
-	"claude",
-	"grok",
+	...CODEX_FIRST,
 	"gemini",
 	"bat",
 	"pm"
 ];
 var CLI_LABEL = {
-	codex: "Codex",
-	claude: "Claude",
-	grok: "Grok",
 	gemini: "Gemini",
 	bat: "BAT",
 	pm: "PM"
 };
 function cliName(cli) {
-	return Object.hasOwn(CLI_LABEL, cli) ? CLI_LABEL[cli] : typeof cli === "string" ? cli : "";
+	return sessionAgents.get(cli)?.label ?? (Object.hasOwn(CLI_LABEL, cli) ? CLI_LABEL[cli] : typeof cli === "string" ? cli : "");
 }
 function cliClass(cli) {
-	return Object.hasOwn(CLI_LABEL, cli) ? cli : "other";
+	return CLI_ORDER.includes(cli) ? cli : "other";
 }
 function browserTimeZone() {
 	try {
@@ -20462,30 +20814,7 @@ function stackDailyBuckets(buckets, now = new Date(), bounds) {
 		})
 	};
 }
-//#endregion
-//#region src/label-text.js
-var SENTINEL = /^(?:undefined|null|nan|\[object object\])$/i;
-function labelSegment(value) {
-	if (typeof value === "string") {
-		const text = value.trim();
-		return text && !SENTINEL.test(text) ? text : "";
-	}
-	if (typeof value === "number") return Number.isFinite(value) ? String(value) : "";
-	if (typeof value === "boolean") return value ? "true" : "false";
-	return "";
-}
-function firstLabel(...values) {
-	for (const value of values) {
-		const text = labelSegment(value);
-		if (text) return text;
-	}
-	return "";
-}
-function joinLabel(parts, separator = " · ") {
-	return parts.map(labelSegment).filter(Boolean).join(separator);
-}
-//#endregion
-//#region src/global-labels.js
+// src/global-labels.js
 init_i18n();
 init_ui_strings();
 var ACTIONS = {
@@ -20787,8 +21116,12 @@ function reasonText$1(code) {
 	if (!token) return "";
 	return reasonLabel(t, token);
 }
-//#endregion
-//#region src/work-session-context.js
+function operationErrorText(code) {
+	const token = labelSegment(code);
+	const key = "error_code_" + token;
+	return token && t(key) !== key ? t(key) : reasonText$1(code);
+}
+// src/work-session-context.js
 async function readWorkSessionContext({ api, guard, workspaceId, workItemId, attemptId, host, sessionId, missingMessage }) {
 	const [record, data] = await Promise.all([api("GET", `/work-items/${encodeURIComponent(workItemId)}`), api("GET", `/pm/workspaces/${encodeURIComponent(workspaceId)}/work-attempts/${encodeURIComponent(attemptId)}`)]);
 	guard();
@@ -20803,8 +21136,7 @@ async function readWorkSessionContext({ api, guard, workspaceId, workItemId, att
 		attempt
 	};
 }
-//#endregion
-//#region src/pm-history-records.js
+// src/pm-history-records.js
 var fields$2 = [
 	"workspace_id",
 	"link_id",
@@ -20857,8 +21189,7 @@ function historyRecords(storage, namespace, workspaceId) {
 		}
 	};
 }
-//#endregion
-//#region src/pm-work-history.js
+// src/pm-work-history.js
 var digest$12 = (value) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 var keys$3 = (value, names) => value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).sort().join(",") === [...names].sort().join(",");
 var refFields = [
@@ -21184,8 +21515,7 @@ function workHistoryPanel({ h, t, api, alive, workspaceId, workspace, caps, name
 		}
 	};
 }
-//#endregion
-//#region src/pm-work-item-history.js
+// src/pm-work-item-history.js
 function workItemHistory({ h, t, api, alive, caps, workId, namespace = null, workspaceHint = null, visibilityRoot = null }) {
 	let disposed = false, ready = false, serial = 0, record = null, selected = workspaceHint || "";
 	let reader = null, card = null;
@@ -21360,8 +21690,7 @@ function workItemHistory({ h, t, api, alive, caps, workId, namespace = null, wor
 		}
 	};
 }
-//#endregion
-//#region src/pm-assessment-source-fence.js
+// src/pm-assessment-source-fence.js
 var sources = new Map();
 function assessmentSourceFence(selection, onWithdraw) {
 	const key = JSON.stringify([
@@ -21421,8 +21750,7 @@ function assessmentPresentations(scope, onWithdraw) {
 		}
 	};
 }
-//#endregion
-//#region src/pm-work-result-requirements.js
+// src/pm-work-result-requirements.js
 function exclusiveOriginalAssessments(root) {
 	const selector = "details[data-original-assessment-body], details[data-overview-delivery-assessment]";
 	root.addEventListener("toggle", (event) => {
@@ -21584,8 +21912,7 @@ function resultRequirements({ h, t, section, open = new Set(), assessmentShortcu
 	if (section.related?.length) element.append(record("related", section.related));
 	return element;
 }
-//#endregion
-//#region src/operation-page.js
+// src/operation-page.js
 var operationId$5 = (value) => typeof value === "string" && /^op_[0-9a-f]{32}$/.test(value);
 function operationPage(result, previous = null) {
 	if (!Array.isArray(result?.operations) || result.operations.some((op) => !operationId$5(op?.operation_id))) return null;
@@ -21605,8 +21932,7 @@ function operationPage(result, previous = null) {
 		}
 	};
 }
-//#endregion
-//#region src/pm-execution-verification.js
+// src/pm-execution-verification.js
 var ACTION$6 = "pm.execution.verify";
 var sha$6 = /^[0-9a-f]{40}$/;
 var digest$11 = /^[0-9a-f]{64}$/;
@@ -21806,8 +22132,7 @@ function workspaceExecutionVerification({ h, t, api, alive, workspaceId, workspa
 		withdraw
 	};
 }
-//#endregion
-//#region src/pm-discussion-result-sources.js
+// src/pm-discussion-result-sources.js
 function discussionResultSources({ h, t, api, alive, workspaceId, labelled, available }) {
 	const work = h("select", { "aria-label": t("pmq_compare_work") }), assessment = h("select", { "aria-label": t("pmq_compare_assessment") });
 	const status = h("p", {
@@ -22010,8 +22335,7 @@ function discussionResultSources({ h, t, api, alive, workspaceId, labelled, avai
 		refresh
 	};
 }
-//#endregion
-//#region src/pm-quality-reviews.js
+// src/pm-quality-reviews.js
 var CREATE = "pm.quality.review.create";
 var RECORD$2 = "pm.quality.review.record";
 var REVOKE = "pm.quality.review.revoke";
@@ -22848,8 +23172,7 @@ function workspaceQualityReviews({ h, t, api, alive, workspaceId, workspace, cap
 		selection: () => ready && chosen ? clone$1(chosen) : null
 	};
 }
-//#endregion
-//#region src/pm-work-quality.js
+// src/pm-work-quality.js
 function workQualityContext(envelope, workspaceId, attempt) {
 	const id = envelope?.identity, commit = envelope?.changes?.fixed_result_commit?.commit_sha;
 	if (envelope?.contract !== "pm-work-attempt-result/v1" || envelope.workspace_id !== workspaceId || envelope.attempt_id !== attempt?.attempt_id || id?.workspace_id !== workspaceId || id.attempt_id !== attempt.attempt_id || id.work_item_id !== attempt.work_item_id || !/^wi_[0-9a-f]{20}$/.test(id.work_item_id) || !/^pmwp_[0-9a-f]{32}$/.test(id.package_id) || !/^op_[0-9a-f]{32}$/.test(id.execution_operation_id) || !/^[0-9a-f]{40}$/.test(commit)) return null;
@@ -22992,8 +23315,7 @@ function createWorkQuality({ h, t, api, alive, workspaceId, serverId, caps, form
 		}
 	};
 }
-//#endregion
-//#region src/pm-original-assessment.js
+// src/pm-original-assessment.js
 function originalAssessmentReader({ h, t, api, alive, workspaceId, serverId, caps, namespace, form, errorBox, refreshOrigin = async () => {}, onSelectionChange = () => {}, returnFocus = () => null }) {
 	let reading = null, fence = null, sourceToken = null;
 	let pin = null, epoch = 0, quality = null, currentResult = null, currentAttempt = null, recorded = null;
@@ -23290,8 +23612,7 @@ function originalAssessmentReader({ h, t, api, alive, workspaceId, serverId, cap
 		fail
 	};
 }
-//#endregion
-//#region src/pm-work-publish.js
+// src/pm-work-publish.js
 var ACTION$5 = "github.pr.publish";
 var SHA40 = /^[0-9a-f]{40}$/;
 var OP_ID = /^op_[0-9a-f]{32}$/;
@@ -23918,8 +24239,7 @@ function createWorkPublish({ h, t, form, namespace, caps, errorBox }) {
 		element: () => root
 	};
 }
-//#endregion
-//#region src/pm-work-result.js
+// src/pm-work-result.js
 var KNOWN_STATES = new Set([
 	"accepted",
 	"starting",
@@ -23933,10 +24253,8 @@ var KNOWN_STATES = new Set([
 var KNOWN_REASONS = new Set([
 	"bat_unreachable",
 	"observation_stale",
-	"session_not_found",
 	"transcript_truncated_by_size",
 	"archived_messages_omitted",
-	"parse_error",
 	"session_not_started_yet",
 	"start_outcome_uncertain",
 	"handoff_outcome_uncertain",
@@ -25060,8 +25378,7 @@ function workResultPanel({ h, t, api, alive, workspaceId, serverId, caps, errorB
 		dispose
 	};
 }
-//#endregion
-//#region src/pm-quality-projections.js
+// src/pm-quality-projections.js
 function qualityFact({ h, t, fact, current = false }) {
 	if (!fact) return "";
 	const label = (value) => t("pq_" + ([
@@ -25148,8 +25465,7 @@ function fixedQualityPicker({ h, t, api, alive, workspaceId, workItemId, readSel
 		}
 	};
 }
-//#endregion
-//#region src/pm-runtime-completion.js
+// src/pm-runtime-completion.js
 function runtimeCompletion(t, attempt) {
 	const value = attempt.runtime_completion;
 	if (value == null) return null;
@@ -25161,8 +25477,7 @@ function runtimeReceipt(t, attempt) {
 	const value = runtimeCompletion(t, attempt);
 	return value ? h$1("div", { "data-runtime-completion": value.execution_operation_id }, h$1("p", {}, t("pm_kanban_runtime_completed")), h$1("p", { class: "ui-meta" }, t("pm_kanban_runtime_limits")), h$1("p", {}, t("pm_kanban_runtime_recorded_at"), " · ", timeStamp(value.recorded_at)), h$1("a", { href: `#/op/${encodeURIComponent(value.observation_operation_id)}` }, t("pm_kanban_runtime_receipt")), h$1("p", { class: "mono" }, value.observation_operation_id), h$1("p", { class: "mono" }, value.document_digest)) : null;
 }
-//#endregion
-//#region src/pm-work-inspector.js
+// src/pm-work-inspector.js
 init_ui_strings();
 var workStatus = (card) => ({
 	backlog: "todo",
@@ -25589,8 +25904,7 @@ function workInspector({ t, workspaceId, from, mount, onClose = () => {}, tools 
 		}
 	};
 }
-//#endregion
-//#region src/pr-selector.js
+// src/pr-selector.js
 function prSelector({ api, h, t, guard, repoInput, numInput, onSelect }) {
 	let page = 1, serial = 0, cached = [], scope = "", nextPage = null, busy = false, listStale = false, error = "";
 	let pressedKey = null;
@@ -25821,8 +26135,7 @@ function prSelector({ api, h, t, guard, repoInput, numInput, onSelect }) {
 		loadList
 	};
 }
-//#endregion
-//#region src/pm-sprint-review-state.js
+// src/pm-sprint-review-state.js
 var hasSprintReview = (caps) => caps?.features?.pm_workspaces?.guided_sprint_review?.version === 1;
 function reviewStep(detail, governance = []) {
 	if (!detail?.context) return 1;
@@ -25878,8 +26191,7 @@ function reviewRequirementLabel(snapshot, requirement, fallback) {
 	if (!requirement.plan_revision_id || requirement.plan_revision_id !== baseline?.document_revision) return fallback;
 	return baseline.document?.requirements?.find((row) => row.id === requirement.requirement_id)?.text || fallback;
 }
-//#endregion
-//#region src/pm-sprint-review.js
+// src/pm-sprint-review.js
 function reviewProjection({ h, t, detail, governance = [], onEdit, onComplete = null, onNote = null, canPlan = false }) {
 	const draft = detail.draft?.document, fixed = draft?.guided_review, context = detail.context.document, next = reviewStep(detail, governance);
 	const text = (value) => h("p", { class: "pm-note-text" }, value);
@@ -26260,8 +26572,7 @@ function reviewDecisionProof({ h, t, source, expected }) {
 		}))
 	});
 }
-//#endregion
-//#region src/pm-effective-route.js
+// src/pm-effective-route.js
 var hasEffectivePmRoute = (document) => document != null && Object.hasOwn(document, "effective_pm_route");
 var effectivePmRoute = (document) => document?.effective_pm_route?.version === 1 && document.effective_pm_route.scope === "workspace_selected_route" ? document.effective_pm_route : null;
 function workspacePmReady(document) {
@@ -26302,8 +26613,7 @@ function renderEffectivePmRoute(node, { h, t, document, readyKey = "pm_effective
 	node.replaceChildren(...parts);
 	return node;
 }
-//#endregion
-//#region src/pm-history-selection.js
+// src/pm-history-selection.js
 function historyTextSelection(text, partIndex, start, end) {
 	if (typeof text !== "string" || /[\uD800-\uDFFF]/u.test(text) || ![
 		partIndex,
@@ -26417,8 +26727,7 @@ function matchesHistoryContent(content, entry, selection) {
 		return keys$2(other, Object.keys(part)) && Object.keys(part).every((key) => part[key] === other[key]);
 	});
 }
-//#endregion
-//#region src/pm-history-attempt-picker.js
+// src/pm-history-attempt-picker.js
 var attemptId = (value) => /^att_[0-9a-f]{32}$/.test(value || "");
 function historyAttemptPicker({ h, t, api, alive, workspaceId, workId, supported, blocked, onChange, errorBox }) {
 	const endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}`;
@@ -26612,8 +26921,7 @@ function historyAttemptPicker({ h, t, api, alive, workspaceId, workId, supported
 		}
 	};
 }
-//#endregion
-//#region src/pm-history-replacement.js
+// src/pm-history-replacement.js
 function historyReplacement({ h, t, api, alive, workspaceId, matches, matchesWorkspace, allowed, choices, blocked, onChange, errorBox }) {
 	const endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}`;
 	const field = h("input", {
@@ -26793,8 +27101,7 @@ function historyReplacement({ h, t, api, alive, workspaceId, matches, matchesWor
 		}
 	};
 }
-//#endregion
-//#region src/pm-history-recovery.js
+// src/pm-history-recovery.js
 var action = "pm.history.unlink";
 var separator = `.${action}.`;
 var limit = 500;
@@ -27080,8 +27387,7 @@ function historyWithdrawalForm({ h, t, form, recovery, row, permitted, recoverPe
 		}
 	};
 }
-//#endregion
-//#region src/pm-external-history-links.js
+// src/pm-external-history-links.js
 var workId$2 = (value) => /^wi_[0-9a-f]{20}$/.test(value || "");
 var digest$9 = (value) => /^[0-9a-f]{64}$/.test(value || "");
 function externalHistoryLinks({ h, t, api, alive, workspaceId, workspace, caps, namespace, permitted, form, errorBox, cleanup, sourceId, entry, onUnavailable }) {
@@ -27631,8 +27937,7 @@ function externalHistoryLinks({ h, t, api, alive, workspaceId, workspace, caps, 
 		}
 	};
 }
-//#endregion
-//#region src/pm-history-discovery.js
+// src/pm-history-discovery.js
 var linkId = (value) => typeof value === "string" && /^hxl_[0-9a-f]{32}$/.test(value);
 var workId$1 = (value) => typeof value === "string" && /^wi_[0-9a-f]{20}$/.test(value);
 var exact$1 = (value, keys) => value && !Array.isArray(value) && typeof value === "object" && Object.keys(value).sort().join(",") === [...keys].sort().join(",");
@@ -27894,8 +28199,7 @@ function historyDiscovery({ h, t, api, alive, workspaceId, enabled, errorBox, on
 		}
 	};
 }
-//#endregion
-//#region src/pm-history-cleanup.js
+// src/pm-history-cleanup.js
 function historyCleanup({ h, t, api, alive, workspaceId, workspace, caps, namespace, form, errorBox }) {
 	const records = historyRecords(localStorage, namespace, workspaceId), forms = new Set(), rendered = new Map();
 	const recovery = historyRecovery(localStorage, namespace, workspaceId);
@@ -28139,8 +28443,7 @@ function historyCleanup({ h, t, api, alive, workspaceId, workspace, caps, namesp
 		}
 	};
 }
-//#endregion
-//#region src/pm-external-history.js
+// src/pm-external-history.js
 function workspaceExternalHistory({ h, t, api, alive, workspaceId, errorBox, workspace, caps, namespace, permitted, form }) {
 	const root = `/pm/workspaces/${encodeURIComponent(workspaceId)}/history`;
 	let active = false, disposed = false, serial = 0, detailSerial = 0, timer = null, loading = null;
@@ -28456,8 +28759,7 @@ function workspaceExternalHistory({ h, t, api, alive, workspaceId, errorBox, wor
 		}
 	};
 }
-//#endregion
-//#region src/pm-workspace-adapter.js
+// src/pm-workspace-adapter.js
 var ACTION$4 = "pm.workspace.adapter.select";
 var workspaceAdapter = (capability) => capability?.workspace_adapter?.version === 1 ? capability.workspace_adapter : null;
 var workspaceAdapterAllows = (capability, adapter) => {
@@ -28517,8 +28819,7 @@ function workspaceAdapterChoice({ h, t, form, input, labelled, caps, capability,
 		locked: request.locked
 	};
 }
-//#endregion
-//#region src/pm-structured-analysis.js
+// src/pm-structured-analysis.js
 var NATIVE = "codex-native-linux";
 var BAT = "bat-pm-linux-v1";
 function structuredAnalysis({ h, t, labelled, action, capability, legacyEligible, authorized, readable = () => true }) {
@@ -28581,8 +28882,7 @@ function structuredAnalysis({ h, t, labelled, action, capability, legacyEligible
 		params: (values) => supported() ? { adapter: values.adapter } : {}
 	};
 }
-//#endregion
-//#region src/pm-retained-session.js
+// src/pm-retained-session.js
 var keys$1 = [
 	"version",
 	"server_id",
@@ -28838,8 +29138,7 @@ function retainedSessionSelection({ h, t, api, guard, caps, thread, authorized }
 		}
 	};
 }
-//#endregion
-//#region src/pm-continuation.js
+// src/pm-continuation.js
 var ACTION$3 = "pm.continuation.prepare";
 function continuationBrief({ h, t, api, guard, form, input, labelled, caps, capability, thread, permitted, target, refresh, onOpen }) {
 	let head = null, ready = false, signature = "", request, status;
@@ -29000,8 +29299,7 @@ function continuationBrief({ h, t, api, guard, form, input, labelled, caps, capa
 		}
 	};
 }
-//#endregion
-//#region src/pm-discussions.js
+// src/pm-discussions.js
 init_i18n();
 init_finding_name();
 function discussionLabel(t, prefix, value) {
@@ -29456,8 +29754,7 @@ function discussionOperation(t, operation) {
 	const seconds = Number.isFinite(start) ? Math.max(0, Math.floor(Date.now() / 1e3 - start)) : null;
 	return t("pd_working") + (seconds === null ? "" : ` · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`);
 }
-//#endregion
-//#region src/state/events.ts
+// src/state/events.ts
 function consumePage(page, cursor, emit) {
 	if (page.reset_required || page.reset || page.head_cursor < cursor) {
 		emit({
@@ -29507,8 +29804,7 @@ function storageScope(endpoint, actor, server = "legacy", principal = actor) {
 		actor
 	].map(encodeURIComponent).join(":");
 }
-//#endregion
-//#region src/pm-agents-chart.js
+// src/pm-agents-chart.js
 init_i18n();
 var SVG$1 = "http://www.w3.org/2000/svg";
 var liveCharts = new Set();
@@ -29853,8 +30149,7 @@ function usageChart({ h, t, buckets, now = new Date(), exactKey, window: bounds,
 	host.append(h("div", { class: "pm-agents-plot" }, yscale, plot), legend, tip, exact);
 	return Object.assign(host, { dispose });
 }
-//#endregion
-//#region src/pm-resources.js
+// src/pm-resources.js
 init_i18n();
 init_ui_strings();
 var PERIODS = [
@@ -29874,6 +30169,7 @@ var STATUS_KEY = {
 	current: "res_current",
 	catching_up: "res_catching_up",
 	pending: "res_pending",
+	host_unreachable: "res_unavailable",
 	source_unavailable: "res_unavailable",
 	unavailable: "res_unavailable",
 	error: "res_error",
@@ -29883,6 +30179,7 @@ var STATUS_TONE = {
 	current: "ok",
 	catching_up: "info",
 	pending: "warn",
+	host_unreachable: "neutral",
 	source_unavailable: "neutral",
 	unavailable: "neutral",
 	error: "bad",
@@ -29892,6 +30189,7 @@ var SOURCE_KIND = {
 	catching_up: "catching_up",
 	stale: "stale",
 	pending: "pending",
+	host_unreachable: "unavailable",
 	source_unavailable: "unavailable",
 	unavailable: "unavailable",
 	error: "error",
@@ -30002,7 +30300,11 @@ function workspaceResources({ h, t, api, alive, namespace, workspaceId, errorBox
 		return t("ui_status_unknown");
 	}
 	function sourceName(row) {
-		return [isReadable(row) ? cliName(cliOf(row)) : "", row.role ? roleLabel(row.role) : ""].filter(Boolean).join(" · ") || t("res_unnamed");
+		return [
+			isReadable(row) ? cliName(cliOf(row)) : "",
+			row.role ? roleLabel(row.role) : "",
+			row.host
+		].filter(Boolean).join(" · ") || t("res_unnamed");
 	}
 	function effortLabel(value) {
 		if (value === "low" || value === "medium" || value === "high") return t("res_effort_" + value);
@@ -30867,8 +31169,7 @@ function savedFilter(value) {
 		value: ""
 	};
 }
-//#endregion
-//#region src/pm-retired.js
+// src/pm-retired.js
 var retiredView = (error) => [
 	"VIEW_CHANGED",
 	"CONNECTION_CHANGED",
@@ -30892,8 +31193,7 @@ function isTauri() {
 var init_core = __esmMin((() => {
 	init_tslib_es6();
 }));
-//#endregion
-//#region src/transport/index.ts
+// src/transport/index.ts
 async function restoreBrowserSession() {
 	if (nativeDesktop) return false;
 	const response = await fetch("/api/v1/browser-session", {
@@ -30989,7 +31289,8 @@ var nativeDesktop, nativeFileSupport, nativeBriefExportSupport, browserSessionTo
 var init_transport = __esmMin((() => {
 	init_core();
 	init_i18n();
-	nativeDesktop = isTauri();
+	init_frontend_identity();
+	nativeDesktop = isTauri() && frontendBuild.frontend_digest === null;
 	nativeFileSupport = false;
 	nativeBriefExportSupport = false;
 	browserSessionToken = "managed-browser-session";
@@ -31031,8 +31332,7 @@ var init_transport = __esmMin((() => {
 	fleetRequest = (input) => invoke("fleet_request", { input });
 	updateRequest = (input) => invoke("desktop_update", { input });
 }));
-//#endregion
-//#region src/pm-brief-export.js
+// src/pm-brief-export.js
 init_transport();
 function briefExport({ h, t, api, alive, workspaceId, caps, snapshot, readable, onUnavailable, errorBox }) {
 	const actor = caps()?.actor, formats = {
@@ -31176,8 +31476,7 @@ function briefExport({ h, t, api, alive, workspaceId, caps, snapshot, readable, 
 		update
 	};
 }
-//#endregion
-//#region src/pm-brief.js
+// src/pm-brief.js
 function proof({ h, t, value, name, kind }) {
 	const records = Array.isArray(value) ? value : [value];
 	const label = (sourceKind) => {
@@ -31466,8 +31765,7 @@ function projectBrief({ h, t, api, alive, workspaceId, workspace, permitted, for
 		withdraw
 	};
 }
-//#endregion
-//#region src/pm-overview-assessment-request.js
+// src/pm-overview-assessment-request.js
 var ACTION$2 = "pm.overview.assess";
 var validThread = (id) => typeof id === "string" && /^pmt_[0-9a-f]{32}$/.test(id);
 function overviewAssessmentRequest(options) {
@@ -31701,8 +31999,7 @@ function overviewAssessmentRequest(options) {
 		recheck: () => request?.recheck()
 	};
 }
-//#endregion
-//#region src/pm-overview-assessment.js
+// src/pm-overview-assessment.js
 init_ui_strings();
 var validId = (id) => typeof id === "string" && /^pmoa_[0-9a-f]{32}$/.test(id);
 var templates = new Set([
@@ -32164,8 +32461,7 @@ function overviewAssessment(options) {
 		dispose: withdraw
 	};
 }
-//#endregion
-//#region src/pm-plan-diff-strings.js
+// src/pm-plan-diff-strings.js
 var planDiffStrings = {
 	en: {
 		pm_diff_title: "Compare plan versions",
@@ -32327,8 +32623,7 @@ function planDiffText(t, key, values = {}) {
 	if (supplied !== key) return supplied;
 	return (planDiffStrings[(navigator.language || "zh-TW").toLowerCase().startsWith("zh") ? "zh-TW" : "en"][key] || key).replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? ""));
 }
-//#endregion
-//#region src/pm-plan-diff.js
+// src/pm-plan-diff.js
 function planComparison({ h, t, api, alive, workspaceId, errorBox }) {
 	const text = (key, values) => planDiffText(t, key, values), endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}`;
 	const plans = new Map(), bindings = new Map(), selected = new Set();
@@ -32567,8 +32862,7 @@ function planComparison({ h, t, api, alive, workspaceId, errorBox }) {
 		}
 	};
 }
-//#endregion
-//#region src/message-format.js
+// src/message-format.js
 var lineText = (line) => line.replace(/\r?\n$/, "");
 var quotePrefix = /^ {0,3}>[ \t]?/;
 function tableCells(line) {
@@ -32706,8 +33000,7 @@ function renderMessage(h, t, source, copy, { canCopyQuote = () => false } = {}) 
 		return h("div", { class: "message-text" }, ...inline(h, block.text));
 	});
 }
-//#endregion
-//#region src/pm-plans.js
+// src/pm-plans.js
 function planDocument(h, markdown) {
 	const body = h("div", { class: "pm-plan-document pm-plan-reading" });
 	for (const block of messageBlocks(markdown || "")) {
@@ -33032,8 +33325,7 @@ function planRevisions({ h, t, api, alive, workspaceId, threadId, thread, form, 
 		}
 	};
 }
-//#endregion
-//#region src/pm-charter.js
+// src/pm-charter.js
 var sections = [
 	"definition",
 	"scope",
@@ -33523,8 +33815,7 @@ function workspaceCharter({ h, t, api, alive, namespace, workspaceId, permitted,
 		history: () => history
 	};
 }
-//#endregion
-//#region src/pm-overview.js
+// src/pm-overview.js
 init_relative_age();
 init_ui_strings();
 init_i18n();
@@ -34575,8 +34866,7 @@ function workspaceOverview(options) {
 		}
 	};
 }
-//#endregion
-//#region src/pm-dependencies-layout.js
+// src/pm-dependencies-layout.js
 function limitColumns(rows, columns, edges, limit) {
 	const picked = new Set();
 	for (const row of rows) {
@@ -34681,8 +34971,7 @@ function layoutGraph(nodes, links) {
 		layers: count
 	};
 }
-//#endregion
-//#region src/pm-dependencies-labels.js
+// src/pm-dependencies-labels.js
 function dependencyNodeNames(nodes) {
 	const groups = new Map(), names = new Map(), seen = new Set();
 	for (const { id, name } of nodes) {
@@ -34717,8 +35006,7 @@ function wrapDependencyName(name, width, measure) {
 	lines.push(line);
 	return lines;
 }
-//#endregion
-//#region src/pm-dependencies.js
+// src/pm-dependencies.js
 init_ui_strings();
 var RELATIONS = [
 	"runtime",
@@ -36260,8 +36548,7 @@ function workspaceDependencies({ h, t, api, alive, namespace, workspaceId, permi
 		}
 	};
 }
-//#endregion
-//#region src/pm-traceability.js
+// src/pm-traceability.js
 function requirementReviews(plan, requirement, reviews) {
 	const ids = (requirement.acceptance || []).map((row) => row.source_input_id);
 	if (!ids.length || ids.some((id) => !id) || !plan.document_digest || !plan.adoption?.scope_revision) return [];
@@ -37124,8 +37411,7 @@ function workspaceTraceability({ t, api, alive, namespace, workspaceId, caps, er
 		}
 	};
 }
-//#endregion
-//#region src/pm-ahp-observer.js
+// src/pm-ahp-observer.js
 function workspaceAhpObserver({ h, t, api, alive, caps, namespace, workspaceId, workspace, form, errorBox }) {
 	const base = `/pm/workspaces/${encodeURIComponent(workspaceId)}`, action = "pm.ahp.observe";
 	const choices = new Map(), editors = new Map(), selectionStorage = `batc.pm.${namespace}.ahp-adapter.${workspaceId}`;
@@ -37613,8 +37899,7 @@ function workspaceAhpObserver({ h, t, api, alive, caps, namespace, workspaceId, 
 		}
 	};
 }
-//#endregion
-//#region src/pm-issue-resolution.js
+// src/pm-issue-resolution.js
 var ACTION$1 = "pm.governance.revise";
 var findingFields = [
 	"title",
@@ -37885,8 +38170,7 @@ function issueResolution({ h, t, api, alive, caps, workspaceId, thread, permitte
 		}
 	};
 }
-//#endregion
-//#region src/pm-adopt-start.js
+// src/pm-adopt-start.js
 var ADOPT_START = "work.adopt_and_start";
 var wi = (value) => typeof value === "string" && /^wi_[0-9a-f]{20}$/.test(value);
 var opId$6 = (value) => typeof value === "string" && /^op_[0-9a-f]{32}$/.test(value);
@@ -37913,14 +38197,14 @@ var planKeys = [
 var exact = (value, keys) => record$6(value) && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 var landingPrefix = (namespace, workspaceId) => `batc.pm.${namespace}.adopt-start-landing.${workspaceId}.`;
 var landingNavigationKey = (namespace, workspaceId, id) => `batc.pm.${namespace}.adopt-start-live.${workspaceId}.${id}`;
-function checkedAdoptPreview(value, body, target, baseline) {
+function checkedAdoptPreview(value, body, target, baseline, agents = SESSION_KINDS) {
 	if (!record$6(value) || value.workspace_id !== target.workspace_id || value.thread_id !== target.thread_id || value.proposal_id !== body.proposal_id || typeof value.adoptable !== "boolean" || !Array.isArray(value.works) || value.works.length !== body.works.length || !exact(value.preconditions, [...planKeys, "works"]) || !Array.isArray(value.preconditions.works) || value.preconditions.works.length !== body.works.length || planKeys.some((key) => value.preconditions[key] !== baseline[key])) throw Error("loop_preview_mismatch");
 	const works = [], conditions = [];
 	value.works.forEach((row, index) => {
 		const selected = body.works[index], pre = value.preconditions.works[index];
 		if (!record$6(row) || row.work_item_id !== selected.work_item_id || !same$9(row.requirement_ids, selected.requirement_ids) || typeof row.readiness?.ready !== "boolean") throw Error("loop_preview_mismatch");
 		if (!row.readiness.ready) return;
-		if (!exact(pre, ["work_item_id", ...workKeys]) || pre.work_item_id !== row.work_item_id || !["claude", "codex"].includes(row.agent) || !["pull_request", "reviewable_changes"].includes(row.delivery) || typeof row.instruction !== "string" || !row.instruction.trim() || row.instruction.length > 4e3 || selected.instruction !== void 0 && row.instruction !== selected.instruction || row.model != null && (typeof row.model !== "string" || !row.model.trim() || row.model.length > 128) || !exact(row.code_target, [
+		if (!exact(pre, ["work_item_id", ...workKeys]) || pre.work_item_id !== row.work_item_id || !agents.includes(row.agent) || !["pull_request", "reviewable_changes"].includes(row.delivery) || typeof row.instruction !== "string" || !row.instruction.trim() || row.instruction.length > 4e3 || selected.instruction !== void 0 && row.instruction !== selected.instruction || row.model != null && (typeof row.model !== "string" || !row.model.trim() || row.model.length > 128) || !exact(row.code_target, [
 			"repository",
 			"host",
 			"workspace_id",
@@ -38256,7 +38540,7 @@ function adoptStartReview({ t, api, alive, form, caps, namespace, workspaceId, t
 		try {
 			const value = await api("POST", `${base}/threads/${encodeURIComponent(threadId)}/adopt-and-start-preview`, sent);
 			if (!live(own) || before !== fingerprint()) return;
-			prepared = checkedAdoptPreview(value, sent, target, baseline);
+			prepared = checkedAdoptPreview(value, sent, target, baseline, cap()?.agents);
 			const works = selected().map((row) => ({
 				...row,
 				instruction: prepared.value.works.find((item) => item.work_item_id === row.work_item_id)?.instruction || row.instruction
@@ -38273,7 +38557,7 @@ function adoptStartReview({ t, api, alive, form, caps, namespace, workspaceId, t
 				pill.textContent = t(ready ? "loop_preview_ready" : "loop_preview_blocked");
 				const key = "wst_error_" + row.readiness.blocking_code;
 				const reason = !ready ? t(key) === key ? t("loop_preview_blocked") : t(key) : "";
-				node.observed.replaceChildren(pill, ...reason ? [h$1("p", {}, reason)] : [], ...ready ? [h$1("p", { class: "muted" }, t("loop_work_resolved"), " · ", [row.agent, row.model].filter(Boolean).join(" · "), " · ", row.code_target.repository, " · ", row.code_target.source_ref), disclosure({
+				node.observed.replaceChildren(pill, ...reason ? [h$1("p", {}, reason)] : [], ...ready ? [h$1("p", { class: "muted" }, t("loop_work_resolved"), " · ", [sessionAgents.get(row.agent)?.label ?? row.agent, row.model].filter(Boolean).join(" · "), " · ", row.code_target.repository, " · ", row.code_target.source_ref), disclosure({
 					label: t("pd_details"),
 					body: h$1("code", { class: "mono" }, JSON.stringify(row.code_target))
 				})] : []);
@@ -38348,8 +38632,7 @@ function adoptStartReview({ t, api, alive, form, caps, namespace, workspaceId, t
 		}
 	};
 }
-//#endregion
-//#region src/pm-plan-proposals.js
+// src/pm-plan-proposals.js
 init_ui_strings();
 var proposalReasonLabel = (t, reason) => Object.hasOwn(reasonLabels, reason) ? reasonLabel(t, reason) : t("pd_stale");
 var PROPOSE = "pm.conversation.propose";
@@ -39392,8 +39675,7 @@ function planProposals({ h, t, api, alive, form, input, labelled, caps, namespac
 		}
 	};
 }
-//#endregion
-//#region src/pm-work-deliveries.js
+// src/pm-work-deliveries.js
 function workspaceWorkDeliveries({ h, t, api, alive, workspaceId, errorBox }) {
 	let workId = null, sequence = 0, busy = false, cursor = null, rows = [], packages = [];
 	const status = h("div", { role: "status" }), facts = h("div");
@@ -39578,8 +39860,7 @@ function workspaceWorkDeliveries({ h, t, api, alive, workspaceId, errorBox }) {
 		withdraw: () => setWork(null)
 	};
 }
-//#endregion
-//#region src/pm-spec-materialization.js
+// src/pm-spec-materialization.js
 var id = /^pmsp_[0-9a-f]{32}$/;
 var digest$8 = /^[0-9a-f]{64}$/;
 var sha$3 = /^[0-9a-f]{40}$/;
@@ -39820,8 +40101,7 @@ function workspaceSpecMaterialization({ h, t, api, alive, workspaceId, workspace
 		withdraw
 	};
 }
-//#endregion
-//#region src/pm-requirement-quality.js
+// src/pm-requirement-quality.js
 var acceptanceProfile = "accepted_requirements_v1";
 var same$7 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 var fail = () => {
@@ -39924,8 +40204,7 @@ async function readRequirementReviews(api, workspaceId, valid) {
 	}
 	fail();
 }
-//#endregion
-//#region src/pm-work-batches.js
+// src/pm-work-batches.js
 var START$1 = "pm.work_batch.start";
 var RECORD$1 = "pm.work_batch.evidence.record";
 var profile = {
@@ -40704,8 +40983,7 @@ function workspaceWorkBatches({ h, t, api, alive, workspaceId, workspace, caps, 
 		update
 	};
 }
-//#endregion
-//#region src/pm-governance.js
+// src/pm-governance.js
 init_pm_governance_strings();
 function workspaceGovernance({ h, t, api, alive, namespace, workspaceId, workspace, permitted, form, input, labelled, errorBox, caps, withRegister = false, nameFor = () => "", onReviewRecorded = null, onSourceFailure = null }) {
 	const endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}`, kinds = [
@@ -41728,8 +42006,7 @@ function workspaceGovernance({ h, t, api, alive, namespace, workspaceId, workspa
 		namePlan: () => loaded && model?.plan?.workspace_id === workspaceId && model.plan.revision_id === model.head.accepted_revision_id && Array.isArray(model.plan.document?.requirements) ? model.plan : void 0
 	};
 }
-//#endregion
-//#region src/pm-register.js
+// src/pm-register.js
 init_ui_strings();
 init_i18n();
 init_finding_name();
@@ -43077,10 +43354,560 @@ function workspaceRegister({ h, t, api, alive, namespace, workspaceId, errorBox,
 		requirementIds: () => rows.flatMap((row) => [...row.related?.requirement_ids || [], ...row.source?.kind === "requirement" ? [row.source.id] : []])
 	};
 }
-//#endregion
-//#region src/pm-package-handoff.js
-var contract = "pm-engineering-handoff/v1";
+// src/model-preferences.js
+var fields$1 = [
+	"initial_agent",
+	"initial_model",
+	"last_agent",
+	"last_model",
+	"hidden",
+	"order"
+];
+var modelKey = (model) => `${model.agent}:${model.id}`;
+var copyPreferences = (prefs) => Object.fromEntries(fields$1.map((key) => [key, Array.isArray(prefs[key]) ? [...prefs[key]] : prefs[key] ?? null]));
+var date$1 = (value) => timeStamp(value);
 var equal$10 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+var validPreferences = (value) => value && typeof value === "object" && fields$1.every((key) => key in value) && ["initial_agent", "last_agent"].every((key) => value[key] === null || SESSION_KINDS.includes(value[key])) && ["initial_model", "last_model"].every((key) => value[key] === null || typeof value[key] === "string" && value[key].length <= 256) && ["hidden", "order"].every((key) => Array.isArray(value[key]) && value[key].length <= 1e3 && value[key].every((id) => typeof id === "string" && id.length <= 300));
+var validDraft = (value) => value && Number.isInteger(value.revision) && value.revision >= 0 && validPreferences(value.params);
+function orderedModels(doc, current = "") {
+	const prefs = doc.model_preferences, catalog = doc.model_catalog;
+	const order = new Map((prefs.order || []).map((id, i) => [id, i]));
+	return (catalog.models || []).filter((model) => model.available !== false && (!prefs.hidden?.includes(modelKey(model)) || model.id === current)).sort((a, b) => (order.get(modelKey(a)) ?? 9999) - (order.get(modelKey(b)) ?? 9999));
+}
+function agentAvailability(select, catalog, t, mode) {
+	for (const option of select.options) {
+		const kind = sessionAgents.get(option.value);
+		if (!kind) continue;
+		const row = catalog?.agents?.find((agent) => agent.id === option.value);
+		let reason = "";
+		if (row?.stale) reason = "agent_catalog_stale";
+		else if (row?.available === false) reason = "agent_not_installed";
+		else if (row?.start_modes && (mode ? !row.start_modes.includes(mode) : !row.start_modes.length)) reason = "agent_mode_unavailable";
+		else if (!row && catalog && (kind.program || catalog.status === "available" && !catalog.stale)) reason = "agent_not_offered";
+		option.disabled = Boolean(reason);
+		const label = option.dataset.agentLabel || kind.label;
+		option.textContent = reason ? label + " · " + t(reason) : label;
+	}
+}
+function unavailableCatalog(catalog, t) {
+	return t("models_catalog_unavailable", { reason: catalog.reason === "no_observed_session" ? t("models_unobserved") : catalog.reason || catalog.status });
+}
+async function readHostPreferences(api, t, host, agent, force = false) {
+	const doc = await api("GET", `/hosts/${encodeURIComponent(host)}/preferences?agent=${encodeURIComponent(agent)}${force ? "&refresh=1" : ""}`);
+	if (doc.version !== 1 || doc.host !== host || doc.model_catalog?.agent !== agent || !doc.model_preferences) throw Error(t("models_invalid"));
+	return doc;
+}
+function modelChoice({ h, t, api, caps, guard, host, agent, model, startMode, onAvailabilityChange, submit = null, storageKey = "" }) {
+	let doc = null, serial = 0, currentHost = "", busy = false;
+	const list = h("datalist", { id: `models-${crypto.randomUUID()}` }), note = h("p", {
+		class: "muted",
+		role: "status"
+	});
+	const unavailable = () => Boolean(agent.selectedOptions[0]?.disabled);
+	const canChoose = (id) => id && [...agent.options].some((option) => option.value === id && !option.disabled);
+	const availability = h("p", {
+		class: "note warn",
+		hidden: true
+	});
+	const current = h("p", {
+		class: "model-current muted",
+		hidden: true
+	});
+	if (caps()?.features?.host_preferences?.version === 1) model.setAttribute("list", list.id);
+	model.setAttribute("title", model.value);
+	const choose = (role) => {
+		if (!doc || model.disabled || agent.disabled) return;
+		const prefs = doc.model_preferences, selectedAgent = prefs[`${role}_agent`], selectedModel = prefs[`${role}_model`];
+		if (!canChoose(selectedAgent)) return;
+		agent.value = selectedAgent;
+		agent.dispatchEvent(new Event("change", { bubbles: true }));
+		model.value = selectedModel || "";
+		model.dispatchEvent(new Event("input", { bubbles: true }));
+		update();
+	};
+	const initial = h("button", {
+		class: "mini",
+		type: "button",
+		onclick: () => choose("initial")
+	}, t("models_use_initial"));
+	const last = h("button", {
+		class: "mini",
+		type: "button",
+		onclick: () => choose("last")
+	}, t("models_use_last"));
+	const remember = h("button", {
+		class: "mini",
+		type: "button",
+		hidden: !submit,
+		onclick: async () => {
+			if (!doc || busy || model.disabled) return;
+			busy = true;
+			update();
+			try {
+				guard();
+				const op = await submit("preferences.models.update", { host: currentHost }, {
+					last_agent: agent.value,
+					last_model: model.value || null
+				}, { expected_revision: doc.model_preferences.revision }, `${storageKey}.last-model`);
+				guard();
+				if (op.status !== "succeeded") throw Error(op.status_reason || t("models_pending"));
+				await refresh(true);
+			} catch (error) {
+				note.textContent = errorPresentation(error, t, { fallback: "error_generic_short" }).summary;
+			} finally {
+				busy = false;
+				update();
+			}
+		}
+	}, t("models_remember_last"));
+	const box = h("div", {
+		class: "model-choice",
+		hidden: true
+	}, list, availability, current, note, h("div", { class: "actions" }, initial, last, remember));
+	function update() {
+		box.hidden = caps()?.features?.host_preferences?.version !== 1 || !host();
+		if (currentHost !== host()) {
+			currentHost = host();
+			serial++;
+			doc = null;
+			list.replaceChildren();
+			note.textContent = "";
+			agentAvailability(agent, null, t, startMode);
+		}
+		availability.hidden = !unavailable();
+		availability.textContent = unavailable() ? agent.selectedOptions[0].textContent : "";
+		initial.disabled = busy || model.disabled || !canChoose(doc?.model_preferences.initial_agent);
+		last.disabled = busy || model.disabled || !canChoose(doc?.model_preferences.last_agent);
+		remember.disabled = busy || model.disabled || unavailable() || !doc || !caps()?.actions?.some((action) => action.action === "preferences.models.update" && action.allowed);
+		model.title = model.value;
+		current.hidden = !model.value;
+		current.textContent = model.value;
+		current.title = model.value;
+		current.setAttribute("aria-label", t("models_current", { model: model.value }));
+	}
+	async function refresh(force = false) {
+		update();
+		if (box.hidden) return;
+		const selectedHost = host(), selectedAgent = agent.value, request = ++serial;
+		if (doc?.model_catalog.agent !== selectedAgent) {
+			list.replaceChildren();
+			note.textContent = "";
+		}
+		try {
+			const next = await readHostPreferences(api, t, selectedHost, selectedAgent, force);
+			guard();
+			if (request !== serial || selectedHost !== host() || selectedAgent !== agent.value) return;
+			doc = next;
+			agentAvailability(agent, doc.agent_catalog, t, startMode);
+			list.replaceChildren(...orderedModels(doc, model.value).map((value) => h("option", {
+				value: value.id,
+				label: value.label || value.id
+			})));
+			const known = doc.model_catalog.models?.some((value) => value.id === model.value);
+			note.textContent = model.value && !known ? t("models_unknown_current", { model: model.value }) : doc.model_catalog.status !== "available" ? unavailableCatalog(doc.model_catalog, t) : t(doc.model_catalog.stale ? "models_catalog_stale" : "models_catalog_ready", {
+				host: selectedHost,
+				count: list.childElementCount
+			});
+			onAvailabilityChange();
+		} catch (error) {
+			try {
+				guard();
+				if (request === serial) {
+					doc = null;
+					list.replaceChildren();
+					note.textContent = errorPresentation(error, t, { fallback: "error_generic_short" }).summary;
+					update();
+				}
+			} catch {}
+		}
+	}
+	agent.addEventListener("change", () => refresh());
+	model.addEventListener("input", () => {
+		update();
+		if (doc && model.value && !doc.model_catalog.models?.some((value) => value.id === model.value)) note.textContent = t("models_unknown_current", { model: model.value });
+	});
+	return {
+		box,
+		refresh,
+		update,
+		unavailable
+	};
+}
+function modelPreferencesPanel({ h, t, api, caps, guard, submit, storageKey, onEvents, errorBox }) {
+	let doc = null, draft = null, intent = null, busy = false, serial = 0, loadedHost = "", refreshing = false, pressed = null;
+	let drafts = {};
+	try {
+		drafts = JSON.parse(localStorage.getItem(storageKey) || "{}");
+		if (!drafts || Array.isArray(drafts) || typeof drafts !== "object") drafts = {};
+	} catch {}
+	const host = h("select", { "aria-label": t("models_host") }, h("option", { value: "" }, t("start_choose_host")), ...(caps()?.hosts || []).map((value) => h("option", { value: value.host }, value.host)));
+	if (caps()?.hosts?.length === 1) host.value = caps().hosts[0].host;
+	const catalogAgent = h("select", { "aria-label": t("models_catalog_agent") }, ...agentOptions(h));
+	const status = h("p", {
+		class: "muted",
+		role: "status"
+	}), statusDetails = h("div"), evidence = h("div"), usage = h("div"), rows = h("div"), form = h("div", { class: "capture-fields" });
+	const inputs = {};
+	const showError = (error) => {
+		const presentation = errorPresentation(error, t);
+		status.textContent = presentation.summary;
+		statusDetails.replaceChildren(errorDetails(presentation) || "");
+	};
+	const clearError = () => {
+		statusDetails.replaceChildren();
+	};
+	const persist = () => {
+		guard();
+		if (loadedHost) drafts[loadedHost] = {
+			draft,
+			intent
+		};
+		localStorage.setItem(storageKey, JSON.stringify(drafts));
+	};
+	const modified = () => {
+		if (!draft || intent || busy || doc?.host !== host.value) return;
+		for (const key of [
+			"initial_agent",
+			"initial_model",
+			"last_agent",
+			"last_model"
+		]) draft.params[key] = inputs[key].value || null;
+		try {
+			persist();
+			status.textContent = t("models_unsaved");
+			clearError();
+		} catch (error) {
+			showError(error);
+		}
+		update();
+	};
+	for (const role of ["initial", "last"]) {
+		const agent = h("select", { "aria-label": t(`models_${role}_agent`) }, h("option", { value: "" }, t("models_no_preference")), ...agentOptions(h, { t }));
+		const model = h("input", {
+			"aria-label": t(`models_${role}_model`),
+			maxlength: 256
+		});
+		inputs[`${role}_agent`] = agent;
+		inputs[`${role}_model`] = model;
+		agent.addEventListener("change", modified);
+		model.addEventListener("input", modified);
+		form.append(h("label", {}, t(`models_${role}_agent`), agent), h("label", {}, t(`models_${role}_model`), model));
+	}
+	const refresh = iconButton({
+		icon: "refresh-cw",
+		label: t("models_refresh"),
+		class: "secondary",
+		type: "button",
+		onclick: () => {
+			if (busy || refreshing) return;
+			refreshing = true;
+			pressed = refresh;
+			Promise.resolve(load(true)).finally(() => {
+				refreshing = false;
+				const button = pressed;
+				pressed = null;
+				update();
+				settle(button);
+			});
+		}
+	});
+	const reset = h("button", {
+		class: "secondary",
+		type: "button",
+		onclick: () => {
+			if (!draft || busy || intent || doc?.host !== host.value) return;
+			draft.params.hidden = [];
+			draft.params.order = [];
+			try {
+				persist();
+				status.textContent = t("models_unsaved");
+				clearError();
+				renderRows();
+				update();
+			} catch (error) {
+				showError(error);
+			}
+		}
+	}, t("models_reset_display"));
+	const discard = h("button", {
+		class: "secondary",
+		type: "button",
+		onclick: () => {
+			if (busy || intent || doc?.host !== host.value) return;
+			try {
+				guard();
+				const next = { ...drafts };
+				delete next[loadedHost];
+				localStorage.setItem(storageKey, JSON.stringify(next));
+				drafts = next;
+				draft = null;
+				load(true);
+			} catch (error) {
+				showError(error);
+			}
+		}
+	}, t("models_reload_saved"));
+	const save = h("button", {
+		class: "primary",
+		type: "button",
+		onclick: async () => {
+			if (busy || refreshing) return;
+			if (!draft || !doc || doc.host !== host.value) return;
+			busy = true;
+			pressed = save;
+			try {
+				guard();
+				intent ||= {
+					params: copyPreferences(draft.params),
+					revision: draft.revision
+				};
+				persist();
+				update();
+				const op = await submit("preferences.models.update", { host: loadedHost }, intent.params, { expected_revision: intent.revision }, `${storageKey}.${loadedHost}`);
+				guard();
+				if (op.status === "succeeded") {
+					intent = null;
+					draft = null;
+					delete drafts[loadedHost];
+					localStorage.setItem(storageKey, JSON.stringify(drafts));
+					status.textContent = t("models_saved");
+					clearError();
+					await load(false);
+				} else {
+					if (["failed", "cancelled"].includes(op.status)) {
+						intent = null;
+						persist();
+					}
+					status.textContent = op.status_reason || t("models_pending");
+					clearError();
+				}
+			} catch (error) {
+				try {
+					guard();
+					if (error.code === "VERSION_CONFLICT" && error.status === 409) {
+						intent = null;
+						persist();
+					}
+					showError(error);
+				} catch {}
+			} finally {
+				busy = false;
+				const button = pressed;
+				pressed = null;
+				update();
+				settle(button);
+			}
+		}
+	}, t("save"));
+	const box = h("details", {
+		class: "panel model-preferences",
+		"data-model-preferences": ""
+	}, h("summary", {}, t("models_title")), h("p", { class: "muted" }, t("models_personal", { actor: caps()?.actor || "" })), h("div", { class: "capture-fields" }, h("label", {}, t("models_host"), host), h("label", {}, t("models_catalog_agent"), catalogAgent)), h("div", { class: "actions" }, refresh), status, statusDetails, evidence, form, rows, h("div", { class: "actions" }, save, reset, discard), h("h2", {}, t("models_usage")), usage);
+	function shownEnabled(node) {
+		return node && !node.disabled && !node.hidden && node.getClientRects().length > 0;
+	}
+	function arm(button, blocked) {
+		if ((busy || refreshing) && (button === pressed || !blocked)) {
+			button.disabled = false;
+			button.setAttribute("aria-disabled", "true");
+		} else {
+			button.removeAttribute("aria-disabled");
+			button.disabled = Boolean(blocked);
+		}
+	}
+	function settle(button) {
+		try {
+			guard();
+		} catch {
+			return;
+		}
+		if (!box.isConnected || !button) return;
+		const active = document.activeElement;
+		if (active !== button && active !== document.body) return;
+		if (!button.hidden && !button.disabled) return;
+		if (button === save) {
+			status.tabIndex = -1;
+			status.focus({ preventScroll: true });
+			return;
+		}
+		const group = button.closest(".actions") || button.parentElement;
+		const controls = group ? [...group.querySelectorAll("button, input, select, a")] : [];
+		const next = controls.slice(controls.indexOf(button) + 1).find(shownEnabled);
+		if (next) {
+			next.focus({ preventScroll: true });
+			return;
+		}
+		status.tabIndex = -1;
+		status.focus({ preventScroll: true });
+	}
+	function update() {
+		const locked = busy || Boolean(intent), coherent = doc?.host === host.value;
+		for (const input of Object.values(inputs)) input.disabled = locked || !draft || !coherent;
+		host.disabled = locked;
+		catalogAgent.disabled = busy;
+		save.textContent = t(intent ? "permissions_retry" : "save");
+		arm(save, !draft || !coherent || !caps()?.actions?.some((action) => action.action === "preferences.models.update" && action.allowed));
+		reset.disabled = discard.disabled = locked || !draft || !coherent;
+		arm(refresh, !host.value);
+		for (const input of rows.querySelectorAll("input,button")) input.disabled = locked || !coherent || input.dataset.boundary === "true";
+		if ([refresh, save].some((button) => button.getAttribute("aria-disabled") === "true")) status.setAttribute("aria-busy", "true");
+		else status.removeAttribute("aria-busy");
+	}
+	function renderRows() {
+		const focused = document.activeElement?.dataset.modelControl;
+		const prefs = draft?.params;
+		if (!doc || !prefs) {
+			rows.replaceChildren();
+			return;
+		}
+		const catalog = doc.model_catalog, order = new Map(prefs.order.map((id, i) => [id, i]));
+		const models = [...catalog.models].sort((a, b) => (order.get(modelKey(a)) ?? 9999) - (order.get(modelKey(b)) ?? 9999));
+		const change = (action) => {
+			if (busy || intent || doc?.host !== host.value) return;
+			action();
+			try {
+				persist();
+				status.textContent = t("models_unsaved");
+				clearError();
+				renderRows();
+				update();
+			} catch (error) {
+				showError(error);
+			}
+		};
+		rows.replaceChildren(h("h2", {}, t("models_display")), h("p", { class: "muted" }, t("models_display_help")), ...models.map((model, i) => {
+			const id = modelKey(model);
+			const visible = h("input", {
+				type: "checkbox",
+				checked: !prefs.hidden.includes(id),
+				"data-model-control": `${id}.visible`,
+				onchange: () => change(() => {
+					prefs.hidden = visible.checked ? prefs.hidden.filter((value) => value !== id) : [...new Set([...prefs.hidden, id])];
+				})
+			});
+			const move = (delta) => change(() => {
+				if (i + delta < 0 || i + delta >= models.length) return;
+				const next = models.map(modelKey);
+				[next[i], next[i + delta]] = [next[i + delta], next[i]];
+				prefs.order = [...next, ...prefs.order.filter((value) => !next.includes(value))];
+			});
+			return h("div", { class: "row" }, h("label", {
+				class: "grow",
+				title: model.id
+			}, visible, " ", model.label || model.id, h("code", {}, ` · ${model.id}`)), h("button", {
+				class: "mini",
+				type: "button",
+				disabled: i === 0,
+				"data-boundary": String(i === 0),
+				"aria-label": t("models_move_up", { model: model.id }),
+				"data-model-control": `${id}.up`,
+				onclick: () => move(-1)
+			}, "↑"), h("button", {
+				class: "mini",
+				type: "button",
+				disabled: i === models.length - 1,
+				"data-boundary": String(i === models.length - 1),
+				"aria-label": t("models_move_down", { model: model.id }),
+				"data-model-control": `${id}.down`,
+				onclick: () => move(1)
+			}, "↓"));
+		}));
+		if (!models.length) rows.append(h("p", { class: "muted" }, unavailableCatalog(catalog, t)));
+		[...rows.querySelectorAll("[data-model-control]")].find((node) => node.dataset.modelControl === focused)?.focus({ preventScroll: true });
+	}
+	function showUsage(value) {
+		usage.replaceChildren(h("p", { class: "muted" }, timeLabel(t, "models_source", {
+			source: value.source || "bat_host",
+			time: date$1(value.observed_at)
+		})));
+		if (value.status !== "available") usage.append(h("p", { class: "note" }, t("models_usage_unavailable", { reason: value.reason || value.status })));
+		for (const provider of value.providers || []) {
+			const row = h("section", { class: "panel" }, h("strong", {}, provider.provider), h("p", { class: "muted" }, t("models_host_account", { account: provider.account_email || t("obs_unknown") })), h("p", { class: "muted" }, provider.plan_type, provider.plan_type ? " · " : "", date$1(provider.fetched_at)));
+			if (provider.stale) row.append(h("p", { class: "note warn" }, t("models_usage_stale", { reason: provider.reason || "unknown" })));
+			for (const [key, label] of [["five_hour", "models_five_hour"], ["seven_day", "models_seven_day"]]) {
+				const window = provider[key], known = typeof window?.utilization === "number" && window.utilization >= 0 && window.utilization <= 1;
+				row.append(h("p", {}, t(label), ": ", known ? `${Math.round(window.utilization * 100)}%` : t("obs_unknown"), " · ", timeLabel(t, "models_resets", { time: date$1(window?.resets_at) })));
+			}
+			usage.append(row);
+		}
+	}
+	async function load(force = false) {
+		const selected = host.value, agent = catalogAgent.value, request = ++serial;
+		const pickers = [
+			catalogAgent,
+			inputs.initial_agent,
+			inputs.last_agent
+		];
+		if (doc?.host !== selected) for (const picker of pickers) agentAvailability(picker, null, t);
+		update();
+		if (!selected) return;
+		try {
+			const next = await readHostPreferences(api, t, selected, agent, force);
+			guard();
+			if (request !== serial || selected !== host.value || agent !== catalogAgent.value) return;
+			if (!Number.isInteger(next.model_preferences.revision) || !validPreferences(copyPreferences(next.model_preferences)) || !Array.isArray(next.model_catalog?.models)) throw Error(t("models_invalid"));
+			doc = next;
+			for (const picker of pickers) agentAvailability(picker, doc.agent_catalog, t);
+			if (loadedHost !== selected || !draft) {
+				const saved = drafts[selected], valid = validDraft(saved?.draft);
+				draft = valid ? saved.draft : {
+					params: copyPreferences(next.model_preferences),
+					revision: next.model_preferences.revision
+				};
+				intent = valid && validDraft(saved.intent) ? saved.intent : null;
+				loadedHost = selected;
+				for (const [key, input] of Object.entries(inputs)) input.value = draft.params[key] || "";
+			}
+			evidence.replaceChildren(...[
+				h("p", { class: "muted" }, timeLabel(t, "models_source", {
+					source: next.model_catalog.source || "bat_host",
+					time: date$1(next.model_catalog.observed_at)
+				})),
+				next.model_catalog.stale ? h("p", { class: "note warn" }, t("models_catalog_stale", { host: selected })) : null,
+				...(next.unknown_models || []).map((model) => h("p", { class: "note" }, t("models_unknown_current", { model: `${model.agent}:${model.id}` })))
+			].filter(Boolean));
+			if (draft.revision !== next.model_preferences.revision) status.textContent = t("models_conflict");
+			else if (!equal$10(draft.params, copyPreferences(next.model_preferences))) status.textContent = t("models_unsaved");
+			clearError();
+			renderRows();
+			showUsage(next.usage);
+			update();
+		} catch (error) {
+			try {
+				guard();
+				if (request === serial) {
+					errorBox?.(error);
+					const presentation = errorPresentation(error, t);
+					status.textContent = `${t("models_not_refreshed")} ${presentation.summary}`;
+					statusDetails.replaceChildren(errorDetails(presentation) || "");
+				}
+			} catch {}
+		}
+	}
+	host.addEventListener("change", () => load());
+	catalogAgent.addEventListener("change", () => load());
+	box.addEventListener("toggle", () => {
+		if (box.open && !doc) load();
+	});
+	const off = onEvents((event) => box.open && event.resource_type === "preferences" && event.resource_id === host.value ? load() : void 0);
+	update();
+	return {
+		box,
+		dispose() {
+			serial++;
+			off();
+		}
+	};
+}
+// src/pm-package-handoff.js
+var contract = "pm-engineering-handoff/v1";
+var equal$9 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function batchAgentReason(agent, catalog) {
+	if (agent === "codex") return "";
+	const row = SESSION_KINDS.includes(agent) && Array.isArray(catalog?.agents) && catalog.agents.find((item) => item?.id === agent);
+	if (row && !row.stale && typeof row.turn_ids === "boolean") return row.turn_ids ? "" : "ph_batch_no_turn_ids";
+	return "ph_batch_unknown_turn_ids";
+}
 function workspacePackageHandoff({ h, t, api, alive, workspaceId, workspace, caps, permitted, form, input, labelled, errorBox, namespace, onSourceFailure = () => {}, onReviewChange = () => {} }) {
 	let active = null, prepared = null, serial = 0, reading = false, editor = null, qualityCatalog = [], broken = false;
 	const editors = new Map(), facts = h("div"), status = h("div", { role: "status" }), editorView = h("div"), outcome = h("div");
@@ -43159,7 +43986,7 @@ function workspacePackageHandoff({ h, t, api, alive, workspaceId, workspace, cap
 		if (value?.version !== 1 || value.workspace_id !== workspaceId || value.package_id !== row.package_id || value.document_digest !== row.document_digest || value.ready_for !== "engineering_handoff_review" || value.execution_authorized !== false || value.execution_available !== false || value.dispatch_readiness !== "separate_fixed_handoff_admission" || handoff?.contract !== contract || handoff.action !== "repository.continue" || handoff.code_basis_required !== true || handoff.compatibility !== "unverified" || !["bounded_full_prompt", "bounded_full_prompt_or_fixed_spec_artifact"].includes(handoff.source_materialization) || !Array.isArray(value.checks)) throw Error(t("ph_invalid"));
 		const waiting = value.checks.filter((check) => check.status !== "passed" && check.check !== "spec_code_alignment");
 		const batch = caps()?.features?.pm_workspaces?.work_batches;
-		const canWait = qualityAvailable() && batch?.version === 1 && batch.actions?.includes("pm.work_batch.start") && batch.profiles?.includes("accepted_requirements_v1") && waiting.every((check) => check.status === "blocked" && row.document.requirements.some((req) => req.depends_on?.length && check.check === `dependency:${req.id}` && equal$10(check.requirement_ids, req.depends_on)));
+		const canWait = qualityAvailable() && batch?.version === 1 && batch.actions?.includes("pm.work_batch.start") && batch.profiles?.includes("accepted_requirements_v1") && waiting.every((check) => check.status === "blocked" && row.document.requirements.some((req) => req.depends_on?.length && check.check === `dependency:${req.id}` && equal$9(check.requirement_ids, req.depends_on)));
 		if (waiting.length && !canWait) throw Object.assign(Error(t("ph_blocked")), { code: "PM_HANDOFF_BLOCKED" });
 		return waiting.length === 0;
 	}
@@ -43185,7 +44012,7 @@ function workspacePackageHandoff({ h, t, api, alive, workspaceId, workspace, cap
 		if (!active || !prepared || !editor || editor.locked() || reading || !write() || !hostReady(active)) return null;
 		try {
 			const values = editor.values();
-			if (!equal$10(JSON.parse(values.review), prepared.fixed) || !values.basis.trim() || !values.prompt.trim()) return null;
+			if (batchAgentReason(values.agent, prepared.agentCatalog) || !equal$9(JSON.parse(values.review), prepared.fixed) || !values.basis.trim() || !values.prompt.trim()) return null;
 			return structuredClone({
 				title: active.document.title,
 				handoff: {
@@ -43285,8 +44112,13 @@ function workspacePackageHandoff({ h, t, api, alive, workspaceId, workspace, cap
 				facts.replaceChildren();
 				update();
 			});
-			const agent = h("select", { "aria-label": t("ph_agent") }, h("option", { value: "claude" }, "Claude"), h("option", { value: "codex" }, "Codex"));
+			const agent = h("select", { "aria-label": t("ph_agent") }, ...agentOptions(h, { t }));
 			agent.dataset.pmDefault = "claude";
+			const batchNote = h("p", {
+				class: "muted",
+				role: "status",
+				hidden: true
+			});
 			const warning = h("p", {
 				class: "muted",
 				hidden: true
@@ -43294,7 +44126,7 @@ function workspacePackageHandoff({ h, t, api, alive, workspaceId, workspace, cap
 			let value = null, syncing = false;
 			const matches = () => {
 				try {
-					return Boolean(prepared && active?.package_id === row.package_id && equal$10(JSON.parse(fixed.value), prepared.fixed));
+					return Boolean(prepared && active?.package_id === row.package_id && equal$9(JSON.parse(fixed.value), prepared.fixed));
 				} catch {
 					return false;
 				}
@@ -43347,7 +44179,7 @@ function workspacePackageHandoff({ h, t, api, alive, workspaceId, workspace, cap
 					outcome.replaceChildren(h("p", {}, t("ph_started")), h("a", { href: `#/session/${encodeURIComponent(result.host)}/${encodeURIComponent(result.session_id)}` }, t("ph_open")));
 					update();
 				},
-				extra: h("div", { class: "pm-fields" }, warning, qualityBox, specBox, labelled("ph_rationale", basis), labelled("ph_prompt", prompt), labelled("ph_agent", agent), disclosure({ element: h("details", {}, h("summary", {}, t("ph_options")), labelled("start_title", title), labelled("start_model", model)) }))
+				extra: h("div", { class: "pm-fields" }, warning, qualityBox, specBox, labelled("ph_rationale", basis), labelled("ph_prompt", prompt), labelled("ph_agent", agent), batchNote, disclosure({ element: h("details", {}, h("summary", {}, t("ph_options")), labelled("start_title", title), labelled("start_model", model)) }))
 			});
 			const original = value.update;
 			value.update = () => {
@@ -43359,6 +44191,9 @@ function workspacePackageHandoff({ h, t, api, alive, workspaceId, workspace, cap
 						value.changed();
 					}
 					original();
+					const reason = batchAgentReason(agent.value, prepared?.agentCatalog);
+					batchNote.hidden = !reason;
+					batchNote.textContent = reason ? t(reason) : "";
 					warning.hidden = value.locked() || !fixed.value || matches();
 					for (const node of qualityBox.querySelectorAll("select")) node.disabled = value.locked() || !authorized() || reading;
 					specBox.hidden = !fixedArtifacts() && !spec.value;
@@ -43375,6 +44210,7 @@ function workspacePackageHandoff({ h, t, api, alive, workspaceId, workspace, cap
 					syncing = false;
 				}
 			};
+			agent.addEventListener("change", value.update);
 			value.box.addEventListener("input", onReviewChange);
 			value.box.addEventListener("change", onReviewChange);
 			value.qualityBox = qualityBox;
@@ -43429,7 +44265,7 @@ function workspacePackageHandoff({ h, t, api, alive, workspaceId, workspace, cap
 	function selectedQuality(row) {
 		const refs = boundedQualityMap(JSON.parse(editor.fields.quality_selection.value || "{}")), needed = prerequisites(row);
 		if (Object.keys(refs).some((rid) => !needed.includes(rid))) throw Error(t("ph_invalid"));
-		for (const [rid, ref] of Object.entries(refs)) if (!qualityCatalog.some((item) => matchesRequirementReview(item.review, row, [rid]) && item.package.document.requirements.some((value) => value.id === rid) && equal$10(requirementSelection(item.review, item.package, [rid]), ref))) throw Error(t("ph_quality_missing"));
+		for (const [rid, ref] of Object.entries(refs)) if (!qualityCatalog.some((item) => matchesRequirementReview(item.review, row, [rid]) && item.package.document.requirements.some((value) => value.id === rid) && equal$9(requirementSelection(item.review, item.package, [rid]), ref))) throw Error(t("ph_quality_missing"));
 		return refs;
 	}
 	async function inspect() {
@@ -43514,6 +44350,14 @@ function workspacePackageHandoff({ h, t, api, alive, workspaceId, workspace, cap
 					}
 				}
 			};
+			if (caps()?.features?.host_preferences?.version === 1) {
+				const reviewed = prepared;
+				readHostPreferences(api, t, code.host, editor.fields.agent.value).then((doc) => {
+					if (!valid(ticket) || prepared !== reviewed) return;
+					reviewed.agentCatalog = doc.agent_catalog;
+					update();
+				}, () => {});
+			}
 			const proof = disclosure({ element: h("details", {}, h("summary", {}, t("ph_sources")), h("p", { class: "muted" }, t("ph_separate")), h("p", { class: "mono" }, `${t("ph_base")}: ${code.source_sha}`), ...(row.document.sources?.documents || []).map((source) => h("p", { class: "mono" }, `${t("ph_spec")}: ${source.path} · ${source.commit_sha} · SHA-256 ${source.sha256}`)), h("p", { class: "mono" }, `${code.host} · ${code.workspace_id}`), h("p", { class: "mono" }, row.package_id), h("p", { class: "mono" }, row.document_digest), h("p", { class: "mono" }, work.work_fingerprint)) });
 			place(facts, "replaceChildren", h("h4", {}, t("ph_reviewed")), readyForStart ? null : h("p", { class: "muted" }, t("ph_batch_waiting")), h("p", {}, project.name, " · ", code.repository, " · ", code.source_ref.replace(/^refs\/heads\//, "")), h("p", {}, code.host, " · ", response.preview.workspace.name || t("ph_workspace")), h("p", { class: "muted" }, `${t("ph_project_version")} ${project.version}`), fixedSpec ? h("p", { class: "pm-source" }, t("ph_fixed_attachment"), ": ", fixedSpec.materialization_id, " · ", fixedSpec.artifact_ref.artifact_id, " · ", fixedSpec.document_digest) : null, specs.filtered ? h("p", { class: "muted" }, t("ph_spec_filtered")) : null, proof);
 			status.replaceChildren();
@@ -43542,8 +44386,7 @@ function workspacePackageHandoff({ h, t, api, alive, workspaceId, workspace, cap
 		}
 	};
 }
-//#endregion
-//#region src/pm-context-bundle.js
+// src/pm-context-bundle.js
 function pmContextBundle({ h, t, api, guard, caps, target, thread, errorBox }) {
 	const value = h("input", { type: "hidden" }), summary = h("div", { "data-pm-context-selection": "" });
 	const status = h("div", { role: "status" }), details = h("div", { "data-pm-context-preview": "" });
@@ -43678,8 +44521,7 @@ function pmContextBundle({ h, t, api, guard, caps, target, thread, errorBox }) {
 		}
 	};
 }
-//#endregion
-//#region src/pm-native-analysis.js
+// src/pm-native-analysis.js
 function pmNativeAnalysis({ h, t, api, form, input, labelled, caps, capability, capabilityError = () => null, thread, permitted, target, refresh, namespace, guard, errorBox }) {
 	const specs = [{
 		key: "native_analysis",
@@ -43982,8 +44824,7 @@ function pmDiscussionMessage({ h, t, message, time, timestamp }) {
 	if (assistant) article.append(h("p", { class: "muted" }, t(complete ? "pm_native_reply_recorded" : "pm_native_reply_unproven")), h("details", { class: "pm-source" }, h("summary", {}, t("pm_native_evidence")), h("p", {}, t("pm_native_origin"), " ", String(source.adapter || t("pm_native_unknown_source"))), h("p", {}, t("pm_native_run"), " ", String(provenance?.run_id || "—")), h("p", {}, t("pm_native_thread"), " ", String(source.native_thread_id || provenance?.sdk_session_id || "—")), h("p", {}, t("pm_native_turn"), " ", String(provenance?.native_turn_id || "—")), h("p", {}, t("pm_native_message"), " ", String(provenance?.native_message_id || "—")), h("p", {}, t("pm_native_context"), " ", String(provenance?.context_digest || "—"))));
 	return article;
 }
-//#endregion
-//#region src/pm-lifecycle.js
+// src/pm-lifecycle.js
 init_ui_strings();
 function workspaceLifecycle({ h, t, api, alive, workspaceId, caps, permitted, form, input, labelled, errorBox, onChange }) {
 	const endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}/lifecycle`, actor = caps()?.actor;
@@ -44396,8 +45237,7 @@ function workspaceLifecycle({ h, t, api, alive, workspaceId, caps, permitted, fo
 		phase: () => current?.lifecycle?.stage
 	};
 }
-//#endregion
-//#region src/pm-issue-mappings.js
+// src/pm-issue-mappings.js
 function workspaceIssueMappings({ h, t, api, alive, workspaceId, permitted, form, input, labelled, errorBox }) {
 	const endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}/issue-mappings`;
 	const id = /^pmim_[0-9a-f]{32}$/, revision = /^pmir_[0-9a-f]{32}$/, digest = /^[0-9a-f]{64}$/;
@@ -44770,8 +45610,7 @@ function workspaceIssueMappings({ h, t, api, alive, workspaceId, permitted, form
 		setPackage
 	};
 }
-//#endregion
-//#region src/pm-spec-sources.js
+// src/pm-spec-sources.js
 init_pm_spec_sources_strings();
 function specSources({ h, t, api, alive, workspaceId, errorBox }) {
 	const text = (key, values) => specSourceText(t, key, values), endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}/spec-sources`;
@@ -44919,8 +45758,7 @@ function specSources({ h, t, api, alive, workspaceId, errorBox }) {
 		refresh
 	};
 }
-//#endregion
-//#region src/pm-follow-up-analysis.js
+// src/pm-follow-up-analysis.js
 init_pm_governance_strings();
 function followUpAssessments({ h, t, api, alive, workspaceId, caps, errorBox, onAccessFailure = () => {}, pageSize = 20 }) {
 	const actor = caps()?.actor, endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}/follow-up-assessments`;
@@ -45155,8 +45993,7 @@ function followUpAssessments({ h, t, api, alive, workspaceId, caps, errorBox, on
 		showResult
 	};
 }
-//#endregion
-//#region src/pm-follow-up-request.js
+// src/pm-follow-up-request.js
 function followUpAnalysisRequest({ h, t, api, alive, workspaceId, caps, namespace, form, input, labelled, permitted, errorBox, onSaved, onAccessFailure = () => {} }) {
 	const actor = caps()?.actor, endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}`;
 	let serial = 0, intake = null, capability = null, thread = null, request = null, retired = false, next = null, rows = [], targetLocked = false;
@@ -45446,8 +46283,7 @@ function followUpAnalysisRequest({ h, t, api, alive, workspaceId, caps, namespac
 		load
 	};
 }
-//#endregion
-//#region src/pm-follow-up.js
+// src/pm-follow-up.js
 init_pm_governance_strings();
 function workspaceFollowUp({ h, t, api, alive, workspaceId, permitted, form, input, labelled, errorBox, caps, namespace, pageSize = 20 }) {
 	const endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}`, actor = caps()?.actor;
@@ -46118,8 +46954,7 @@ function workspaceFollowUp({ h, t, api, alive, workspaceId, permitted, form, inp
 		}
 	};
 }
-//#endregion
-//#region src/pm-work-packages.js
+// src/pm-work-packages.js
 function workspaceWorkPackages({ h, t, api, alive, workspaceId, errorBox, pageSize = 20, onSelection = () => {} }) {
 	const endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}/work-packages`;
 	const idPattern = /^pmwp_[0-9a-f]{32}$/, digestPattern = /^[0-9a-f]{64}$/;
@@ -46348,8 +47183,7 @@ function workspaceWorkPackages({ h, t, api, alive, workspaceId, errorBox, pageSi
 		withdraw
 	};
 }
-//#endregion
-//#region src/pm-sprints.js
+// src/pm-sprints.js
 function workspaceSprints({ h, t, api, alive, workspaceId, workspace, permitted, form, input, labelled, errorBox, caps, qualitySelection = null, onGuideReview = null }) {
 	const endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}`;
 	let model = null, signature = "", selectedId = "", serial = 0, loaded = false, dirty = false, stale = false, reviewing = false;
@@ -47236,8 +48070,7 @@ function workspaceSprints({ h, t, api, alive, workspaceId, workspace, permitted,
 		update
 	};
 }
-//#endregion
-//#region src/pm-discussion-assessments.js
+// src/pm-discussion-assessments.js
 var criterionKey = (value) => value?.kind === "acceptance" && [value.requirement_id, value.input_id].every((id) => typeof id === "string" && id.length) ? JSON.stringify([
 	value.kind,
 	value.requirement_id,
@@ -47375,8 +48208,7 @@ function discussionAssessments({ h, t, api, alive, workspaceId, threadId, namesp
 		}
 	};
 }
-//#endregion
-//#region src/pm-kanban-observation.js
+// src/pm-kanban-observation.js
 function kanbanObservation({ h, t, api, alive, workspaceId, workId, caps, permitted, form, errorBox, onSourceFailure }) {
 	const action = "pm.session.quiescence.observe", sources = new Map();
 	let ready = false, generation = 0, editor = null;
@@ -47541,8 +48373,7 @@ function kanbanObservation({ h, t, api, alive, workspaceId, workId, caps, permit
 		withdraw
 	};
 }
-//#endregion
-//#region src/pm-work-profile-state.js
+// src/pm-work-profile-state.js
 init_health_fact();
 var values$1 = new Set([
 	"ready",
@@ -47601,8 +48432,7 @@ function profileStateFacts(state, { now = Date.now(), error = null } = {}) {
 		} : null
 	};
 }
-//#endregion
-//#region src/observation-renewal.js
+// src/observation-renewal.js
 function claimObservationRenewal(renewed, key, deadline, now = Date.now()) {
 	if (!Number.isFinite(deadline) || now < deadline || renewed.has(key)) return null;
 	const attempt = { error: {
@@ -47612,8 +48442,7 @@ function claimObservationRenewal(renewed, key, deadline, now = Date.now()) {
 	renewed.set(key, attempt);
 	return attempt;
 }
-//#endregion
-//#region src/ui/patch.js
+// src/ui/patch.js
 function patch(current, next) {
 	if (current.isEqualNode(next)) return;
 	if (current.nodeType !== next.nodeType || current.nodeName !== next.nodeName) {
@@ -47631,8 +48460,7 @@ function patch(current, next) {
 	else if (!fresh[i]) old[i].remove();
 	else patch(old[i], fresh[i]);
 }
-//#endregion
-//#region src/pm-work-profile-picker.js
+// src/pm-work-profile-picker.js
 init_health_fact();
 var identity = (value) => typeof value === "string" && /^wpf_[0-9a-f]{32}$/.test(value);
 var states$1 = [
@@ -47650,7 +48478,7 @@ var values = [
 	"unavailable"
 ];
 function checkedWorkProfile(row) {
-	if (!row || !identity(row.profile_id) || !Number.isSafeInteger(row.revision) || row.revision < 1 || !/^[0-9a-f]{64}$/.test(row.digest) || !["claude", "codex"].includes(row.agent) || row.model !== null && (typeof row.model !== "string" || !row.model.trim()) || ![
+	if (!row || !identity(row.profile_id) || !Number.isSafeInteger(row.revision) || row.revision < 1 || !/^[0-9a-f]{64}$/.test(row.digest) || typeof row.agent !== "string" || !row.agent.trim() || row.model !== null && (typeof row.model !== "string" || !row.model.trim()) || ![
 		null,
 		"pull_request",
 		"reviewable_changes"
@@ -47746,8 +48574,9 @@ function workProfilePicker({ t, api, alive, namespace, workspaceId, workId, caps
 			return false;
 		}
 	};
+	const offered = (row) => (caps()?.features?.pm_workspaces?.work_start?.agents ?? SESSION_KINDS).includes(row.agent);
 	const label = (row) => [
-		row.agent,
+		sessionAgents.get(row.agent)?.label ?? row.agent,
 		row.repository,
 		row.host,
 		row.workspace_id,
@@ -47757,8 +48586,11 @@ function workProfilePicker({ t, api, alive, namespace, workspaceId, workId, caps
 	].filter(Boolean).join(" · ");
 	function options() {
 		const value = selected();
-		select.replaceChildren(h$1("option", { value: "" }, t("wpf_none")), ...[...rows.values()].map((row) => h$1("option", { value: row.profile_id }, label(row))));
-		if (value && !rows.has(value.profile_id)) select.append(h$1("option", { value: value.profile_id }, label(value)));
+		select.replaceChildren(h$1("option", { value: "" }, t("wpf_none")), ...[...rows.values()].filter(offered).map((row) => h$1("option", { value: row.profile_id }, label(row))));
+		if (value && (!rows.has(value.profile_id) || !offered(value))) select.append(h$1("option", {
+			value: value.profile_id,
+			disabled: !offered(value)
+		}, label(value)));
 		select.value = value?.profile_id || "";
 		update();
 	}
@@ -47970,7 +48802,7 @@ function workProfilePicker({ t, api, alive, namespace, workspaceId, workId, caps
 		load,
 		verified: () => {
 			const row = selected();
-			return !row || Boolean(verified && verified.profile_id === row.profile_id && verified.revision === row.revision && verified.digest === row.digest);
+			return !row || Boolean(offered(row) && verified && verified.profile_id === row.profile_id && verified.revision === row.revision && verified.digest === row.digest);
 		},
 		withdraw() {
 			serial++;
@@ -48001,9 +48833,8 @@ function workProfilePicker({ t, api, alive, namespace, workspaceId, workId, caps
 		}
 	};
 }
-//#endregion
-//#region src/pm-work-start.js
-var equal$9 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// src/pm-work-start.js
+var equal$8 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 var PRECONDITION_KEYS = [
 	"expected_work_item_fingerprint",
 	"expected_work_version",
@@ -48307,11 +49138,11 @@ function workStartPanel({ h, t, api, alive, namespace, workspaceId, caps, permit
 		});
 		instruction.value = defaultInstruction;
 		instruction.dataset.pmDefault = defaultInstruction;
-		const agent = h("select", { "aria-label": t("wst_agent") });
-		const agentList = capability()?.agents || ["claude", "codex"];
-		for (const a of agentList) agent.append(h("option", { value: a }, a === "claude" ? "Claude" : a === "codex" ? "Codex" : a));
-		agent.value = "claude";
-		agent.dataset.pmDefault = "claude";
+		const agent = h("select", { "aria-label": t("wst_agent") }, ...agentOptions(h, {
+			offered: capability()?.agents,
+			t
+		}));
+		agent.dataset.pmDefault = agent.value;
 		const delivery = h("select", { "aria-label": t("wst_delivery") });
 		const deliveryList = capability()?.delivery_goals || ["pull_request", "reviewable_changes"];
 		for (const d of deliveryList) {
@@ -48724,10 +49555,10 @@ function workStartPanel({ h, t, api, alive, namespace, workspaceId, caps, permit
 		const extra = h("div", { class: "pm-work-start-fields" }, profiles.box, bindBox, h("label", {}, t("wst_instruction"), instruction), h("p", { class: "muted" }, t("wst_instruction_help")), h("label", {}, t("wst_agent"), agent), h("label", {}, t("wst_delivery"), delivery), optionsDisclosure, candidatesBox, staleNotice, h("div", { class: "pm-work-start-readiness-action" }, readinessButton), factsBox, checksBox, disabledNotice, errorStatusBox);
 		const canSubmit = () => {
 			if (!writer(card) || !startable(card) || checking || loading) return false;
-			if (!profiles.verified()) return false;
+			if (!agent.value || !profiles.verified()) return false;
 			if (!prepared || !reviewInput.value) return false;
 			try {
-				if (!equal$9(JSON.parse(reviewInput.value), prepared.fixed)) return false;
+				if (!equal$8(JSON.parse(reviewInput.value), prepared.fixed)) return false;
 			} catch {
 				return false;
 			}
@@ -48985,8 +49816,7 @@ function workStartPanel({ h, t, api, alive, namespace, workspaceId, caps, permit
 		focus
 	};
 }
-//#endregion
-//#region src/pm-adopt-start-landing.js
+// src/pm-adopt-start-landing.js
 var terminal$8 = (status) => [
 	"succeeded",
 	"failed",
@@ -49221,8 +50051,7 @@ function adoptStartLanding({ t, api, alive, namespace, workspaceId, caps, errorB
 		}
 	};
 }
-//#endregion
-//#region src/pm-kanban.js
+// src/pm-kanban.js
 function workspaceKanban({ t, api, alive, serverId, namespace = "", workspaceId, errorBox, permitted, form, projectId = null, pageSize = 20, caps = () => null, workspace = () => null, embedded = false, workspaceSettled = () => Promise.resolve() }) {
 	const endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}`, preference = viewState(namespace, workspaceId, "board");
 	const integer = (value) => Number.isSafeInteger(value) && value >= 0;
@@ -50202,8 +51031,7 @@ function workspaceKanban({ t, api, alive, serverId, namespace = "", workspaceId,
 		}
 	};
 }
-//#endregion
-//#region src/pm-meetings.js
+// src/pm-meetings.js
 init_pm_governance_strings();
 function workspaceMeetings({ h, t, api, alive, namespace, workspaceId, workspace, permitted, form, input, labelled, errorBox, caps, onGovernance = null, onSourceFailure = null }) {
 	const endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}`;
@@ -51336,8 +52164,7 @@ function workspaceMeetings({ h, t, api, alive, namespace, workspaceId, workspace
 		}
 	};
 }
-//#endregion
-//#region src/pm-schedule-model.js
+// src/pm-schedule-model.js
 var DAY = 864e5;
 var ZOOM = {
 	day: 48,
@@ -51530,15 +52357,13 @@ function scheduleTree(rows, collapsed) {
 	for (const row of rows.filter((row) => included.has(row.id))) if (!visited.has(row.id) && !byId.has(row.parent_id)) add(row, 1, null);
 	return visible;
 }
-//#endregion
-//#region src/pm-schedule-labels.js
+// src/pm-schedule-labels.js
 function scheduleTitle(row) {
 	if (row.kind === "attempt" && row.refs?.operation_id) return actionLabel$1(row.title === row.refs.operation_id ? "" : row.title);
 	return String(row.title || "");
 }
 var scheduleFirstLine = (row) => scheduleTitle(row).split(/\r?\n/)[0];
-//#endregion
-//#region src/pm-schedule-inspector.js
+// src/pm-schedule-inspector.js
 init_i18n();
 init_ui_strings();
 function rowStatus(row, data) {
@@ -51620,8 +52445,7 @@ function render(row, { workspaceId, data }) {
 		"deployed"
 	].includes(row.status) ? statusPill(row.status) : unknown()), details);
 }
-//#endregion
-//#region src/pm-schedule.js
+// src/pm-schedule.js
 init_i18n();
 init_ui_strings();
 function workspaceSchedule({ api, alive, namespace, workspaceId, canRead }) {
@@ -52348,8 +53172,7 @@ function workspaceSchedule({ api, alive, namespace, workspaceId, canRead }) {
 		}
 	};
 }
-//#endregion
-//#region src/pm-roadmap.js
+// src/pm-roadmap.js
 function workspaceRoadmap({ h, t, api, alive, workspaceId, permitted, form, input, labelled, errorBox }) {
 	const endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}`;
 	let current = null, accepted = null, planHead = null, workBindings = [], workTitles = {}, serial = 0, signature = "", baselineForm = null;
@@ -52876,8 +53699,7 @@ function workspaceRoadmap({ h, t, api, alive, workspaceId, permitted, form, inpu
 		refresh
 	};
 }
-//#endregion
-//#region src/pm-maintenance-findings.js
+// src/pm-maintenance-findings.js
 var kinds = [
 	"issues",
 	"dependabot_pull_requests",
@@ -53031,8 +53853,7 @@ function maintenanceFindingsView({ h, t, workspaceId, data }) {
 	}
 	return h("section", { "data-maintenance-findings": "" }, h("h4", {}, t("pmf_title")), h("p", { class: "muted" }, t("pmf_boundary")), ...data.visibility_filtered ? [h("p", { class: "muted" }, t("pmf_hidden"))] : [], ...rows, ref ? h("details", {}, h("summary", {}, t("pmf_original")), h("p", { class: "pm-source" }, ref.observation_id), h("p", { class: "pm-source" }, ref.document_digest)) : null);
 }
-//#endregion
-//#region src/pm-maintenance-review-view.js
+// src/pm-maintenance-review-view.js
 function maintenanceReviewView({ h, t, api, alive, workspaceId, caps, readable, errorBox, onUnavailable, detail, candidateInput }) {
 	const { review, snapshot, completion, events } = detail, extension = snapshot?.maintenance, report = extension?.report;
 	if (review?.workspace_id !== workspaceId || snapshot?.workspace_id !== workspaceId || extension?.review_id !== review.review_id || review.snapshot_id !== snapshot.snapshot_id || !/^pmrevw_[0-9a-f]{32}$/.test(review.review_id) || extension.schema_version !== 1 || report?.schema_version !== 1 || report.meeting_completed !== false || report.scope_adopted !== false || report.automatic_maintenance_authorized !== false || !Array.isArray(events)) throw Error(t("pmrv_invalid"));
@@ -53279,8 +54100,7 @@ function maintenanceReviewView({ h, t, api, alive, workspaceId, caps, readable, 
 		update: output.update
 	};
 }
-//#endregion
-//#region src/pm-review-candidate.js
+// src/pm-review-candidate.js
 function reviewCandidateToIdea({ h, t, api, alive, workspaceId, caps, can, form, labelled, event, errorBox, namespace }) {
 	let dead = false, ticket = 0, loaded = false, reading = false, thread = null, request = null, rows = [], next = null;
 	const ref = event.planning_source, actor = caps()?.actor;
@@ -53488,8 +54308,7 @@ function reviewCandidateProof({ h, t, source }) {
 		rationale: "reason"
 	}[key] || key))), ": ", d[key])), h("p", { class: "pm-source" }, `${source.kind} · ${d.disposition} · ${source.event_id}`), h("details", {}, h("summary", {}, t("pmrv_proof")), h("pre", { class: "pm-brief-proof" }, JSON.stringify(source, null, 2))));
 }
-//#endregion
-//#region src/pm-maintenance-review.js
+// src/pm-maintenance-review.js
 function workspaceMaintenanceReview({ h, t, api, alive, workspaceId, workspace, caps, permitted, form, input, labelled, errorBox, namespace }) {
 	const base = `/pm/workspaces/${encodeURIComponent(workspaceId)}`, prefix = "pm.maintenance_review.";
 	const navigationKey = `batc.pm.review-navigation.${namespace}.${workspaceId}.${caps()?.actor}`;
@@ -54483,8 +55302,7 @@ function workspaceMaintenanceReview({ h, t, api, alive, workspaceId, workspace, 
 		withdraw
 	};
 }
-//#endregion
-//#region src/pm-maintenance-repairs.js
+// src/pm-maintenance-repairs.js
 var START = "pm.maintenance.repair";
 var RECORD = "pm.maintenance.repair.evidence.record";
 var same$4 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -55099,8 +55917,7 @@ function workspaceMaintenanceRepairs({ h, t, api, alive, workspaceId, workspace,
 		focusRepair
 	};
 }
-//#endregion
-//#region src/pm-maintenance-repair-policy.js
+// src/pm-maintenance-repair-policy.js
 function maintenanceRepairPolicyControls({ h, t, input, labelled, available, ciAvailable, reviewedHandoff, baseline, editable, changed }) {
 	const hidden = () => h("input", { type: "hidden" }), fields = {
 		repair_rules: hidden(),
@@ -55288,8 +56105,7 @@ function maintenanceRepairPolicyView({ h, t, policy }) {
 	if (!policy.repair_rules?.length && !policy.observation?.required_ci_profile) return null;
 	return h("section", {}, h("h4", {}, t("pmr_rules")), ...(policy.repair_rules || []).map((rule) => h("p", { class: "pm-source" }, rule.key, " · ", t("pmp_" + rule.work_kind), " · ", rule.labels_all.join(" · "))), policy.observation?.required_ci_profile ? h("p", {}, t("pmr_ci_explicit")) : null, h("p", { class: "muted" }, t("pmr_rules_help")));
 }
-//#endregion
-//#region src/pm-maintenance-checks.js
+// src/pm-maintenance-checks.js
 function maintenanceChecks({ h, t, api, alive, workspaceId, workspace, caps, permitted, form, errorBox }) {
 	const base = `/pm/workspaces/${encodeURIComponent(workspaceId)}`, profile = "github_open_prs_and_actions_v1";
 	let epoch = 0, ready = false, policy = null, baseline = null, lifecycle = null, schedule = null, historyLoaded = false, cursor = null, filtered = false;
@@ -55520,8 +56336,7 @@ function maintenanceChecks({ h, t, api, alive, workspaceId, workspace, caps, per
 		withdraw
 	};
 }
-//#endregion
-//#region src/pm-maintenance-observations.js
+// src/pm-maintenance-observations.js
 function maintenanceObservations({ h, t, api, alive, workspaceId, workspace, caps, permitted, form, errorBox }) {
 	const base = `/pm/workspaces/${encodeURIComponent(workspaceId)}`, profile = "github_open_prs_and_actions_v1";
 	let epoch = 0, ready = false, policy = null, baseline = null, lifecycle = null;
@@ -55805,8 +56620,7 @@ function maintenanceObservations({ h, t, api, alive, workspaceId, workspace, cap
 		withdraw
 	};
 }
-//#endregion
-//#region src/pm-maintenance-policy.js
+// src/pm-maintenance-policy.js
 function workspaceMaintenancePolicy({ h, t, api, alive, workspaceId, workspace, caps, permitted, form, input, labelled, errorBox, reviewedHandoff = () => null }) {
 	const endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}`, action = "pm.maintenance_policy.adopt";
 	const sourceKinds = [
@@ -56449,8 +57263,7 @@ function workspaceMaintenancePolicy({ h, t, api, alive, workspaceId, workspace, 
 		update: () => editor.update()
 	};
 }
-//#endregion
-//#region src/pm-release-baselines.js
+// src/pm-release-baselines.js
 function workspaceReleaseBaselines({ h, t, api, alive, workspaceId, workspace, caps, permitted, form, input, labelled, errorBox, namespace }) {
 	const endpoint = `/pm/workspaces/${encodeURIComponent(workspaceId)}`;
 	const action = "pm.release_baseline.register", storage = `batc.pm.${namespace}.release-selection.${workspaceId}`;
@@ -56960,8 +57773,7 @@ function workspaceReleaseBaselines({ h, t, api, alive, workspaceId, workspace, c
 		withdraw
 	};
 }
-//#endregion
-//#region src/pm-evidence.js
+// src/pm-evidence.js
 var flatten = (rows) => (rows || []).flatMap((row) => [row, ...flatten(row.children)]);
 var projectSelections = new Map();
 function workspaceEvidence({ h, t, api, alive, namespace, workspaceId, workspace, permitted, form, input, labelled, errorBox, qualitySelection = null }) {
@@ -57406,8 +58218,7 @@ function workspaceEvidence({ h, t, api, alive, namespace, workspaceId, workspace
 		refresh
 	};
 }
-//#endregion
-//#region src/pm-worktree-choice.js
+// src/pm-worktree-choice.js
 function pmWorktreeChoice({ h, t, api, alive, input, labelled, capability, scopes, editable, errorBox }) {
 	let form = null, reading = false, sequence = 0;
 	const mode = h("select", { "aria-label": t("pm_context_location") });
@@ -57536,8 +58347,7 @@ function pmWorktreeChoice({ h, t, api, alive, input, labelled, capability, scope
 		}
 	};
 }
-//#endregion
-//#region src/pm-workspace.js
+// src/pm-workspace.js
 init_i18n();
 init_finding_name();
 var isWorkbench$2 = layoutDecision.layout === "workbench";
@@ -57905,6 +58715,11 @@ function durableForm({ h, t, api, caps, guard, namespace, action, target, fields
 				return;
 			}
 			receipt.replaceChildren(h("a", { href: `#/op/${op.operation_id}` }, t("pm_operation")), " · ", statusText(op.status));
+			const notice = completedEffectsNotice(op, {
+				h,
+				t
+			});
+			if (notice) receipt.append(" ", notice);
 			if (op.status === "succeeded") {
 				onBeforeSaved(op.result, saved.values);
 				saved = {
@@ -57919,7 +58734,7 @@ function durableForm({ h, t, api, caps, guard, namespace, action, target, fields
 					class: "muted",
 					"data-pm-saved": ""
 				}, t(savedText)));
-			} else if (!onError(op.error || {})) status.replaceChildren(h("p", { class: "muted" }, t(terminal() ? "pm_terminal" : pendingText)));
+			} else if (!onError(op.error || {})) status.replaceChildren(h("p", { class: "muted" }, startRefusal(op, t) || t(terminal() ? "pm_terminal" : pendingText)));
 		} catch (error) {
 			receiptPolling = false;
 			if (disposed) return;
@@ -61494,8 +62309,7 @@ async function mountPmWorkspace({ main, h, t, api, serverId, caps, guard, namesp
 	};
 	return dispose;
 }
-//#endregion
-//#region src/pm-work-input-idea.js
+// src/pm-work-input-idea.js
 var ACTION = "pm.work_input.defer";
 var OP = /^op_[0-9a-f]{32}$/;
 var THREAD = /^pmt_[0-9a-f]{32}$/;
@@ -61585,8 +62399,7 @@ function mountWorkInputIdea({ h, t, api, caps, guard, namespace, workspaceId, wo
 		}
 	};
 }
-//#endregion
-//#region src/pm-work-follow-up-decision.js
+// src/pm-work-follow-up-decision.js
 var serverReasons = {
 	codex_uncorrelated_turn_boundary: [
 		"loop_next_codex",
@@ -61658,8 +62471,7 @@ function workFollowUpDecision({ stopped = false, disposed = false, suspended = f
 		canReadReceipt
 	};
 }
-//#endregion
-//#region src/pm-work-follow-up.js
+// src/pm-work-follow-up.js
 init_i18n();
 var WORKSPACE_ID = /^ws_[0-9a-f]{32}$/;
 var WORK_ITEM_ID = /^wi_[0-9a-f]{20}$/;
@@ -62285,8 +63097,7 @@ function mountWorkFollowUp({ h, t, api, caps, guard, namespace, workspaceId, wor
 		dispose
 	};
 }
-//#endregion
-//#region src/observed-resource-strings.js
+// src/observed-resource-strings.js
 init_i18n();
 var observedStrings = {
 	en: {
@@ -62431,8 +63242,7 @@ function observedText(t, key, values = {}) {
 	if (supplied !== key) return supplied;
 	return (observedStrings[locale][key] ?? observedStrings.en[key] ?? key).replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? ""));
 }
-//#endregion
-//#region src/workspace-nav.js
+// src/workspace-nav.js
 var isWorkbench$1 = layoutDecision.layout === "workbench";
 function workspaceNavigation({ h, t, api, guard, onEvents, namespace, errorBox, caps = () => null }) {
 	const key = `batc.tree.${namespace}`;
@@ -62890,8 +63700,7 @@ function workspaceNavigation({ h, t, api, guard, onEvents, namespace, errorBox, 
 		}
 	};
 }
-//#endregion
-//#region src/setup-draft-storage.js
+// src/setup-draft-storage.js
 var explicitPort$1 = (value) => value.replace(/^wss?:\/\//i, "").split(/[/?#]/, 1)[0].match(/:(\d+)$/)?.[1];
 function validSetupEndpoint(value) {
 	try {
@@ -62909,6 +63718,7 @@ var setupDraftFields = [
 	"fingerprint",
 	"profile_id",
 	"import_profile_id",
+	"import_local_host",
 	"managed_roots",
 	"ssh_alias",
 	"repository",
@@ -62924,15 +63734,18 @@ var setupDraftFields = [
 	"shared_clone_worktrees",
 	"allow_integrate",
 	"allow_merge",
-	"allow_pr_update"
+	"allow_pr_update",
+	"follow_profile"
 ];
 var setupFlags = new Set([
+	"import_local_host",
 	"writes",
 	"orchestrate",
 	"shared_clone_worktrees",
 	"allow_integrate",
 	"allow_merge",
-	"allow_pr_update"
+	"allow_pr_update",
+	"follow_profile"
 ]);
 var object$7 = (value) => !!value && typeof value === "object" && !Array.isArray(value);
 var text$4 = (value) => typeof value === "string";
@@ -62949,6 +63762,7 @@ var requestFields = {
 		fingerprint: text$4,
 		profile_id: text$4,
 		import_profile_id: text$4,
+		import_local_host: (value) => value === true,
 		writes: (value) => typeof value === "boolean",
 		orchestrate: (value) => typeof value === "boolean",
 		shared_clone_worktrees: (value) => typeof value === "boolean",
@@ -62956,7 +63770,8 @@ var requestFields = {
 		ssh_alias: text$4,
 		git: (value) => ["ssh", "local"].includes(value),
 		local_confirmation: (value) => typeof value === "boolean",
-		source_digest: digest$5
+		source_digest: digest$5,
+		follow_profile: (value) => typeof value === "boolean"
 	},
 	"setup.repository": {
 		host: text$4,
@@ -63022,9 +63837,9 @@ function setupDraftForStorage(draft) {
 	}
 	return saved;
 }
-//#endregion
-//#region src/managed-setup.js
+// src/managed-setup.js
 init_health_fact();
+init_host_source();
 function normalizeSetupFingerprint(value) {
 	const normalized = value.trim().toUpperCase().replace(/^SHA256:/, "").replace(/[: ]/g, "");
 	return /^[0-9A-F]{64}$/.test(normalized) ? normalized : null;
@@ -63078,7 +63893,8 @@ var connectionReasons = new Set([
 	"service_refused",
 	"service_timeout",
 	"unknown",
-	"authenticated_socket"
+	"authenticated_socket",
+	...PROFILE_SOURCE_STATES
 ]);
 function setupConnectionFacts(host, { now = Date.now(), error = null } = {}) {
 	const envelope = host?.connection_observation;
@@ -63275,6 +64091,32 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 		if (!secret) node.value = typeof saved[name] === "string" ? saved[name] : "";
 		node.addEventListener("input", () => {
 			if (!alive() || saved.intent || busy) return;
+			if (name.startsWith("verification_")) seedVerificationBase();
+			if (!secret) {
+				saved[name] = name === "url" && /[?@#]/.test(node.value) ? "" : node.value;
+				if ([
+					"url",
+					"fingerprint",
+					"profile_id"
+				].includes(name)) {
+					saved.import_profile_id = "";
+					profile.value = "";
+				}
+				if ([
+					"host",
+					"url",
+					"fingerprint",
+					"profile_id"
+				].includes(name)) delete saved.follow_profile;
+				try {
+					persist();
+				} catch (error) {
+					message.replaceChildren(errorBox(error, {
+						sourceRefresh: false,
+						within: message
+					}));
+				}
+			}
 			if (!name.startsWith("verification_") && ![
 				"repository",
 				"repository_host",
@@ -63294,26 +64136,6 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 				"fingerprint",
 				"connection_url"
 			].includes(name)) clearPasteRead();
-			if (name.startsWith("verification_")) seedVerificationBase();
-			if (!secret) {
-				saved[name] = name === "url" && /[?@#]/.test(node.value) ? "" : node.value;
-				if ([
-					"url",
-					"fingerprint",
-					"profile_id"
-				].includes(name)) {
-					saved.import_profile_id = "";
-					profile.value = "";
-				}
-				try {
-					persist();
-				} catch (error) {
-					message.replaceChildren(errorBox(error, {
-						sourceRefresh: false,
-						within: message
-					}));
-				}
-			}
 			unsaved.hidden = false;
 			if (!composing.has(name)) fieldError(name, null);
 			if (name === "url") suggestLocal();
@@ -63355,6 +64177,34 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 		fields.set(name, node);
 		return h("label", {}, node, " ", t(label));
 	};
+	const localChoice = " bat_local_host";
+	const localSource = (state = snapshot) => state?.local_host_contract_version === 1 ? state.local_host : null;
+	const offerLocal = () => localSource()?.code === "" && localSource().hosts?.length === 0;
+	const usingLocal = () => offerLocal() && saved.import_local_host === true;
+	const manualFields = [
+		"connection_url",
+		"url",
+		"fingerprint",
+		"bat_secret"
+	];
+	function chooseLocal() {
+		saved.import_local_host = true;
+		delete saved.import_profile_id;
+		delete saved.follow_profile;
+		stagedSecrets.delete("host");
+		clearPasteRead();
+		for (const name of [...manualFields, "profile_id"]) {
+			fields.get(name).value = "";
+			delete saved[name];
+			fieldError(name, null);
+		}
+		fieldHint("bat_secret", t("setup_token_hint"));
+		copyForm.hidden = true;
+		copyInput.value = "";
+		copyReady = false;
+		copyRead.hidden = true;
+		profile.value = connectionChoice.value = localChoice;
+	}
 	const profile = h("select", { "aria-label": t("setup_profile") });
 	const profilesError = h("span", {
 		class: "muted",
@@ -63371,9 +64221,13 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 		invalidateDiscovery();
 		stagedSecrets.delete("host");
 		const selected = snapshot?.profiles?.find((row) => row.id === profile.value);
+		delete saved.import_local_host;
+		if (offerLocal()) connectionChoice.value = profile.value;
 		if (selected) clearPasteRead();
 		saved.import_profile_id = selected?.id || "";
-		if (selected) for (const name of [
+		delete saved.follow_profile;
+		if (profile.value === localChoice && offerLocal()) chooseLocal();
+		else if (selected) for (const name of [
 			"url",
 			"fingerprint",
 			"profile_id"
@@ -63387,6 +64241,7 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 		} catch (error) {
 			showError(error, { sourceRefresh: false });
 		}
+		update();
 	});
 	const manual = h("details", { "data-setup-manual": "" }, h("summary", {}, t("setup_enter_manually")), profileField, h("div", { class: "capture-fields" }, input("url", "setup_host_url", {
 		type: "url",
@@ -63403,6 +64258,38 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 		type: "password",
 		hint: "setup_token_hint"
 	})), h("p", { class: "muted" }, t("setup_trust_help")));
+	const followInput = h("input", {
+		type: "checkbox",
+		id: "setup-follow_profile",
+		"data-setup-field": "follow_profile",
+		"aria-describedby": "setup-follow_profile-hint setup-follow_profile-route"
+	});
+	const followRoute = h("span", {
+		id: "setup-follow_profile-route",
+		class: "note",
+		hidden: true,
+		"data-setup-follow-route": ""
+	}, t("setup_follow_profile_route"));
+	const followField = h("div", {
+		class: "setup-field",
+		hidden: true,
+		"data-setup-follow": ""
+	}, h("label", { for: "setup-follow_profile" }, followInput, " ", t("setup_follow_profile")), h("span", {
+		id: "setup-follow_profile-hint",
+		class: "muted"
+	}, t("setup_follow_profile_hint")), followRoute);
+	followInput.addEventListener("change", () => {
+		if (!alive() || saved.intent || busy) return;
+		if (followInput.checked === followBaseline()) delete saved.follow_profile;
+		else saved.follow_profile = followInput.checked;
+		invalidateReview();
+		try {
+			persist();
+			unsaved.hidden = false;
+		} catch (error) {
+			showError(error, { sourceRefresh: false });
+		}
+	});
 	const hostForm = h("form", {
 		novalidate: true,
 		"data-setup-host": "",
@@ -63427,7 +64314,7 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 		class: "note",
 		hidden: true,
 		"data-setup-discovery-reason": ""
-	}), h("details", {}, h("summary", {}, t("setup_managed_work")), checkbox("writes", "setup_allow_messages"), checkbox("orchestrate", "setup_allow_start"), checkbox("shared_clone_worktrees", "setup_shared_clone"), h("p", { class: "muted" }, t("setup_shared_clone_help")), h("div", { class: "capture-fields" }, input("managed_roots", "setup_managed_roots"), input("ssh_alias", "setup_ssh_alias")), h("p", { class: "muted" }, t("setup_roots_help"))), h("p", {
+	}), h("div", { "data-setup-follow-slot": "form" }), h("details", {}, h("summary", {}, t("setup_managed_work")), checkbox("writes", "setup_allow_messages"), checkbox("orchestrate", "setup_allow_start"), checkbox("shared_clone_worktrees", "setup_shared_clone"), h("p", { class: "muted" }, t("setup_shared_clone_help")), h("div", { class: "capture-fields" }, input("managed_roots", "setup_managed_roots"), input("ssh_alias", "setup_ssh_alias")), h("p", { class: "muted" }, t("setup_roots_help"))), h("p", {
 		class: "note",
 		hidden: true,
 		"data-setup-review-reason": ""
@@ -63618,6 +64505,12 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 		stagedSecrets.delete("host");
 		fields.get("bat_secret").value = "";
 		saved.import_profile_id = "";
+		if (offerLocal()) {
+			delete saved.import_local_host;
+			profile.value = "";
+			if (connectionChoice.value === localChoice) chooseLocal();
+			update();
+		}
 		try {
 			persist();
 		} catch (error) {
@@ -63686,7 +64579,8 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 		type: "submit",
 		class: "primary"
 	}, t("setup_continue")));
-	const simple = h("div", { "data-setup-simple": "" }, h("p", {}, t("setup_simple_help")), choiceField, automaticButton, copyForm);
+	const localInfo = h("div", { hidden: true });
+	const simple = h("div", { "data-setup-simple": "" }, h("p", {}, t("setup_simple_help")), choiceField, h("div", { "data-setup-follow-slot": "simple" }), automaticButton, copyForm);
 	const advanced = h("details", { "data-setup-advanced": "" }, h("summary", {}, t("setup_advanced")), hostDisclosure, h("details", {}, h("summary", {}, t("setup_repository_title")), repoForm), h("details", {}, h("summary", {}, t("setup_verification_title")), verificationForm));
 	const applyReview = h("button", {
 		type: "button",
@@ -63715,7 +64609,7 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 	const box = h("section", {
 		class: "panel ui-section-card managed-setup",
 		"data-managed-setup": ""
-	}, h("header", {}, h("h2", {}, t("setup_title"), " ", unsaved)), simple, automaticStatus, discoveryBox, reviewBox, connectionStatus, actions, message, receipt, advanced, h("details", { "data-setup-details": "" }, h("summary", {}, t("global_details")), summary, operationReceipt, h("p", {}, t("setup_resume_help"))));
+	}, h("header", {}, h("h2", {}, t("setup_title"), " ", unsaved)), localInfo, simple, automaticStatus, discoveryBox, reviewBox, connectionStatus, actions, message, receipt, advanced, h("details", { "data-setup-details": "" }, h("summary", {}, t("global_details")), summary, operationReceipt, h("p", {}, t("setup_resume_help"))));
 	function defaultHost() {
 		if (fields.get("host").value || saved.intent) return;
 		const names = new Set((snapshot?.hosts || []).map((row) => row.name));
@@ -63725,7 +64619,7 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 				"127.0.0.1",
 				"[::1]",
 				"localhost"
-			].includes(new URL(fields.get("url").value).hostname.toLowerCase())) base = "local";
+			].includes(new URL(usingLocal() ? localSource().url : fields.get("url").value).hostname.toLowerCase())) base = "local";
 		} catch {}
 		let name = base, suffix = 2;
 		while (names.has(name)) name = `${base}-${suffix++}`;
@@ -63760,10 +64654,20 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 	async function automatic() {
 		if (!alive() || busy || !readReady || !snapshot || snapshot.busy || saved.intent || !allowed("host")) return;
 		const profiles = (snapshot.profiles || []).filter((row) => row.token_available);
-		const selected = profiles.find((row) => row.id === connectionChoice.value) || (profiles.length === 1 ? profiles[0] : null);
-		if (!fields.get("bat_secret").value && !usableSecret("host") && !saved.import_profile_id) {
-			if (!selected) {
-				if (profiles.length > 1) {
+		const count = profiles.length + Number(offerLocal());
+		const selected = profiles.find((row) => row.id === connectionChoice.value) || (count === 1 ? profiles[0] : null);
+		if (!fields.get("bat_secret").value && !usableSecret("host") && !saved.import_profile_id && !usingLocal()) {
+			if (offerLocal() && count === 1) chooseLocal();
+			else if (selected) {
+				saved.import_profile_id = selected.id;
+				profile.value = selected.id;
+				for (const name of [
+					"url",
+					"fingerprint",
+					"profile_id"
+				]) fields.get(name).value = saved[name] = selected[name] || "";
+			} else {
+				if (count > 1) {
 					choiceField.hidden = false;
 					connectionChoice.focus();
 				} else {
@@ -63773,13 +64677,6 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 				}
 				return;
 			}
-			saved.import_profile_id = selected.id;
-			profile.value = selected.id;
-			for (const name of [
-				"url",
-				"fingerprint",
-				"profile_id"
-			]) fields.get(name).value = saved[name] = selected[name] || "";
 		}
 		defaultHost();
 		persist();
@@ -63847,12 +64744,33 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 			update();
 		}
 	}
-	const hasFreshCredential = () => !!fields.get("bat_secret").value || (stagedSecrets.get("host")?.expiresAt || 0) > Date.now();
+	const hasFreshCredential = () => usingLocal() || !!fields.get("bat_secret").value || (stagedSecrets.get("host")?.expiresAt || 0) > Date.now();
 	const configuredHost = () => snapshot?.hosts?.find((row) => row.name === fields.get("host").value.trim());
 	const profileId = () => fields.get("profile_id").value.trim() || configuredHost()?.profile_id || "default";
 	function reuseExistingConnection() {
 		const host = configuredHost();
 		return !!host?.token_available && !saved.import_profile_id && !hasFreshCredential() && host.url?.replace(/\/$/, "") === fields.get("url").value.trim().replace(/\/$/, "") && normalizeSetupFingerprint(host.fingerprint || "") === normalizeSetupFingerprint(fields.get("fingerprint").value) && (host.profile_id || "default") === profileId();
+	}
+	function followProfileId() {
+		if (!followsProfiles(snapshot) || hasFreshCredential()) return null;
+		if (saved.import_profile_id) return saved.import_profile_id;
+		const source = configuredHost()?.source;
+		return source?.kind === "bat_profile" && typeof source.profile_id === "string" ? source.profile_id : null;
+	}
+	function followBaseline() {
+		const source = configuredHost()?.source;
+		return source?.kind === "bat_profile" && source.follow === true && followProfileId() === source.profile_id;
+	}
+	const followRouted = () => snapshot?.profiles?.find((row) => row.id === followProfileId())?.ssh_route === true;
+	function paintFollow(locked) {
+		const offered = !!followProfileId(), baseline = followBaseline();
+		const slot = box.querySelector(`[data-setup-follow-slot=${simple.hidden ? "form" : "simple"}]`);
+		if (slot && followField.parentElement !== slot) slot.append(followField);
+		followField.hidden = !offered;
+		followInput.checked = offered && (typeof saved.follow_profile === "boolean" ? saved.follow_profile : baseline);
+		const routeBlocked = offered && followRouted() && !baseline;
+		followRoute.hidden = !routeBlocked;
+		followInput.disabled = !!locked || !allowed("host") || routeBlocked;
 	}
 	const needsDiscovery = () => snapshot?.discovery_contract_version === 1 && !reuseExistingConnection() && !discovery?.profile_id;
 	const discoveryReason = () => configuredHost() && !hasFreshCredential() ? "setup_profile_token_required" : "setup_discovery_required";
@@ -63889,7 +64807,7 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 			}
 			const body = {
 				revision: snapshot.revision,
-				...saved.import_profile_id && !ref ? { import_profile_id: saved.import_profile_id } : {
+				...usingLocal() ? { import_local_host: true } : saved.import_profile_id && !ref ? { import_profile_id: saved.import_profile_id } : {
 					url: fields.get("url").value.trim(),
 					fingerprint: fields.get("fingerprint").value.trim(),
 					secret_ref: ref
@@ -63943,14 +64861,16 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 		if (fields.get("connection_url").value) faults.connection_url = connectionUrlFault(fields.get("connection_url").value);
 		if (!value("host")) faults.host = "setup_required";
 		else if (!validSetupHostId(value("host"))) faults.host = "error_code_INVALID_TARGET";
-		if (!value("url")) faults.url = "setup_required";
-		else if (!validSetupEndpoint(value("url"))) faults.url = "error_code_INVALID_HOST";
-		if (!value("fingerprint")) faults.fingerprint = "setup_required";
-		else if (!normalizeSetupFingerprint(value("fingerprint")) || value("fingerprint").length > 200) faults.fingerprint = "setup_invalid_fingerprint";
+		if (!usingLocal()) {
+			if (!value("url")) faults.url = "setup_required";
+			else if (!validSetupEndpoint(value("url"))) faults.url = "error_code_INVALID_HOST";
+			if (!value("fingerprint")) faults.fingerprint = "setup_required";
+			else if (!normalizeSetupFingerprint(value("fingerprint")) || value("fingerprint").length > 200) faults.fingerprint = "setup_invalid_fingerprint";
+		}
 		if (value("profile_id").length > 256 || /[\x00-\x1f]/.test(value("profile_id"))) faults.profile_id = "error_code_INVALID_PARAMS";
 		const token = fields.get("bat_secret").value;
 		if (token && (token.length < 8 || token.length > 4096 || /[^\x21-\x7e]/.test(token))) faults.bat_secret = "error_code_INVALID_SECRET";
-		else if (!token && !usableSecret("host") && !saved.import_profile_id && !snapshot?.hosts?.some((host) => host.name === value("host") && host.token_available)) faults.bat_secret = "error_code_CREDENTIAL_REQUIRED";
+		else if (!token && !usingLocal() && !usableSecret("host") && !saved.import_profile_id && !snapshot?.hosts?.some((host) => host.name === value("host") && host.token_available)) faults.bat_secret = "error_code_CREDENTIAL_REQUIRED";
 		if (!defaults && fields.get("orchestrate").checked && !value("managed_roots")) faults.managed_roots = "error_code_MANAGED_ROOT_REQUIRED";
 		const names = [
 			"connection_url",
@@ -63968,7 +64888,11 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 	function showError(error, options) {
 		if (alive()) {
 			const codeKey = `error_code_${error?.code}`;
-			const summary = error?.code && t(codeKey) !== codeKey ? t(codeKey) : [
+			const summary = [
+				"LOCAL_HOST_UNAVAILABLE",
+				"LOCAL_HOST_INVALID",
+				"LOCAL_HOST_TOKEN_UNREADABLE"
+			].includes(error?.code) ? t("setup_local_host_unusable", { code: error.code }) : error?.code && t(codeKey) !== codeKey ? t(codeKey) : [
 				"setup_verification_invalid",
 				"setup_receipt_mismatch",
 				"setup_discovery_required",
@@ -63995,11 +64919,13 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 			readReady
 		});
 		const reviewStatus = !saved.intent && (snapshot && snapshot.preview_contract_version !== 1 ? "setup_review_unsupported" : reviewing ? "setup_reviewing_connection" : reviewChanged ? "setup_review_changed" : null);
-		automaticStatus.replaceChildren(reviewStatus ? t(reviewStatus) : busy && saved.intent?.request.action === "setup.host" ? t("setup_applying_connection") : status.key === "setup_verified_saved" ? timeLabel(t, status.key, {
+		const next = h("p", {}, reviewStatus ? t(reviewStatus) : busy && saved.intent?.request.action === "setup.host" ? t("setup_applying_connection") : status.key === "setup_verified_saved" ? timeLabel(t, status.key, {
 			host: operation.target.host,
 			time: timeStamp(status.verifiedAt)
 		}) : status.key ? t(status.key) : "");
-		automaticStatus.hidden = !automaticStatus.textContent;
+		if (next.innerHTML !== automaticStatus.innerHTML) automaticStatus.replaceChildren(...next.childNodes);
+		const hidden = !automaticStatus.textContent;
+		if (automaticStatus.hidden !== hidden) automaticStatus.hidden = hidden;
 	}
 	function update() {
 		if (!alive()) return;
@@ -64020,6 +64946,7 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 			}
 			scope.hidden = !!allowed(kind);
 		}
+		if (usingLocal()) for (const name of manualFields) fields.get(name).disabled = true;
 		const supported = snapshot?.preview_contract_version === 1;
 		const discoverySupported = snapshot?.discovery_contract_version === 1;
 		fields.get("profile_id").closest("label").hidden = discoverySupported;
@@ -64035,15 +64962,17 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 		hostForm.querySelector("button[type=submit]").disabled ||= !supported || reviewing || discovering || needsDiscovery();
 		automaticButton.textContent = t(discoverySupported && !discovery?.profile_id ? "setup_discover" : "setup_review_connection");
 		automaticButton.disabled = !!locked || !allowed("host") || !supported || reviewing || discovering;
-		discoveredProfile.disabled = !!locked || discovering;
-		for (const button of discoveredWorkspaces.querySelectorAll("button")) button.disabled = !!locked || discovering;
+		for (const button of connectionStatus.querySelectorAll("[data-setup-new-host]")) button.disabled = automaticButton.disabled;
+		for (const field of [discoveredProfile, ...discoveredWorkspaces.querySelectorAll("button")]) field.disabled = !!locked || discovering;
 		automaticButton.hidden = !!review;
 		for (const field of copyForm.querySelectorAll("input,button")) field.disabled = !!locked || !allowed("host");
 		copyForm.querySelector("button").disabled ||= !supported || reviewing || discovering;
 		copyForm.querySelector("button").textContent = t(discoverySupported ? "setup_discover" : "setup_continue");
 		connectionChoice.disabled = !!locked || !allowed("host");
 		simple.hidden = !!snapshot?.hosts?.length;
+		paintFollow(locked);
 		connectionStatus.hidden = !readReady;
+		localInfo.hidden = !readReady || !localInfo.childElementCount;
 		paintAutomaticStatus();
 		const base = saved.verification_base;
 		const stale = base && base.revision !== snapshot?.revision;
@@ -64090,9 +65019,10 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 	function showReview(preview, request) {
 		if (preview?.contract_version !== 1 || preview.action !== "setup.host" || !equal(preview.target, request.target) || preview.config_revision !== request.preconditions.config_revision || !/^[a-f0-9]{64}$/.test(preview.review_digest) || !/^[a-f0-9]{64}$/.test(preview.after_revision) || !Array.isArray(preview.changes) || !preview.source || ![
 			"bat_profile",
+			"bat_local_host",
 			"staged_secret",
 			"existing_connection"
-		].includes(preview.source.kind) || typeof preview.source.reference !== "string" || typeof preview.source.available !== "boolean" || !preview.effects || preview.effects.configuration_written !== false || preview.effects.operation_created !== false || preview.effects.probe_started !== false) throw Error(t("setup_receipt_mismatch"));
+		].includes(preview.source.kind) || preview.source.kind === "bat_local_host" !== (request.params.import_local_host === true) || typeof preview.source.reference !== "string" || typeof preview.source.available !== "boolean" || !preview.effects || preview.effects.configuration_written !== false || preview.effects.operation_created !== false || preview.effects.probe_started !== false) throw Error(t("setup_receipt_mismatch"));
 		const labels = {
 			url: "setup_host_url",
 			fingerprint: "setup_fingerprint",
@@ -64102,36 +65032,46 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 			orchestrate: "setup_allow_start",
 			shared_clone_worktrees: "setup_shared_clone",
 			managed_roots: "setup_managed_roots",
-			ssh_alias: "setup_ssh_alias"
+			ssh_alias: "setup_ssh_alias",
+			follow_profile: "setup_follow_profile"
 		};
 		if (preview.changes.length > Object.keys(labels).length || preview.changes.some((row) => !labels[row.field])) throw Error(t("setup_receipt_mismatch"));
-		const value = (item) => item == null ? t("setup_review_unset") : typeof item === "boolean" ? t(item ? "setup_review_yes" : "setup_review_no") : Array.isArray(item) ? item.join("; ") || t("setup_review_unset") : String(item);
+		const value = (item, field) => field === "follow_profile" && typeof item === "boolean" ? t(item ? "setup_follow_on" : "setup_follow_off") : item == null ? t("setup_review_unset") : typeof item === "boolean" ? t(item ? "setup_review_yes" : "setup_review_no") : Array.isArray(item) ? item.join("; ") || t("setup_review_unset") : String(item);
 		review = {
 			request: structuredClone(request),
 			digest: preview.review_digest
 		};
 		reviewChanged = false;
-		reviewBox.replaceChildren(h("h3", {}, t("setup_review_connection")), request.params.profile_id ? h("p", {}, `${t("setup_workspace_profile")}: ${request.params.profile_id}`) : null, h("p", {}, t(`setup_review_source_${preview.source.kind}`, { reference: preview.source.reference })), h("p", {}, t(preview.source.available ? "setup_review_source_available" : "setup_review_source_unavailable")), preview.changes.length ? h("table", {}, h("thead", {}, h("tr", {}, ...[
-			"field",
-			"before",
-			"after"
-		].map((key) => h("th", {}, t(`setup_review_${key}`))))), h("tbody", {}, ...preview.changes.map((row) => h("tr", {}, h("th", {}, t(labels[row.field])), h("td", {}, value(row.before)), h("td", {}, value(row.after)))))) : h("p", {}, t("setup_review_no_changes")), h("p", {}, t("setup_review_effects")), preview.effects.credential_staged ? h("p", { class: "note" }, t("setup_review_staged")) : null, h("div", { class: "actions" }, applyReview, h("button", {
-			type: "button",
-			class: "secondary",
-			onclick: () => {
-				invalidateReview();
-				update();
-				focusField("host");
-			}
-		}, t("setup_review_back")), h("button", {
-			type: "button",
-			class: "secondary",
-			onclick: () => {
-				invalidateReview();
-				reviewChanged = false;
-				update();
-			}
-		}, t("setup_review_cancel"))));
+		reviewBox.replaceChildren(...[
+			h("h3", {}, t("setup_review_connection")),
+			request.params.profile_id ? h("p", {}, `${t("setup_workspace_profile")}: ${request.params.profile_id}`) : null,
+			h("p", {}, t(`setup_review_source_${preview.source.kind}`, { reference: preview.source.reference })),
+			h("p", {}, t(preview.source.available ? "setup_review_source_available" : "setup_review_source_unavailable")),
+			preview.changes.length ? h("table", {}, h("thead", {}, h("tr", {}, ...[
+				"field",
+				"before",
+				"after"
+			].map((key) => h("th", {}, t(`setup_review_${key}`))))), h("tbody", {}, ...preview.changes.map((row) => h("tr", {}, h("th", {}, t(labels[row.field])), h("td", {}, value(row.before, row.field)), h("td", {}, value(row.after, row.field)))))) : h("p", {}, t("setup_review_no_changes")),
+			h("p", {}, t("setup_review_effects")),
+			preview.effects.credential_staged ? h("p", { class: "note" }, t("setup_review_staged")) : null,
+			h("div", { class: "actions" }, applyReview, h("button", {
+				type: "button",
+				class: "secondary",
+				onclick: () => {
+					invalidateReview();
+					update();
+					focusField("host");
+				}
+			}, t("setup_review_back")), h("button", {
+				type: "button",
+				class: "secondary",
+				onclick: () => {
+					invalidateReview();
+					reviewChanged = false;
+					update();
+				}
+			}, t("setup_review_cancel")))
+		].filter(Boolean));
 		update();
 		applyReview.focus();
 	}
@@ -64320,7 +65260,7 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 			}
 			const imported = kind === "host" && !secretRef && saved.import_profile_id;
 			const params = kind === "host" ? {
-				...imported ? { import_profile_id: imported } : {
+				...usingLocal() ? { import_local_host: true } : imported ? { import_profile_id: imported } : {
 					url: value("url"),
 					fingerprint: value("fingerprint"),
 					profile_id: profileId()
@@ -64346,6 +65286,10 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 			};
 			if (kind === "verification" && !validVerification(params)) throw Error(t("setup_verification_invalid"));
 			if (secretRef) params.secret_ref = secretRef;
+			else if (kind === "host" && followProfileId()) {
+				const baseline = followBaseline(), chosen = typeof saved.follow_profile === "boolean" ? saved.follow_profile : baseline;
+				if (chosen !== baseline && !(chosen && followRouted())) params.follow_profile = chosen;
+			}
 			if (kind === "host" && snapshot.discovery_contract_version === 1 && !reuseExistingConnection()) {
 				params.profile_id = discovery.profile_id;
 				params.source_digest = discovery.source.source_digest;
@@ -64484,23 +65428,65 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 				const shown = setupConnectionFacts(row, { error: attempt?.pending ? null : attempt?.error })[name];
 				const node = [...connectionStatus.querySelectorAll("[data-setup-facet]")].find((node) => node.dataset.host === row.name && node.dataset.setupFacet === name);
 				if (node) {
-					node.dataset.freshness = shown.freshness;
-					node.querySelector("[data-setup-fact-value]").textContent = healthLabel(shown, t);
+					const value = node.querySelector("[data-setup-fact-value]"), label = healthLabel(shown, t);
+					if (node.dataset.freshness !== shown.freshness) node.dataset.freshness = shown.freshness;
+					if (value.textContent !== label) value.textContent = label;
 				}
 			}
 		}
 		paintAutomaticStatus();
 	}
+	function newHostFromProfile(event) {
+		if (!alive() || automaticButton.disabled) return;
+		const id = event.currentTarget.dataset.setupNewHost;
+		if (!snapshot.profiles?.some((row) => row.id === id)) return;
+		for (const name of [
+			"host",
+			...manualFields,
+			"profile_id",
+			"ssh_alias",
+			"managed_roots",
+			"writes",
+			"orchestrate",
+			"shared_clone_worktrees"
+		]) {
+			const field = fields.get(name);
+			if (field.type === "checkbox") field.checked = false;
+			else field.value = "";
+			delete saved[name];
+			fieldError(name, null);
+		}
+		fieldHint("bat_secret", t("setup_token_hint"));
+		profile.value = id;
+		profile.dispatchEvent(new Event("change"));
+		manual.open = true;
+		focusField("host");
+	}
 	function renderObservations() {
+		const addresses = [];
 		patch(connectionStatus, h("div", {
 			"data-setup-host-status": "",
 			hidden: connectionStatus.hidden
 		}, ...(snapshot.hosts || []).map((row) => {
 			const facts = setupConnectionFacts(row);
+			const source = hostSourceLine(row.source, snapshot.profile_follow_contract_version, row.url);
+			const address = row.source?.kind === "manual" && source?.url || row.url;
+			addresses.push(h("p", {}, h("strong", {}, row.name), " · ", address));
+			const offerImport = source?.follow && source.state === "PROFILE_DRIFT" && snapshot.profiles?.some((item) => item.id === row.source.profile_id);
 			return h("section", {
 				"data-setup-host-state": "",
 				"data-host": row.name
-			}, h("h3", {}, row.name), ...connectionFacets.map((name) => {
+			}, h("h3", {}, row.name), source ? h("p", {
+				class: source.state ? "note warn" : "muted",
+				"data-setup-host-source": source.follow ? "following" : "copied",
+				"data-state": source.state
+			}, hostSourceText(source, t)) : null, offerImport ? h("button", {
+				type: "button",
+				class: "secondary",
+				"data-setup-new-host": row.source.profile_id,
+				disabled: automaticButton.disabled,
+				onclick: newHostFromProfile
+			}, t("setup_source_create_host")) : null, ...connectionFacets.map((name) => {
 				const fact = facts[name], raw = row.connection_observation?.version === 1 ? row.connection_observation.facets?.[name] : null;
 				return h("div", {
 					"data-setup-facet": name,
@@ -64511,6 +65497,13 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 				}, t(`setup_observation_reason_${fact.reason || (fact.value === "ready" ? "observed" : "unknown")}`)), fact.source && typeof raw?.observed_at === "number" ? h("p", { class: "muted" }, timeLabel(t, "setup_connection_checked", { time: timeStamp(raw.observed_at) })) : null, fact.source ? h("details", {}, h("summary", {}, t("setup_observation_source")), h("p", {}, t(`setup_observation_${fact.source.kind}`), " · ", fact.source.profile_id), h("code", {}, fact.source.ref), h("p", {}, h("code", {}, fact.source.binding_version))) : null);
 			}));
 		})));
+		const hosts = addresses.length, repositories = snapshot.repositories?.length || 0;
+		summary.replaceChildren(h("p", {}, t("setup_counts", {
+			hosts,
+			repositories,
+			hostLabel: t(hosts === 1 ? "setup_count_host_one" : "setup_count_host_many"),
+			repositoryLabel: t(repositories === 1 ? "setup_count_repository_one" : "setup_count_repository_many")
+		})), ...addresses, ...snapshot.busy ? [h("p", { class: "note warn" }, t("setup_busy"))] : []);
 		paintObservations();
 	}
 	async function renewObservations() {
@@ -64562,6 +65555,9 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 					profile.replaceChildren();
 					profileField.hidden = true;
 					profilesError.hidden = true;
+					localInfo.replaceChildren();
+					connectionChoice.replaceChildren();
+					choiceField.hidden = true;
 				}
 				update();
 			}
@@ -64570,7 +65566,7 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 			if (!observationOnly && fullReadSerial === serial) fullReadSerial = 0;
 		}
 		if (disposed || serial !== readSerial) return;
-		const configurationChanged = snapshot && (snapshot.revision !== result.revision || !equal(snapshot.profiles, result.profiles) || snapshot.preview_contract_version !== result.preview_contract_version || snapshot.discovery_contract_version !== result.discovery_contract_version || !equal(observationBindings(snapshot), observationBindings(result)));
+		const configurationChanged = snapshot && (snapshot.revision !== result.revision || !equal(snapshot.profiles, result.profiles) || snapshot.preview_contract_version !== result.preview_contract_version || snapshot.discovery_contract_version !== result.discovery_contract_version || snapshot.profile_follow_contract_version !== result.profile_follow_contract_version || snapshot.local_host_contract_version !== result.local_host_contract_version || !equal(localSource(), localSource(result)) || !equal(observationBindings(snapshot), observationBindings(result)));
 		if (observationOnly && snapshot && !configurationChanged) {
 			snapshot = {
 				...snapshot,
@@ -64604,26 +65600,37 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 			class: "mini",
 			onclick: () => fillVerification(project)
 		}, t("setup_verification_edit", { project })))));
-		const hosts = result.hosts?.length || 0, repositories = result.repositories?.length || 0;
 		renderObservations();
-		summary.replaceChildren(h("p", {}, t("setup_counts", {
-			hosts,
-			repositories,
-			hostLabel: t(hosts === 1 ? "setup_count_host_one" : "setup_count_host_many"),
-			repositoryLabel: t(repositories === 1 ? "setup_count_repository_one" : "setup_count_repository_many")
-		})), ...(result.hosts || []).map((row) => h("p", {}, h("strong", {}, row.name), " · ", row.url)), ...[result.busy ? h("p", { class: "note warn" }, t("setup_busy")) : null].filter(Boolean));
-		profile.replaceChildren(h("option", { value: "" }, t("setup_manual_profile")), ...(result.profiles || []).map((row) => h("option", { value: row.id }, row.name || row.id)));
-		profile.value = saved.import_profile_id || "";
+		const local = localSource();
+		const localOptions = () => offerLocal() ? [h("option", { value: localChoice }, t("setup_local_host"))] : [];
+		localInfo.replaceChildren();
+		if (local?.code && local.hosts?.length) localInfo.append(h("p", {
+			class: "note warn",
+			"data-setup-local-notice": ""
+		}, t("setup_local_host_stopped", { hosts: local.hosts.join(", ") })));
+		else if (["LOCAL_HOST_INVALID", "LOCAL_HOST_TOKEN_UNREADABLE"].includes(local?.code)) localInfo.append(h("p", {
+			class: "muted",
+			"data-setup-local-notice": ""
+		}, t("setup_local_host_unusable", { code: local.code })));
+		if (!offerLocal() && saved.import_local_host) {
+			delete saved.import_local_host;
+			persist();
+		}
+		profile.replaceChildren(h("option", { value: "" }, t("setup_manual_profile")), ...localOptions(), ...(result.profiles || []).map((row) => h("option", { value: row.id }, row.name || row.id)));
+		profile.value = usingLocal() ? localChoice : saved.import_profile_id || "";
 		const choice = connectionChoice.value;
 		const usableProfiles = (result.profiles || []).filter((row) => row.token_available);
-		connectionChoice.replaceChildren(h("option", { value: "" }, t("setup_choose_placeholder")), ...usableProfiles.map((row) => h("option", { value: row.id }, row.name || row.id)));
+		connectionChoice.replaceChildren(h("option", { value: "" }, t("setup_choose_placeholder")), ...localOptions(), ...usableProfiles.map((row) => h("option", { value: row.id }, row.name || row.id)));
 		connectionChoice.value = usableProfiles.some((row) => row.id === choice) ? choice : "";
-		choiceField.hidden = usableProfiles.length <= 1;
-		profileField.hidden = !(result.profiles?.length || result.profiles_error);
+		if (usingLocal()) connectionChoice.value = localChoice;
+		else if (offerLocal() && saved.import_profile_id) connectionChoice.value = saved.import_profile_id;
+		choiceField.hidden = usableProfiles.length + Number(offerLocal()) <= 1;
+		if (offerLocal() && !result.hosts?.length && choiceField.hidden) localInfo.append(h("p", {}, t("setup_local_host")));
+		profileField.hidden = !(offerLocal() || result.profiles?.length || result.profiles_error);
 		profile.hidden = profileField.hidden;
 		profilesError.hidden = !result.profiles_error;
 		profilesError.textContent = result.profiles_error ? t("setup_profiles_unavailable") : "";
-		if (!saved.intent && saved.host && !fields.get("bat_secret").value && !usableSecret("host") && !saved.import_profile_id && !result.hosts?.some((host) => host.name === saved.host && host.token_available)) fieldHint("bat_secret", t("setup_paste_token_again"));
+		if (!saved.intent && !usingLocal() && saved.host && !fields.get("bat_secret").value && !usableSecret("host") && !saved.import_profile_id && !result.hosts?.some((host) => host.name === saved.host && host.token_available)) fieldHint("bat_secret", t("setup_paste_token_again"));
 		update();
 	}
 	return {
@@ -64653,8 +65660,7 @@ function managedSetupPanel({ h, t, api, guard, namespace, errorBox, refreshButto
 		}
 	};
 }
-//#endregion
-//#region src/ui/viewport.js
+// src/ui/viewport.js
 function observeViewport() {
 	const viewport = window.visualViewport;
 	const root = document.documentElement;
@@ -64683,8 +65689,7 @@ function observeViewport() {
 		clear();
 	};
 }
-//#endregion
-//#region src/attention.js
+// src/attention.js
 async function attentionView({ main, h, t, api, guard, caps, storageKey, route, onEvents, debounceRefresh, errorBox, sessionRow, workItemRow, opRow, onPending = () => {} }) {
 	const unread = caps?.features?.work_item_reads?.version === 1;
 	const saved = sessionStorage.getItem(storageKey) || sessionStorage.getItem("batc.tab");
@@ -65052,8 +66057,7 @@ async function attentionView({ main, h, t, api, guard, caps, storageKey, route, 
 	}
 	return onEvents(debounceRefresh(() => refresh(), 500));
 }
-//#endregion
-//#region src/delivery-input.js
+// src/delivery-input.js
 function parsePullRequest(value) {
 	try {
 		const url = new URL(value.trim());
@@ -65067,12 +66071,11 @@ function parsePullRequest(value) {
 		return null;
 	}
 }
-//#endregion
-//#region src/session-labels.js
+// src/session-labels.js
 var object$6 = (v) => v && typeof v === "object" && !Array.isArray(v);
 var version$1 = (v) => Number.isSafeInteger(v) && v >= 0;
 var opId$4 = (v) => typeof v === "string" && /^op_[0-9a-f]{32}$/.test(v);
-var equal$8 = (a, b) => a === b || Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => equal$8(v, b[i])) || object$6(a) && object$6(b) && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => equal$8(a[k], b[k]));
+var equal$7 = (a, b) => a === b || Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => equal$7(v, b[i])) || object$6(a) && object$6(b) && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => equal$7(a[k], b[k]));
 function validLabels(v) {
 	return Array.isArray(v) && v.length <= 8 && new Set(v).size === v.length && v.every((x) => typeof x === "string" && x === x.trim() && [...x].length >= 1 && [...x].length <= 40 && !/[\p{C}\u2028\u2029]/u.test(x));
 }
@@ -65117,7 +66120,7 @@ function settleFocus$2(before, buttons, candidate, root, region) {
 }
 function sessionLabelsPanel({ h, t, api, caps, guard, target, storageKey, errorBox, opStatus }) {
 	const path = `/sessions/${encodeURIComponent(target.host)}/${encodeURIComponent(target.session_id)}`;
-	const valid = (request) => request?.action === "session.labels.set" && equal$8(request.target, target) && object$6(request.params) && Object.keys(request.params).length === 1 && validLabels(request.params.labels) && object$6(request.preconditions) && Object.keys(request.preconditions).length === 1 && version$1(request.preconditions.expected_version);
+	const valid = (request) => request?.action === "session.labels.set" && equal$7(request.target, target) && object$6(request.params) && Object.keys(request.params).length === 1 && validLabels(request.params.labels) && object$6(request.preconditions) && Object.keys(request.preconditions).length === 1 && version$1(request.preconditions.expected_version);
 	let saved = {}, current = null, operation = null, busy = false, submission = null, refreshing = null, readable = false, damaged = false;
 	try {
 		const raw = JSON.parse(localStorage.getItem(storageKey));
@@ -65179,16 +66182,16 @@ function sessionLabelsPanel({ h, t, api, caps, guard, target, storageKey, errorB
 	const accept = (candidate) => {
 		guard();
 		const intent = saved.intent;
-		if (!intent || !opId$4(candidate?.operation_id) || candidate.action !== "session.labels.set" || !equal$8(candidate.target, target) || candidate.actor !== caps()?.actor || intent.operation_id && candidate.operation_id !== intent.operation_id || intent.key && candidate.idempotency_key !== intent.key || intent.request && !equal$8({
+		if (!intent || !opId$4(candidate?.operation_id) || candidate.action !== "session.labels.set" || !equal$7(candidate.target, target) || candidate.actor !== caps()?.actor || intent.operation_id && candidate.operation_id !== intent.operation_id || intent.key && candidate.idempotency_key !== intent.key || intent.request && !equal$7({
 			action: candidate.action,
 			target: candidate.target,
 			params: candidate.params,
 			preconditions: candidate.preconditions
 		}, intent.request)) throw Error(t("labels_wrong_receipt"));
-		if (candidate.status === "succeeded" && (!equal$8({
+		if (candidate.status === "succeeded" && (!equal$7({
 			host: candidate.result?.host,
 			session_id: candidate.result?.session_id
-		}, target) || !metadata(candidate.result?.connector_metadata) || intent.request && (!equal$8(candidate.result.connector_metadata.labels, intent.request.params.labels) || candidate.result.connector_metadata.version !== intent.request.preconditions.expected_version + 1))) throw Error(t("labels_wrong_receipt"));
+		}, target) || !metadata(candidate.result?.connector_metadata) || intent.request && (!equal$7(candidate.result.connector_metadata.labels, intent.request.params.labels) || candidate.result.connector_metadata.version !== intent.request.preconditions.expected_version + 1))) throw Error(t("labels_wrong_receipt"));
 		operation = candidate;
 		intent.operation_id = candidate.operation_id;
 		persist();
@@ -65428,8 +66431,7 @@ function sessionLabelsPanel({ h, t, api, caps, guard, target, storageKey, errorB
 		update
 	};
 }
-//#endregion
-//#region src/transport/artifact-content.ts
+// src/transport/artifact-content.ts
 init_transport();
 init_credential_refusals();
 async function readArtifactContent(reference, size, token, signal) {
@@ -65478,8 +66480,7 @@ async function readArtifactContent(reference, size, token, signal) {
 	if (hash !== reference.digest) throw new Error("Artifact content digest does not match the exact revision");
 	return bytes;
 }
-//#endregion
-//#region src/conversation.js
+// src/conversation.js
 function messageDuration(t, ms) {
 	if (!(typeof ms === "number" && Number.isFinite(ms) && ms >= 0)) return "";
 	if (ms < 6e4) return t("message_seconds", { s: String(Number((ms / 1e3).toFixed(1))) });
@@ -65975,8 +66976,115 @@ function conversationPanel({ h, t, when, guard, readingActions = null, memory = 
 		}
 	};
 }
-//#endregion
-//#region src/session-archive.js
+// src/session-placement.js
+function placementMessage(data, target) {
+	if (data?.version !== 1 || data.scope !== "configured_profile" || data.host !== target.host || data.session_id !== target.session_id || typeof data.profile_id !== "string") throw Error();
+	if ([
+		"unsupported",
+		"unaddressable",
+		"unavailable"
+	].includes(data.status)) return "placement_" + data.status;
+	const rows = data.locations;
+	if (data.status !== "available" || data.consistency !== "sequential" || data.atomic !== false || typeof data.observed_at !== "string" || !Number.isFinite(Date.parse(data.observed_at)) || !Array.isArray(rows) || rows.some((row) => row?.profile_id !== data.profile_id || row.terminal_id !== target.session_id || !["persisted", "live"].includes(row.source) || typeof row.workspace_id !== "string" || !(row.window_id === null || typeof row.window_id === "string")) || data.disposition !== (rows.length === 0 ? "unregistered" : rows.length === 1 ? "located" : "ambiguous")) throw Error();
+	return data.disposition === "located" ? null : "placement_" + data.disposition;
+}
+function sessionPlacementPanel({ h, t, when, request, guard, target }) {
+	let generation = 0, pending = null;
+	const output = h("div", {
+		role: "status",
+		"aria-live": "polite"
+	});
+	const check = h("button", {
+		type: "button",
+		class: "ui-button secondary",
+		onclick: lookup
+	}, t("placement_check"));
+	const box = disclosure({
+		label: t("placement_title"),
+		body: h("div", {}, h("p", { class: "ui-meta" }, t("placement_help")), check, output)
+	});
+	box.dataset.sessionPlacement = "";
+	box.classList.add("workspace-evidence");
+	function clear() {
+		++generation;
+		pending?.abort();
+		pending = null;
+		check.disabled = false;
+		output.replaceChildren();
+		box.open = false;
+	}
+	box.addEventListener("toggle", () => {
+		if (!box.open) clear();
+	});
+	const field = (label, value) => [h("dt", {}, t(label)), h("dd", {}, value)];
+	function render(data) {
+		const key = placementMessage(data, target);
+		const available = data.status === "available";
+		const reason = !available && [
+			"timeout",
+			"connection_failed",
+			"invalid_reply",
+			"host_read_failed",
+			"negotiation_unavailable",
+			"host_contract_unsupported",
+			"session_locate_unsupported"
+		].includes(data.reason) ? t("placement_" + data.reason) : null;
+		const rows = available ? data.locations.map((row) => h("li", { "data-registration": "" }, h("strong", {}, t("placement_" + row.source)), h("dl", {}, field("placement_workspace", row.workspace_id), field("placement_terminal", row.terminal_id), field("placement_window", row.window_id ?? "—")))) : [];
+		output.replaceChildren(h("dl", {}, field("placement_profile", data.profile_id), available ? field("observed", when(data.observed_at)) : null));
+		if (key) output.append(h("p", {}, t(key)));
+		if (reason) output.append(h("p", { class: "ui-meta" }, reason));
+		if (rows.length) output.append(h("ul", {}, rows));
+	}
+	async function lookup() {
+		if (pending || !box.open) return;
+		try {
+			guard();
+		} catch {
+			clear();
+			return;
+		}
+		const ticket = ++generation;
+		const controller = new AbortController();
+		pending = controller;
+		check.disabled = true;
+		output.replaceChildren(h("p", {}, t("placement_checking")));
+		const current = () => {
+			if (!box.open || ticket !== generation) return false;
+			try {
+				guard();
+				return true;
+			} catch {
+				clear();
+				return false;
+			}
+		};
+		const timer = setTimeout(() => controller.abort(), 35e3);
+		try {
+			const data = await request(controller.signal);
+			if (current()) render(data);
+		} catch (error) {
+			if (current()) {
+				const key = error.code === "TIMEOUT" ? "placement_timeout" : error.code === "PLACEMENT_TARGET_CHANGED" ? "placement_changed" : [
+					401,
+					403,
+					404
+				].includes(error.status) ? "placement_access" : "placement_unavailable";
+				output.replaceChildren(h("p", {}, t(key)));
+			}
+		} finally {
+			clearTimeout(timer);
+			if (ticket === generation) {
+				pending = null;
+				check.disabled = false;
+			}
+		}
+	}
+	return {
+		box,
+		clear
+	};
+}
+// src/session-archive.js
 function sessionArchivePanel({ h, t, api, guard, host, sessionId, when }) {
 	let serial = 0, disposed = false, selected = null, next = null, offset = 0, timer = null;
 	let pages = [0], pageIndex = 0, painted = null;
@@ -66135,8 +67243,7 @@ function sessionArchivePanel({ h, t, api, guard, host, sessionId, when }) {
 		}
 	};
 }
-//#endregion
-//#region src/composer-shortcut.js
+// src/composer-shortcut.js
 function composerShortcut({ h, t, input, button, storageKey, guard }) {
 	const modes = [
 		"modified",
@@ -66212,8 +67319,7 @@ function composerShortcut({ h, t, input, button, storageKey, guard }) {
 		}
 	};
 }
-//#endregion
-//#region src/tree-interactions.js
+// src/tree-interactions.js
 var drag = null;
 var ids = (rows, key) => rows.map((row) => row[key]);
 var same$2 = (a, b) => a.length === b.length && a.every((value, i) => value === b[i]);
@@ -66304,510 +67410,7 @@ function treeInteractions({ h, t, row, scope, siblings, index, key, run, open, g
 	});
 	return handle;
 }
-//#endregion
-//#region src/model-preferences.js
-var fields$1 = [
-	"initial_agent",
-	"initial_model",
-	"last_agent",
-	"last_model",
-	"hidden",
-	"order"
-];
-var modelKey = (model) => `${model.agent}:${model.id}`;
-var copyPreferences = (prefs) => Object.fromEntries(fields$1.map((key) => [key, Array.isArray(prefs[key]) ? [...prefs[key]] : prefs[key] ?? null]));
-var date$1 = (value) => timeStamp(value);
-var equal$7 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-var validPreferences = (value) => value && typeof value === "object" && fields$1.every((key) => key in value) && ["initial_agent", "last_agent"].every((key) => value[key] === null || ["claude", "codex"].includes(value[key])) && ["initial_model", "last_model"].every((key) => value[key] === null || typeof value[key] === "string" && value[key].length <= 256) && ["hidden", "order"].every((key) => Array.isArray(value[key]) && value[key].length <= 1e3 && value[key].every((id) => typeof id === "string" && id.length <= 300));
-var validDraft = (value) => value && Number.isInteger(value.revision) && value.revision >= 0 && validPreferences(value.params);
-function orderedModels(doc, current = "") {
-	const prefs = doc.model_preferences, catalog = doc.model_catalog;
-	const order = new Map((prefs.order || []).map((id, i) => [id, i]));
-	return (catalog.models || []).filter((model) => model.available !== false && (!prefs.hidden?.includes(modelKey(model)) || model.id === current)).sort((a, b) => (order.get(modelKey(a)) ?? 9999) - (order.get(modelKey(b)) ?? 9999));
-}
-function modelChoice({ h, t, api, caps, guard, host, agent, model, submit = null, storageKey = "" }) {
-	let doc = null, serial = 0, currentHost = "", busy = false;
-	const list = h("datalist", { id: `models-${crypto.randomUUID()}` }), note = h("p", {
-		class: "muted",
-		role: "status"
-	});
-	const current = h("p", {
-		class: "model-current muted",
-		hidden: true
-	});
-	if (caps()?.features?.host_preferences?.version === 1) model.setAttribute("list", list.id);
-	model.setAttribute("title", model.value);
-	const choose = (role) => {
-		if (!doc || model.disabled || agent.disabled) return;
-		const prefs = doc.model_preferences, selectedAgent = prefs[`${role}_agent`], selectedModel = prefs[`${role}_model`];
-		if (selectedAgent) {
-			agent.value = selectedAgent;
-			agent.dispatchEvent(new Event("change", { bubbles: true }));
-		}
-		model.value = selectedModel || "";
-		model.dispatchEvent(new Event("input", { bubbles: true }));
-		update();
-	};
-	const initial = h("button", {
-		class: "mini",
-		type: "button",
-		onclick: () => choose("initial")
-	}, t("models_use_initial"));
-	const last = h("button", {
-		class: "mini",
-		type: "button",
-		onclick: () => choose("last")
-	}, t("models_use_last"));
-	const remember = h("button", {
-		class: "mini",
-		type: "button",
-		hidden: !submit,
-		onclick: async () => {
-			if (!doc || busy || model.disabled) return;
-			busy = true;
-			update();
-			try {
-				guard();
-				const op = await submit("preferences.models.update", { host: currentHost }, {
-					last_agent: agent.value,
-					last_model: model.value || null
-				}, { expected_revision: doc.model_preferences.revision }, `${storageKey}.last-model`);
-				guard();
-				if (op.status !== "succeeded") throw Error(op.status_reason || t("models_pending"));
-				await refresh(true);
-			} catch (error) {
-				note.textContent = errorPresentation(error, t, { fallback: "error_generic_short" }).summary;
-			} finally {
-				busy = false;
-				update();
-			}
-		}
-	}, t("models_remember_last"));
-	const box = h("div", {
-		class: "model-choice",
-		hidden: true
-	}, list, current, note, h("div", { class: "actions" }, initial, last, remember));
-	function update() {
-		box.hidden = caps()?.features?.host_preferences?.version !== 1 || !host();
-		initial.disabled = busy || model.disabled || !doc?.model_preferences.initial_agent;
-		last.disabled = busy || model.disabled || !doc?.model_preferences.last_agent;
-		remember.disabled = busy || model.disabled || !doc || !caps()?.actions?.some((action) => action.action === "preferences.models.update" && action.allowed);
-		model.title = model.value;
-		current.hidden = !model.value;
-		current.textContent = model.value;
-		current.title = model.value;
-		current.setAttribute("aria-label", t("models_current", { model: model.value }));
-	}
-	async function refresh(force = false) {
-		update();
-		if (box.hidden) return;
-		const selectedHost = host(), selectedAgent = agent.value, request = ++serial;
-		if (selectedHost !== currentHost) {
-			doc = null;
-			list.replaceChildren();
-			update();
-		}
-		try {
-			const next = await api("GET", `/hosts/${encodeURIComponent(selectedHost)}/preferences?agent=${encodeURIComponent(selectedAgent)}${force ? "&refresh=1" : ""}`);
-			guard();
-			if (request !== serial || selectedHost !== host() || selectedAgent !== agent.value) return;
-			if (next.version !== 1 || next.host !== selectedHost || next.model_catalog?.agent !== selectedAgent || !next.model_preferences) throw Error(t("models_invalid"));
-			doc = next;
-			currentHost = selectedHost;
-			list.replaceChildren(...orderedModels(doc, model.value).map((value) => h("option", {
-				value: value.id,
-				label: value.label || value.id
-			})));
-			const known = doc.model_catalog.models?.some((value) => value.id === model.value);
-			note.textContent = model.value && !known ? t("models_unknown_current", { model: model.value }) : doc.model_catalog.status !== "available" ? t("models_catalog_unavailable", { reason: doc.model_catalog.reason || doc.model_catalog.status }) : t(doc.model_catalog.stale ? "models_catalog_stale" : "models_catalog_ready", {
-				host: selectedHost,
-				count: list.childElementCount
-			});
-			update();
-		} catch (error) {
-			try {
-				guard();
-				if (request === serial) {
-					doc = null;
-					list.replaceChildren();
-					note.textContent = errorPresentation(error, t, { fallback: "error_generic_short" }).summary;
-					update();
-				}
-			} catch {}
-		}
-	}
-	agent.addEventListener("change", () => refresh());
-	model.addEventListener("input", () => {
-		update();
-		if (doc && model.value && !doc.model_catalog.models?.some((value) => value.id === model.value)) note.textContent = t("models_unknown_current", { model: model.value });
-	});
-	return {
-		box,
-		refresh,
-		update
-	};
-}
-function modelPreferencesPanel({ h, t, api, caps, guard, submit, storageKey, onEvents, errorBox }) {
-	let doc = null, draft = null, intent = null, busy = false, serial = 0, loadedHost = "", refreshing = false, pressed = null;
-	let drafts = {};
-	try {
-		drafts = JSON.parse(localStorage.getItem(storageKey) || "{}");
-		if (!drafts || Array.isArray(drafts) || typeof drafts !== "object") drafts = {};
-	} catch {}
-	const host = h("select", { "aria-label": t("models_host") }, h("option", { value: "" }, t("start_choose_host")), ...(caps()?.hosts || []).map((value) => h("option", { value: value.host }, value.host)));
-	if (caps()?.hosts?.length === 1) host.value = caps().hosts[0].host;
-	const catalogAgent = h("select", { "aria-label": t("models_catalog_agent") }, h("option", { value: "claude" }, "Claude"), h("option", { value: "codex" }, "Codex"));
-	const status = h("p", {
-		class: "muted",
-		role: "status"
-	}), statusDetails = h("div"), evidence = h("div"), usage = h("div"), rows = h("div"), form = h("div", { class: "capture-fields" });
-	const inputs = {};
-	const showError = (error) => {
-		const presentation = errorPresentation(error, t);
-		status.textContent = presentation.summary;
-		statusDetails.replaceChildren(errorDetails(presentation) || "");
-	};
-	const clearError = () => {
-		statusDetails.replaceChildren();
-	};
-	const persist = () => {
-		guard();
-		if (loadedHost) drafts[loadedHost] = {
-			draft,
-			intent
-		};
-		localStorage.setItem(storageKey, JSON.stringify(drafts));
-	};
-	const modified = () => {
-		if (!draft || intent || busy || doc?.host !== host.value) return;
-		for (const key of [
-			"initial_agent",
-			"initial_model",
-			"last_agent",
-			"last_model"
-		]) draft.params[key] = inputs[key].value || null;
-		try {
-			persist();
-			status.textContent = t("models_unsaved");
-			clearError();
-		} catch (error) {
-			showError(error);
-		}
-		update();
-	};
-	for (const role of ["initial", "last"]) {
-		const agent = h("select", { "aria-label": t(`models_${role}_agent`) }, h("option", { value: "" }, t("models_no_preference")), h("option", { value: "claude" }, "Claude"), h("option", { value: "codex" }, "Codex"));
-		const model = h("input", {
-			"aria-label": t(`models_${role}_model`),
-			maxlength: 256
-		});
-		inputs[`${role}_agent`] = agent;
-		inputs[`${role}_model`] = model;
-		agent.addEventListener("change", modified);
-		model.addEventListener("input", modified);
-		form.append(h("label", {}, t(`models_${role}_agent`), agent), h("label", {}, t(`models_${role}_model`), model));
-	}
-	const refresh = iconButton({
-		icon: "refresh-cw",
-		label: t("models_refresh"),
-		class: "secondary",
-		type: "button",
-		onclick: () => {
-			if (busy || refreshing) return;
-			refreshing = true;
-			pressed = refresh;
-			Promise.resolve(load(true)).finally(() => {
-				refreshing = false;
-				const button = pressed;
-				pressed = null;
-				update();
-				settle(button);
-			});
-		}
-	});
-	const reset = h("button", {
-		class: "secondary",
-		type: "button",
-		onclick: () => {
-			if (!draft || busy || intent || doc?.host !== host.value) return;
-			draft.params.hidden = [];
-			draft.params.order = [];
-			try {
-				persist();
-				status.textContent = t("models_unsaved");
-				clearError();
-				renderRows();
-				update();
-			} catch (error) {
-				showError(error);
-			}
-		}
-	}, t("models_reset_display"));
-	const discard = h("button", {
-		class: "secondary",
-		type: "button",
-		onclick: () => {
-			if (busy || intent || doc?.host !== host.value) return;
-			try {
-				guard();
-				const next = { ...drafts };
-				delete next[loadedHost];
-				localStorage.setItem(storageKey, JSON.stringify(next));
-				drafts = next;
-				draft = null;
-				load(true);
-			} catch (error) {
-				showError(error);
-			}
-		}
-	}, t("models_reload_saved"));
-	const save = h("button", {
-		class: "primary",
-		type: "button",
-		onclick: async () => {
-			if (busy || refreshing) return;
-			if (!draft || !doc || doc.host !== host.value) return;
-			busy = true;
-			pressed = save;
-			try {
-				guard();
-				intent ||= {
-					params: copyPreferences(draft.params),
-					revision: draft.revision
-				};
-				persist();
-				update();
-				const op = await submit("preferences.models.update", { host: loadedHost }, intent.params, { expected_revision: intent.revision }, `${storageKey}.${loadedHost}`);
-				guard();
-				if (op.status === "succeeded") {
-					intent = null;
-					draft = null;
-					delete drafts[loadedHost];
-					localStorage.setItem(storageKey, JSON.stringify(drafts));
-					status.textContent = t("models_saved");
-					clearError();
-					await load(false);
-				} else {
-					if (["failed", "cancelled"].includes(op.status)) {
-						intent = null;
-						persist();
-					}
-					status.textContent = op.status_reason || t("models_pending");
-					clearError();
-				}
-			} catch (error) {
-				try {
-					guard();
-					if (error.code === "VERSION_CONFLICT" && error.status === 409) {
-						intent = null;
-						persist();
-					}
-					showError(error);
-				} catch {}
-			} finally {
-				busy = false;
-				const button = pressed;
-				pressed = null;
-				update();
-				settle(button);
-			}
-		}
-	}, t("save"));
-	const box = h("details", {
-		class: "panel model-preferences",
-		"data-model-preferences": ""
-	}, h("summary", {}, t("models_title")), h("p", { class: "muted" }, t("models_personal", { actor: caps()?.actor || "" })), h("div", { class: "capture-fields" }, h("label", {}, t("models_host"), host), h("label", {}, t("models_catalog_agent"), catalogAgent)), h("div", { class: "actions" }, refresh), status, statusDetails, evidence, form, rows, h("div", { class: "actions" }, save, reset, discard), h("h2", {}, t("models_usage")), usage);
-	function shownEnabled(node) {
-		return node && !node.disabled && !node.hidden && node.getClientRects().length > 0;
-	}
-	function arm(button, blocked) {
-		if ((busy || refreshing) && (button === pressed || !blocked)) {
-			button.disabled = false;
-			button.setAttribute("aria-disabled", "true");
-		} else {
-			button.removeAttribute("aria-disabled");
-			button.disabled = Boolean(blocked);
-		}
-	}
-	function settle(button) {
-		try {
-			guard();
-		} catch {
-			return;
-		}
-		if (!box.isConnected || !button) return;
-		const active = document.activeElement;
-		if (active !== button && active !== document.body) return;
-		if (!button.hidden && !button.disabled) return;
-		if (button === save) {
-			status.tabIndex = -1;
-			status.focus({ preventScroll: true });
-			return;
-		}
-		const group = button.closest(".actions") || button.parentElement;
-		const controls = group ? [...group.querySelectorAll("button, input, select, a")] : [];
-		const next = controls.slice(controls.indexOf(button) + 1).find(shownEnabled);
-		if (next) {
-			next.focus({ preventScroll: true });
-			return;
-		}
-		status.tabIndex = -1;
-		status.focus({ preventScroll: true });
-	}
-	function update() {
-		const locked = busy || Boolean(intent), coherent = doc?.host === host.value;
-		for (const input of Object.values(inputs)) input.disabled = locked || !draft || !coherent;
-		host.disabled = locked;
-		catalogAgent.disabled = busy;
-		save.textContent = t(intent ? "permissions_retry" : "save");
-		arm(save, !draft || !coherent || !caps()?.actions?.some((action) => action.action === "preferences.models.update" && action.allowed));
-		reset.disabled = discard.disabled = locked || !draft || !coherent;
-		arm(refresh, !host.value);
-		for (const input of rows.querySelectorAll("input,button")) input.disabled = locked || !coherent || input.dataset.boundary === "true";
-		if ([refresh, save].some((button) => button.getAttribute("aria-disabled") === "true")) status.setAttribute("aria-busy", "true");
-		else status.removeAttribute("aria-busy");
-	}
-	function renderRows() {
-		const focused = document.activeElement?.dataset.modelControl;
-		const prefs = draft?.params;
-		if (!doc || !prefs) {
-			rows.replaceChildren();
-			return;
-		}
-		const catalog = doc.model_catalog, order = new Map(prefs.order.map((id, i) => [id, i]));
-		const models = [...catalog.models].sort((a, b) => (order.get(modelKey(a)) ?? 9999) - (order.get(modelKey(b)) ?? 9999));
-		const change = (action) => {
-			if (busy || intent || doc?.host !== host.value) return;
-			action();
-			try {
-				persist();
-				status.textContent = t("models_unsaved");
-				clearError();
-				renderRows();
-				update();
-			} catch (error) {
-				showError(error);
-			}
-		};
-		rows.replaceChildren(h("h2", {}, t("models_display")), h("p", { class: "muted" }, t("models_display_help")), ...models.map((model, i) => {
-			const id = modelKey(model);
-			const visible = h("input", {
-				type: "checkbox",
-				checked: !prefs.hidden.includes(id),
-				"data-model-control": `${id}.visible`,
-				onchange: () => change(() => {
-					prefs.hidden = visible.checked ? prefs.hidden.filter((value) => value !== id) : [...new Set([...prefs.hidden, id])];
-				})
-			});
-			const move = (delta) => change(() => {
-				if (i + delta < 0 || i + delta >= models.length) return;
-				const next = models.map(modelKey);
-				[next[i], next[i + delta]] = [next[i + delta], next[i]];
-				prefs.order = [...next, ...prefs.order.filter((value) => !next.includes(value))];
-			});
-			return h("div", { class: "row" }, h("label", {
-				class: "grow",
-				title: model.id
-			}, visible, " ", model.label || model.id, h("code", {}, ` · ${model.id}`)), h("button", {
-				class: "mini",
-				type: "button",
-				disabled: i === 0,
-				"data-boundary": String(i === 0),
-				"aria-label": t("models_move_up", { model: model.id }),
-				"data-model-control": `${id}.up`,
-				onclick: () => move(-1)
-			}, "↑"), h("button", {
-				class: "mini",
-				type: "button",
-				disabled: i === models.length - 1,
-				"data-boundary": String(i === models.length - 1),
-				"aria-label": t("models_move_down", { model: model.id }),
-				"data-model-control": `${id}.down`,
-				onclick: () => move(1)
-			}, "↓"));
-		}));
-		if (!models.length) rows.append(h("p", { class: "muted" }, t("models_catalog_unavailable", { reason: catalog.reason || catalog.status })));
-		[...rows.querySelectorAll("[data-model-control]")].find((node) => node.dataset.modelControl === focused)?.focus({ preventScroll: true });
-	}
-	function showUsage(value) {
-		usage.replaceChildren(h("p", { class: "muted" }, timeLabel(t, "models_source", {
-			source: value.source || "bat_host",
-			time: date$1(value.observed_at)
-		})));
-		if (value.status !== "available") usage.append(h("p", { class: "note" }, t("models_usage_unavailable", { reason: value.reason || value.status })));
-		for (const provider of value.providers || []) {
-			const row = h("section", { class: "panel" }, h("strong", {}, provider.provider), h("p", { class: "muted" }, t("models_host_account", { account: provider.account_email || t("obs_unknown") })), h("p", { class: "muted" }, provider.plan_type, provider.plan_type ? " · " : "", date$1(provider.fetched_at)));
-			if (provider.stale) row.append(h("p", { class: "note warn" }, t("models_usage_stale", { reason: provider.reason || "unknown" })));
-			for (const [key, label] of [["five_hour", "models_five_hour"], ["seven_day", "models_seven_day"]]) {
-				const window = provider[key], known = typeof window?.utilization === "number" && window.utilization >= 0 && window.utilization <= 1;
-				row.append(h("p", {}, t(label), ": ", known ? `${Math.round(window.utilization * 100)}%` : t("obs_unknown"), " · ", timeLabel(t, "models_resets", { time: date$1(window?.resets_at) })));
-			}
-			usage.append(row);
-		}
-	}
-	async function load(force = false) {
-		if (!host.value) return;
-		const selected = host.value, agent = catalogAgent.value, request = ++serial;
-		update();
-		try {
-			const next = await api("GET", `/hosts/${encodeURIComponent(selected)}/preferences?agent=${agent}${force ? "&refresh=1" : ""}`);
-			guard();
-			if (request !== serial || selected !== host.value || agent !== catalogAgent.value) return;
-			if (next.version !== 1 || next.host !== selected || !Number.isInteger(next.model_preferences?.revision) || next.model_catalog?.agent !== agent || !validPreferences(copyPreferences(next.model_preferences)) || !Array.isArray(next.model_catalog?.models)) throw Error(t("models_invalid"));
-			doc = next;
-			if (loadedHost !== selected || !draft) {
-				const saved = drafts[selected], valid = validDraft(saved?.draft);
-				draft = valid ? saved.draft : {
-					params: copyPreferences(next.model_preferences),
-					revision: next.model_preferences.revision
-				};
-				intent = valid && validDraft(saved.intent) ? saved.intent : null;
-				loadedHost = selected;
-				for (const [key, input] of Object.entries(inputs)) input.value = draft.params[key] || "";
-			}
-			evidence.replaceChildren(...[
-				h("p", { class: "muted" }, timeLabel(t, "models_source", {
-					source: next.model_catalog.source || "bat_host",
-					time: date$1(next.model_catalog.observed_at)
-				})),
-				next.model_catalog.stale ? h("p", { class: "note warn" }, t("models_catalog_stale", { host: selected })) : null,
-				...(next.unknown_models || []).map((model) => h("p", { class: "note" }, t("models_unknown_current", { model: `${model.agent}:${model.id}` })))
-			].filter(Boolean));
-			if (draft.revision !== next.model_preferences.revision) status.textContent = t("models_conflict");
-			else if (!equal$7(draft.params, copyPreferences(next.model_preferences))) status.textContent = t("models_unsaved");
-			clearError();
-			renderRows();
-			showUsage(next.usage);
-			update();
-		} catch (error) {
-			try {
-				guard();
-				if (request === serial) {
-					errorBox?.(error);
-					const presentation = errorPresentation(error, t);
-					status.textContent = `${t("models_not_refreshed")} ${presentation.summary}`;
-					statusDetails.replaceChildren(errorDetails(presentation) || "");
-				}
-			} catch {}
-		}
-	}
-	host.addEventListener("change", () => load());
-	catalogAgent.addEventListener("change", () => load());
-	box.addEventListener("toggle", () => {
-		if (box.open && !doc) load();
-	});
-	const off = onEvents((event) => box.open && event.resource_type === "preferences" && event.resource_id === host.value ? load() : void 0);
-	update();
-	return {
-		box,
-		dispose() {
-			serial++;
-			off();
-		}
-	};
-}
-//#endregion
-//#region src/project-skills.js
+// src/project-skills.js
 var digest$4 = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 var refs = (value) => Array.isArray(value) && value.length <= 20 && value.every((ref) => ref && typeof ref.skill_id === "string" && digest$4(ref.digest)) && new Set(value.map((ref) => ref.skill_id)).size === value.length;
 var record$4 = (value) => value && refs(value.selected) && Number.isInteger(value.revision) && value.revision >= 0 && digest$4(value.digest);
@@ -67158,8 +67761,7 @@ function projectSkillsPanel({ h, t, api, caps, guard, submit, projectId, storage
 		}
 	};
 }
-//#endregion
-//#region src/result-sources.js
+// src/result-sources.js
 var itemHref = (item) => `#/item/${encodeURIComponent(item.work_item_id)}`;
 var artifactHref = (artifact) => `#/artifact-review/artifact/${encodeURIComponent(artifact.artifact_id)}/${artifact.revision}`;
 var date = (value) => timeStamp(value);
@@ -67386,8 +67988,7 @@ function resultSourcesPanel({ h, t, api, guard, workItemId, linkTarget, onEvents
 		}
 	};
 }
-//#endregion
-//#region src/repair-intent.js
+// src/repair-intent.js
 var object$5 = (v) => v && typeof v === "object" && !Array.isArray(v);
 var pid = (v) => typeof v === "string" && /^prj_[0-9a-f]{20}$/.test(v);
 var wid = (v) => typeof v === "string" && /^wi_[0-9a-f]{20}$/.test(v);
@@ -67504,8 +68105,7 @@ function repairIntent({ api, guard, actor, allowed, storage, storageKey, newKey 
 		}
 	};
 }
-//#endregion
-//#region src/repair-panel.js
+// src/repair-panel.js
 function repairPanel({ h, t, api, caps, guard, namespace, source, errorBox, opStatus }) {
 	let controller, document, busy = false, reading = false, disposed = false, serial = 0, initialized = false;
 	const alive = () => {
@@ -67796,8 +68396,7 @@ function repairWorkItemPanel({ h, t, api, guard, projectId, workItemId, originOp
 		}
 	};
 }
-//#endregion
-//#region src/instruction-receipts.js
+// src/instruction-receipts.js
 var oid$2 = (v) => typeof v === "string" && /^op_[0-9a-f]{32}$/.test(v);
 var phases = new Set([
 	"accepted",
@@ -67955,8 +68554,7 @@ function instructionReceiptPanel({ h, t, when, api, guard, host, sessionId, erro
 		}
 	};
 }
-//#endregion
-//#region src/create-record.js
+// src/create-record.js
 var equal$6 = (a, b) => a === b || a && b && typeof a === "object" && typeof b === "object" && Array.isArray(a) === Array.isArray(b) && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((key) => Object.hasOwn(b, key) && equal$6(a[key], b[key]));
 var opId$3 = (value) => typeof value === "string" && /^op_[0-9a-f]{32}$/.test(value);
 var terminal$7 = (value) => [
@@ -68311,8 +68909,7 @@ function createRecordDisclosure({ label, hook, ...options }) {
 		}
 	};
 }
-//#endregion
-//#region src/native-files.js
+// src/native-files.js
 init_transport();
 var pending$1 = new Set([
 	"checking",
@@ -68580,8 +69177,7 @@ function nativeAttachments({ h, t, guard, canWrite, draftId, onReceipt, onDiscar
 		has: (id) => known.has(id)
 	};
 }
-//#endregion
-//#region \0vite/preload-helper.js
+// \0vite/preload-helper.js
 var scriptRel = (function detectScriptRel() {
 	const relList = typeof document !== "undefined" && document.createElement("link").relList;
 	return relList && relList.supports && relList.supports("modulepreload") ? "modulepreload" : "preload";
@@ -68654,8 +69250,14 @@ var __vitePreload = function preload(baseModule, deps, importerUrl) {
 				if (cspNonce) link.setAttribute("nonce", cspNonce);
 				document.head.appendChild(link);
 				if (isCss) return new Promise((res, rej) => {
-					link.addEventListener("load", res);
-					link.addEventListener("error", () => rej(new Error(`Unable to preload CSS for ${dep}`)));
+					const handleSettle = (e) => {
+						link.removeEventListener("load", handleSettle);
+						link.removeEventListener("error", handleSettle);
+						if (e.type === "error") rej(new Error(`Unable to preload CSS for ${dep}`));
+						else res(e);
+					};
+					link.addEventListener("load", handleSettle);
+					link.addEventListener("error", handleSettle);
 				});
 			});
 		}).filter((p) => p !== void 0));
@@ -68674,8 +69276,7 @@ var __vitePreload = function preload(baseModule, deps, importerUrl) {
 		return baseModule().catch(handlePreloadError);
 	});
 };
-//#endregion
-//#region src/fleet-desktop.js
+// src/fleet-desktop.js
 var fleet_desktop_exports = __exportAll({ mountFleetDesktop: () => mountFleetDesktop });
 async function mountFleetDesktop(main, { h, t, onStatus = () => {} }) {
 	const panel = h("section", {
@@ -69243,8 +69844,7 @@ var init_fleet_desktop = __esmMin((() => {
 	init_fleet_status();
 	init_transport();
 }));
-//#endregion
-//#region src/fleet-bootstrap.js
+// src/fleet-bootstrap.js
 var fleet_bootstrap_exports = __exportAll({ mountFleetBootstrap: () => mountFleetBootstrap });
 async function mountFleetBootstrap(main, { h, t }) {
 	const panel = h("section", {
@@ -69400,8 +70000,7 @@ async function mountFleetBootstrap(main, { h, t }) {
 var init_fleet_bootstrap = __esmMin((() => {
 	init_transport();
 }));
-//#endregion
-//#region src/fleet.js
+// src/fleet.js
 init_fleet_status();
 init_transport();
 async function mountFleet(main, { h, t, onStatus = () => {} }) {
@@ -69708,8 +70307,7 @@ async function mountFleet(main, { h, t, onStatus = () => {} }) {
 		panel.remove();
 	};
 }
-//#endregion
-//#region src/tailscale.js
+// src/tailscale.js
 init_transport();
 function mountTailscale(main, { h, t, presentation } = {}) {
 	if (!nativeDesktop && presentation === "note") {
@@ -69938,8 +70536,7 @@ function mountTailscale(main, { h, t, presentation } = {}) {
 		panel.remove();
 	};
 }
-//#endregion
-//#region src/updates.js
+// src/updates.js
 init_transport();
 async function mountUpdates(main, { h, t, versionInput = () => ({ desktop: true }), onVersions = () => () => {}, onRead = () => {} }) {
 	const panel = h("section", {
@@ -69960,11 +70557,13 @@ async function mountUpdates(main, { h, t, versionInput = () => ({ desktop: true 
 		updaterReadFailed: !readable
 	});
 	const paintFacts = () => {
-		if (active()) facts.replaceChildren(versionFacts({
+		if (!active()) return;
+		const next = h("div", {}, versionFacts({
 			h,
 			t,
 			projection: projection()
 		}));
+		if (next.innerHTML !== facts.innerHTML) facts.replaceChildren(...next.childNodes);
 	};
 	const active = () => !disposed && panel.isConnected;
 	const phases = new Set([
@@ -70097,8 +70696,7 @@ async function mountUpdates(main, { h, t, versionInput = () => ({ desktop: true 
 		panel.remove();
 	};
 }
-//#endregion
-//#region src/capture.js
+// src/capture.js
 var record$3 = (value) => value && typeof value === "object" && !Array.isArray(value);
 var digest$2 = (value) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 var operationId$3 = (value) => typeof value === "string" && /^op_[0-9a-f]{32}$/.test(value);
@@ -70443,7 +71041,10 @@ function capturePanel({ h, t, api, caps, guard, onEvents, errorBox, storageKey, 
 				"data-capture-expiry": ""
 			}));
 		}
-		if (saved.intent) evidence.append(h("p", {}, saved.operation ? `${t("op_" + saved.operation.status)} ` : t("capture_unknown"), saved.intent.operation_id ? h("a", { href: `#/op/${saved.intent.operation_id}` }, saved.intent.operation_id) : null, saved.operation?.status_reason ? ` · ${saved.operation.status_reason}` : ""));
+		if (saved.intent) evidence.append(h("p", {}, saved.operation ? `${t("op_" + saved.operation.status)} ` : t("capture_unknown"), saved.intent.operation_id ? h("a", { href: `#/op/${saved.intent.operation_id}` }, saved.intent.operation_id) : null, saved.operation?.status_reason ? ` · ${saved.operation.status_reason}` : "", completedEffectsNotice(saved.operation, {
+			h,
+			t
+		})));
 		if (saved.result) evidence.append(h("p", { class: "pre" }, t("capture_saved"), " ", `${saved.result.artifact_id} · r${saved.result.revision} · ${saved.result.digest}`));
 		update();
 	}
@@ -70522,8 +71123,7 @@ function capturePanel({ h, t, api, caps, guard, onEvents, errorBox, storageKey, 
 	render();
 	return box;
 }
-//#endregion
-//#region src/task-controls.js
+// src/task-controls.js
 var object$4 = (value) => value && typeof value === "object" && !Array.isArray(value);
 var opId$2 = (value) => typeof value === "string" && /^op_[0-9a-f]{32}$/.test(value);
 var version = (value) => Number.isSafeInteger(value) && value >= 0;
@@ -70835,8 +71435,7 @@ function taskControlsPanel({ h, t, api, caps, guard, ready, task, taskId, storag
 		refresh
 	};
 }
-//#endregion
-//#region src/operation-list.js
+// src/operation-list.js
 function operationList({ h, t, api, guard, statuses, namespace }) {
 	const memory = viewState(namespace || "", "", "operations:" + (statuses || "all"));
 	let rows = [], before = null, pages = 1, queue = Promise.resolve(), pending = 0, failed = false, sourceWithdrawn = false, query = memory.query || "";
@@ -70946,11 +71545,15 @@ function operationList({ h, t, api, guard, statuses, namespace }) {
 			}, t("global_open_operation")),
 			statusPill(operationStatusKey(op.status)),
 			target ? h("p", { class: "muted" }, target) : null,
+			completedEffectsNotice(op, {
+				h,
+				t
+			}),
 			facts(op),
 			disclosure({
 				label: t("global_details"),
 				key: "operations." + op.operation_id,
-				body: h("div", {}, h("dl", { class: "kv" }, h("dt", {}, t("global_action_id")), h("dd", {}, h("code", {}, op.action || "—")), h("dt", {}, t("global_operation_id")), h("dd", {}, h("code", {}, op.operation_id || "—")), h("dt", {}, t("global_col_target")), h("dd", {}, h("code", {}, JSON.stringify(op.target ?? null))), op.status_reason ? [h("dt", {}, t("reason")), h("dd", {}, op.status_reason)] : null, op.error_code ? [h("dt", {}, t("global_code")), h("dd", {}, reasonText$1(op.error_code), " ", h("code", {}, String(op.error_code)))] : null), steps.length ? h("h3", {}, t("steps")) : null, ...steps.map((step) => h("p", {}, joinLabel([
+				body: h("div", {}, h("dl", { class: "kv" }, h("dt", {}, t("global_action_id")), h("dd", {}, h("code", {}, op.action || "—")), h("dt", {}, t("global_operation_id")), h("dd", {}, h("code", {}, op.operation_id || "—")), h("dt", {}, t("global_col_target")), h("dd", {}, h("code", {}, JSON.stringify(op.target ?? null))), op.status_reason ? [h("dt", {}, t("reason")), h("dd", {}, op.status_reason)] : null, op.error_code ? [h("dt", {}, t("global_code")), h("dd", {}, operationErrorText(op.error_code), " ", h("code", {}, String(op.error_code)))] : null), steps.length ? h("h3", {}, t("steps")) : null, ...steps.map((step) => h("p", {}, joinLabel([
 					step.name,
 					operationStatusLabel(step.status),
 					step.error?.code
@@ -71120,8 +71723,7 @@ function operationList({ h, t, api, guard, statuses, namespace }) {
 		}
 	};
 }
-//#endregion
-//#region src/operation-audit.js
+// src/operation-audit.js
 function operationAuditWarnings(op) {
 	return Object.entries(op.external_refs?.audit_results || {}).filter(([id, warning]) => /^[0-9a-f]{64}$/.test(id) && warning?.state === "failed" && warning.code === "AUDIT_RESULT_WRITE_FAILED" && [
 		"accepted",
@@ -71140,8 +71742,7 @@ function operationAuditNotice(op, { h, t }) {
 		"data-operation-audit": ""
 	}, h("h2", {}, t("audit_result_title")), ...warnings.map((warning) => h("p", { "data-audit-outcome": warning.outcome }, t("audit_result_" + warning.outcome))), h("p", {}, t("audit_result_repair")));
 }
-//#endregion
-//#region src/connection-operation.js
+// src/connection-operation.js
 function connectionOperationRecovery(op) {
 	if (!["setup.connection.apply", "connection.reference.detach"].includes(op.action)) return null;
 	const steps = op.steps || [], refs = op.external_refs || {};
@@ -71190,8 +71791,7 @@ function connectionOperationNotice(recovery, { h, t, refresh, busy, readback }) 
 		onclick: refresh
 	}, t("cop_refresh")));
 }
-//#endregion
-//#region src/permissions.js
+// src/permissions.js
 var record$2 = (value) => value && typeof value === "object" && !Array.isArray(value);
 var modeValue = (value) => ["default", "allow_all"].includes(value);
 var operationId$2 = (value) => typeof value === "string" && /^op_[0-9a-f]{32}$/.test(value);
@@ -71352,13 +71952,15 @@ function permissionsPanel({ h, t, api, caps, guard, errorBox, opStatus, storageK
 		check.disabled = busy || Boolean(refreshing);
 		another.hidden = !(terminal$5(operation) || saved.intent?.refused);
 		another.disabled = busy || Boolean(refreshing) || readFailed || !writable();
-		explanation.textContent = t(saved.mode === "allow_all" ? "permissions_allow_help" : "permissions_default_help");
+		const agent = sessionAgents.get(session()?.agent_kind);
+		const allowHelp = agent?.program ? "permissions_program_allow" : "permissions_allow_help";
+		explanation.textContent = (agent?.program ? t("permissions_program_help", { agent: agent.label }) + " " : "") + t(saved.mode === "allow_all" ? allowHelp : "permissions_default_help");
 		restriction.textContent = writable() ? "" : t("permissions_unavailable");
 		result.replaceChildren();
 		if (saved.intent) {
 			result.append(h("p", {}, operation ? opStatus(operation) : t(saved.intent.refused ? "permissions_refused" : "permissions_unknown"), " ", saved.intent.operation_id ? h("a", { href: `#/op/${saved.intent.operation_id}` }, t("permissions_details")) : null, operation?.status_reason ? ` · ${operation.status_reason}` : ""));
 			result.append(h("p", { class: "muted" }, t("permissions_fixed")));
-			if (operation?.status === "succeeded") result.append(h("p", { class: "muted" }, t("permissions_accepted"), operation.result?.agent_kind === "codex" ? " " + t("permissions_next_turn") : ""));
+			if (operation?.status === "succeeded") result.append(h("p", { class: "muted" }, t("permissions_accepted"), sessionAgents.get(operation.result?.agent_kind)?.nextTurn ? " " + t("permissions_next_turn") : ""));
 			if (!saved.intent.request && !saved.intent.operation_id) result.append(h("p", { class: "error" }, t("permissions_damaged")));
 		}
 	}
@@ -71404,8 +72006,7 @@ function permissionsPanel({ h, t, api, caps, guard, errorBox, opStatus, storageK
 		refresh
 	};
 }
-//#endregion
-//#region src/approvals.js
+// src/approvals.js
 var object$3 = (value) => value && typeof value === "object" && !Array.isArray(value);
 var opId$1 = (value) => typeof value === "string" && /^op_[0-9a-f]{32}$/.test(value);
 var mode = (value) => value === null || value === "default" || value === "allow_all";
@@ -71755,8 +72356,7 @@ function approvalsPanel({ h, t, api, caps, guard, ready, errorBox, opStatus, sto
 		refresh
 	};
 }
-//#endregion
-//#region src/session-start.js
+// src/session-start.js
 var object$2 = (v) => v && typeof v === "object" && !Array.isArray(v);
 var operationId$1 = (v) => typeof v === "string" && /^op_[0-9a-f]{32}$/.test(v);
 var terminal$3 = (op) => [
@@ -71820,7 +72420,7 @@ function validRequest$2(r) {
 		"title",
 		"prompt",
 		"use_worktree"
-	].includes(k)) && ["claude", "codex"].includes(r.params.agent) && r.params.use_worktree === true && [
+	].includes(k)) && SESSION_KINDS.includes(r.params.agent) && r.params.use_worktree === true && [
 		"model",
 		"title",
 		"prompt"
@@ -71832,7 +72432,7 @@ function sessionStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatus, 
 		raw = JSON.parse(localStorage.getItem(storageKey));
 	} catch {}
 	let saved = Object.fromEntries(fields.map((k) => [k, typeof raw?.[k] === "string" ? raw[k] : k === "agent" ? "claude" : ""]));
-	if (!["claude", "codex"].includes(saved.agent)) saved.agent = "claude";
+	if (!saved.agent) saved.agent = "claude";
 	if (raw?.intent) {
 		const valid = validRequest$2(raw.intent.request) && text$3(raw.intent.key, 200);
 		saved.intent = {
@@ -71875,7 +72475,10 @@ function sessionStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatus, 
 	const host = h("select", { "aria-label": t("host") }, h("option", { value: "" }, t("start_choose_host")), ...(caps()?.hosts || []).map((x) => h("option", { value: x.host }, x.host)));
 	if (saved.host && ![...host.options].some((o) => o.value === saved.host)) host.append(h("option", { value: saved.host }, saved.host));
 	const workspace = h("select", { "aria-label": t("start_workspace") });
-	const agent = h("select", { "aria-label": t("start_agent") }, h("option", { value: "claude" }, "Claude"), h("option", { value: "codex" }, "Codex"));
+	const agent = h("select", { "aria-label": t("start_agent") }, ...agentOptions(h, {
+		selected: saved.agent,
+		t
+	}));
 	const model = h("input", {
 		"aria-label": t("start_model"),
 		maxlength: 256,
@@ -71908,7 +72511,9 @@ function sessionStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatus, 
 		agent,
 		model,
 		submit: submitPreference,
-		storageKey
+		storageKey,
+		startMode: "worktree",
+		onAvailabilityChange: update
 	});
 	const fill = () => {
 		for (const [k, el] of Object.entries(inputs)) el.value = saved[k];
@@ -72006,7 +72611,7 @@ function sessionStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatus, 
 		onclick: async () => {
 			if (!current() || busy || readFailed || !ready() || !allowed() || saved.intent?.operation_id || saved.intent?.refused) return;
 			if (!saved.intent) {
-				if (!hostAllowed() || discoveredHost !== saved.host || !workspaces.some((w) => w.workspace_id === saved.workspace) || !validRequest$2(request())) return;
+				if (!hostAllowed() || models.unavailable() || discoveredHost !== saved.host || !workspaces.some((w) => w.workspace_id === saved.workspace) || !validRequest$2(request())) return;
 				saved.intent = {
 					request: request(),
 					key: crypto.randomUUID(),
@@ -72131,7 +72736,7 @@ function sessionStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatus, 
 		markControl(reload, !observe() || !saved.host, discovering, discovering && ownedDiscovery === discovery);
 		apply.hidden = Boolean(saved.intent?.operation_id || saved.intent?.refused);
 		apply.textContent = t(fixed ? "permissions_retry" : "start_apply");
-		markControl(apply, readFailed || !ready() || !allowed() || (fixed ? !saved.intent.request || !saved.intent.key : !hostAllowed() || discoveredHost !== saved.host || !workspaces.some((w) => w.workspace_id === saved.workspace) || !validRequest$2(request())), busy, busy);
+		markControl(apply, readFailed || !ready() || !allowed() || (fixed ? !saved.intent.request || !saved.intent.key : !hostAllowed() || models.unavailable() || discoveredHost !== saved.host || !workspaces.some((w) => w.workspace_id === saved.workspace) || !validRequest$2(request())), busy, busy);
 		check.hidden = !saved.intent?.operation_id;
 		markControl(check, false, busy || Boolean(refreshing), busy);
 		another.hidden = !(terminal$3(operation) || saved.intent?.refused);
@@ -72152,7 +72757,8 @@ function sessionStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatus, 
 		result.replaceChildren();
 		if (!allowed()) result.append(h("p", { class: "muted" }, t("start_unavailable")));
 		if (!fixed) return;
-		result.append(h("p", {}, operation ? opStatus(operation) : t(saved.intent.refused ? "start_refused" : "start_unknown"), " ", saved.intent.operation_id ? h("a", { href: `#/op/${saved.intent.operation_id}` }, t("permissions_details")) : null, operation?.status_reason ? ` · ${operation.status_reason}` : ""));
+		const reason = startDialogReason(operation, t);
+		result.append(h("p", {}, operation ? opStatus(operation) : t(saved.intent.refused ? "start_refused" : "start_unknown"), " ", saved.intent.operation_id ? h("a", { href: `#/op/${saved.intent.operation_id}` }, t("permissions_details")) : null, reason ? ` · ${reason}` : ""));
 		result.append(h("p", { class: "muted" }, t("start_fixed")));
 		if (!saved.intent.request || !saved.intent.key) result.append(h("p", { class: "error" }, t("permissions_damaged")));
 		const proof = operation?.result?.started === true ? operation.result : operation?.external_refs?.start_result;
@@ -72209,8 +72815,7 @@ function sessionStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatus, 
 		}
 	};
 }
-//#endregion
-//#region src/session-bat.js
+// src/session-bat.js
 init_transport();
 function sessionBatPanel({ h, t, guard, storageKey, session }) {
 	const box = h("section", {
@@ -72237,7 +72842,7 @@ function sessionBatPanel({ h, t, guard, storageKey, session }) {
 	const binding = (v) => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
 	const summaryMatches = (s, value) => s?.launch_id === value.preview_id && s.dashboard === false && s.opens_bat === true && typeof s.already_running === "boolean" && typeof s.bat_may_open_local_window === "boolean" && Array.isArray(s.profiles) && s.profiles.length === 1 && s.profiles[0] === value.profile_id;
 	const persist = (value) => localStorage.setItem(storageKey, JSON.stringify(value));
-	try {
+	if (nativeDesktop) try {
 		const raw = localStorage.getItem(storageKey);
 		if (raw) {
 			const saved = JSON.parse(raw);
@@ -72504,8 +73109,7 @@ function sessionBatPanel({ h, t, guard, storageKey, session }) {
 		}
 	};
 }
-//#endregion
-//#region src/orchestration.js
+// src/orchestration.js
 var object$1 = (v) => v && typeof v === "object" && !Array.isArray(v);
 var text$2 = (v, max = 256) => typeof v === "string" && v.trim().length > 0 && v.length <= max;
 var opId = (v) => typeof v === "string" && /^op_[0-9a-f]{32}$/.test(v);
@@ -72527,8 +73131,8 @@ var scopes = (mode) => mode === "relay" ? ["observe", "operate"] : mode === "fai
 	"operate"
 ] : ["observe", "start"];
 var sessionMode = (mode) => ["relay", "failover"].includes(mode);
-var managed = (row) => row?.api_access === "managed" && row.provenance === "connector_managed" && row.stale === false && row.scope_status === "current" && ["claude", "codex"].includes(row.agent_kind);
-var failoverSource = (row) => managed(row) && row.agent_kind === "claude" && row.streaming === false && !row.task_id && Array.isArray(row.relations) && row.relations.length === 0;
+var managed = (row) => row?.api_access === "managed" && row.provenance === "connector_managed" && row.stale === false && row.scope_status === "current" && SESSION_KINDS.includes(row.agent_kind);
+var failoverSource = (row) => managed(row) && sessionAgents.get(row.agent_kind)?.failover && row.streaming === false && !row.task_id && Array.isArray(row.relations) && row.relations.length === 0;
 var admissionRefusals = new Set([
 	"TIER_DISABLED",
 	"START_WORKTREE_REQUIRED",
@@ -72541,7 +73145,7 @@ function validRequest$1(r, mode) {
 	if (mode === "relay") return keys.length === 3 && text$2(p.message, 12e3) && typeof p.queue === "boolean" && p.start_if_missing === false;
 	if (mode === "planner") return keys.length === 2 && text$2(p.message, 12e3) && Number.isInteger(p.max_items) && p.max_items >= 1 && p.max_items <= 16;
 	if (mode === "failover") return keys.every((k) => ["tail_messages", "instructions"].includes(k)) && p.tail_messages === 12 && (!("instructions" in p) || text$2(p.instructions, 4e3));
-	return keys.length === 2 && ["claude", "codex"].includes(p.agent) && Array.isArray(p.plan) && p.plan.length >= 1 && p.plan.length <= 16 && p.plan.every((v, i) => object$1(v) && Object.keys(v).length === 3 && v.index === i + 1 && text$2(v.title, 200) && text$2(v.prompt, 19e3));
+	return keys.length === 2 && SESSION_KINDS.includes(p.agent) && Array.isArray(p.plan) && p.plan.length >= 1 && p.plan.length <= 16 && p.plan.every((v, i) => object$1(v) && Object.keys(v).length === 3 && v.index === i + 1 && text$2(v.title, 200) && text$2(v.prompt, 19e3));
 }
 function orchestrationPanel({ h, t, api, caps, guard, ready, errorBox, opStatus, storageKey, mode, context = {} }) {
 	if (!Object.hasOwn(orchestrationActions, mode)) throw new Error("Unknown orchestration form");
@@ -72554,7 +73158,7 @@ function orchestrationPanel({ h, t, api, caps, guard, ready, errorBox, opStatus,
 		selection: typeof raw?.selection === "string" ? raw.selection : context.session_id || "",
 		message: typeof raw?.message === "string" ? raw.message : "",
 		queue: raw?.queue === true,
-		agent: raw?.agent === "claude" ? "claude" : "codex",
+		agent: typeof raw?.agent === "string" && raw.agent ? raw.agent : "codex",
 		max_items: Number.isInteger(raw?.max_items) ? raw.max_items : 3,
 		items: Array.isArray(raw?.items) && raw.items.length >= 1 && raw.items.length <= 16 ? raw.items.map((v) => ({
 			title: typeof v?.title === "string" ? v.title : "",
@@ -72580,7 +73184,7 @@ function orchestrationPanel({ h, t, api, caps, guard, ready, errorBox, opStatus,
 				message: r.params.message || r.params.instructions || "",
 				queue: r.params.queue === true,
 				max_items: r.params.max_items || 3,
-				agent: r.params.agent || "codex",
+				agent: r.params.agent || saved.agent,
 				items: r.params.plan || saved.items
 			});
 		}
@@ -72628,7 +73232,11 @@ function orchestrationPanel({ h, t, api, caps, guard, ready, errorBox, opStatus,
 		rows: 5,
 		maxlength: mode === "failover" ? 4e3 : 12e3
 	});
-	const queue = h("input", { type: "checkbox" }), agent = h("select", { "aria-label": t("start_agent") }, h("option", { value: "codex" }, "Codex"), h("option", { value: "claude" }, "Claude"));
+	const queue = h("input", { type: "checkbox" }), agent = h("select", { "aria-label": t("start_agent") }, ...agentOptions(h, {
+		order: CODEX_FIRST,
+		selected: saved.agent,
+		t
+	}));
 	const maximum = h("input", {
 		type: "number",
 		min: 1,
@@ -72965,7 +73573,8 @@ function orchestrationPanel({ h, t, api, caps, guard, ready, errorBox, opStatus,
 		if (!allowed()) result.append(h("p", { class: "muted" }, t("orch_unavailable", { scopes: scopes(mode).join(" + ") })));
 		if (!saved.intent) return;
 		const intent = saved.intent;
-		result.append(h("p", {}, operation ? operation.status === "waiting_external" ? t("orch_waiting_children") : opStatus(operation) : t(intent.refused ? "start_refused" : "start_unknown"), " ", ...intent.operation_id ? [h("a", { href: `#/op/${intent.operation_id}` }, t("permissions_details"))] : [], operation?.status_reason ? ` · ${operation.status_reason}` : ""));
+		const reason = startDialogReason(operation, t);
+		result.append(h("p", {}, operation ? operation.status === "waiting_external" ? t("orch_waiting_children") : opStatus(operation) : t(intent.refused ? "start_refused" : "start_unknown"), " ", ...intent.operation_id ? [h("a", { href: `#/op/${intent.operation_id}` }, t("permissions_details"))] : [], reason ? ` · ${reason}` : ""));
 		result.append(h("p", { class: "muted" }, t("orch_fixed")));
 		if (!intent.request || !intent.key) result.append(h("p", { class: "error" }, t("permissions_damaged")));
 		if (!operation) return;
@@ -73055,8 +73664,7 @@ function orchestrationPanel({ h, t, api, caps, guard, ready, errorBox, opStatus,
 		init: refresh
 	};
 }
-//#endregion
-//#region src/repository-start.js
+// src/repository-start.js
 var object = (v) => v && typeof v === "object" && !Array.isArray(v);
 var equal$1 = (a, b) => a === b || Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => equal$1(v, b[i])) || object(a) && object(b) && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => equal$1(a[k], b[k]));
 var text$1 = (v, max) => typeof v === "string" && v.trim().length > 0 && v.length <= max && !/[\x00-\x1f\x7f]/.test(v);
@@ -73102,7 +73710,7 @@ var validRequest = (r) => r?.action === "repository.continue" && target(r.target
 	"work_item_id",
 	"source_ref",
 	"source_sha"
-].includes(k)) && ref(r.params.source_ref) && sha(r.params.source_sha) && ["claude", "codex"].includes(r.params.agent) && typeof r.params.prompt === "string" && r.params.prompt.trim() && r.params.prompt.length <= 12e3 && ["title", "model"].every((k) => !(k in r.params) || text$1(r.params[k], 256)) && (!("artifacts" in r.params) || artifactRefs(r.params.artifacts));
+].includes(k)) && ref(r.params.source_ref) && sha(r.params.source_sha) && SESSION_KINDS.includes(r.params.agent) && typeof r.params.prompt === "string" && r.params.prompt.trim() && r.params.prompt.length <= 12e3 && ["title", "model"].every((k) => !(k in r.params) || text$1(r.params[k], 256)) && (!("artifacts" in r.params) || artifactRefs(r.params.artifacts));
 var validPreview$1 = (p, input) => object(p) && equal$1(p.target, input.target) && p.source_ref === input.source_ref && sha(p.source_sha) && p.exact_ref_head_only === true && preconditions(p.preconditions) && p.repository_id === p.preconditions.repository_id && p.binding_digest === p.preconditions.binding_digest && object(p.workspace) && p.workspace.workspace_id === input.target.workspace_id && text$1(p.workspace.folder, 4096) && (p.workspace.name == null || typeof p.workspace.name === "string");
 var noAdmission = new Set(["REPOSITORY_NOT_BOUND", "REPOSITORY_HOST_UNAVAILABLE"]);
 function repositoryStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatus, storageKey, project = null, repairSeed = null, attachmentFactory, submitPreference }) {
@@ -73114,7 +73722,7 @@ function repositoryStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatu
 	let saved = {
 		target: target(raw?.target) ? raw.target : null,
 		source_ref: typeof raw?.source_ref === "string" ? raw.source_ref : "",
-		agent: ["claude", "codex"].includes(raw?.agent) ? raw.agent : "claude",
+		agent: typeof raw?.agent === "string" && raw.agent ? raw.agent : "claude",
 		prompt: typeof raw?.prompt === "string" ? raw.prompt : "",
 		model: typeof raw?.model === "string" ? raw.model : "",
 		title: typeof raw?.title === "string" ? raw.title : ""
@@ -73177,7 +73785,10 @@ function repositoryStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatu
 		class: "muted",
 		"aria-live": "polite"
 	});
-	const agent = h("select", { "aria-label": t("start_agent") }, h("option", { value: "claude" }, "Claude"), h("option", { value: "codex" }, "Codex"));
+	const agent = h("select", { "aria-label": t("start_agent") }, ...agentOptions(h, {
+		selected: saved.agent,
+		t
+	}));
 	const prompt = h("textarea", {
 		"aria-label": t("pub_prompt"),
 		maxlength: 12e3,
@@ -73208,7 +73819,9 @@ function repositoryStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatu
 		agent,
 		model,
 		submit: submitPreference,
-		storageKey
+		storageKey,
+		startMode: "direct",
+		onAvailabilityChange: update
 	});
 	let modelHost = null;
 	prompt.value = saved.prompt;
@@ -73381,7 +73994,7 @@ function repositoryStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatu
 		onclick: async () => {
 			if (!current() || busy || reading || readFailed || !ready() || !allowed() || saved.intent?.operation_id || saved.intent?.refused) return;
 			if (!saved.intent) {
-				if (!projectReady() || !preview || !validPreview$1(preview, selected()) || !bound() || !hostAllowed() || attachments && !attachments.ready() || !validRequest(request())) return;
+				if (!projectReady() || !preview || !validPreview$1(preview, selected()) || !bound() || !hostAllowed() || models.unavailable() || attachments && !attachments.ready() || !validRequest(request())) return;
 				saved.intent = {
 					request: structuredClone(request()),
 					key: crypto.randomUUID(),
@@ -73527,7 +74140,7 @@ function repositoryStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatu
 		inspect.textContent = t(reading ? "pub_loading" : "pub_preview");
 		apply.hidden = Boolean(saved.intent?.operation_id || saved.intent?.refused);
 		apply.textContent = t(fixed ? "permissions_retry" : "pub_apply");
-		block(apply, readFailed || !ready() || !allowed() || (fixed ? !saved.intent.request || !saved.intent.key : !projectReady() || !preview || !validPreview$1(preview, selected()) || !bound() || !hostAllowed() || Boolean(attachments && !attachments.ready()) || !validRequest(request())), !fixed && reading, busy);
+		block(apply, readFailed || !ready() || !allowed() || (fixed ? !saved.intent.request || !saved.intent.key : !projectReady() || !preview || !validPreview$1(preview, selected()) || !bound() || !hostAllowed() || models.unavailable() || Boolean(attachments && !attachments.ready()) || !validRequest(request())), !fixed && reading, busy);
 		check.hidden = !saved.intent?.operation_id;
 		block(check, false, busy || Boolean(refreshing), false);
 		another.hidden = Boolean(repairSeed) || !(terminal$1(operation) || saved.intent?.refused);
@@ -73550,7 +74163,8 @@ function repositoryStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatu
 		if (!allowed()) outcome.append(h("p", { class: "muted" }, t("pub_unavailable")));
 		else if (!bindings().length && !fixed) outcome.append(h("p", { class: "muted" }, t(project ? "dispatch_no_bindings" : "pub_no_bindings")));
 		if (!fixed) return;
-		outcome.append(h("p", {}, operation ? opStatus(operation) : t(saved.intent.refused ? "start_refused" : "start_unknown"), " ", saved.intent.operation_id ? h("a", { href: `#/op/${saved.intent.operation_id}` }, t("permissions_details")) : null, operation?.status_reason ? ` · ${operation.status_reason}` : ""), h("p", { class: "muted" }, t("pub_fixed")));
+		const reason = startDialogReason(operation, t);
+		outcome.append(h("p", {}, operation ? opStatus(operation) : t(saved.intent.refused ? "start_refused" : "start_unknown"), " ", saved.intent.operation_id ? h("a", { href: `#/op/${saved.intent.operation_id}` }, t("permissions_details")) : null, reason ? ` · ${reason}` : ""), h("p", { class: "muted" }, t("pub_fixed")));
 		if (!original || !saved.intent.key) outcome.append(h("p", { class: "error" }, t("permissions_damaged")));
 		if (original?.params.artifacts?.length) outcome.append(h("p", { class: "muted" }, t("dispatch_fixed_inputs")), h("ul", { class: "dispatch-fixed-inputs" }, ...original.params.artifacts.map((r) => h("li", {}, `${r.artifact_id} · r${r.revision} · ${r.digest}`))));
 		const complete = operation?.status === "succeeded" && operation.result?.message_id === `batc-${operation.operation_id}`;
@@ -73652,8 +74266,7 @@ function repositoryStartPanel({ h, t, api, caps, guard, ready, errorBox, opStatu
 		init: project ? refreshAll : refresh
 	};
 }
-//#endregion
-//#region src/artifact-content.js
+// src/artifact-content.js
 init_transport();
 var reference = (row) => ({
 	artifact_id: row.artifact_id,
@@ -73977,8 +74590,7 @@ function artifactContent({ h, t, api, guard, getArtifact, canRead, validArtifact
 		}
 	};
 }
-//#endregion
-//#region src/artifact-review.js
+// src/artifact-review.js
 var record$1 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 var ordered = (value) => record$1(value) ? Object.fromEntries(Object.keys(value).sort().map((k) => [k, ordered(value[k])])) : Array.isArray(value) ? value.map(ordered) : value;
 var stable = (value) => JSON.stringify(ordered(value));
@@ -74799,8 +75411,7 @@ async function mountArtifactReview({ main, h, t, api, caps, guard, onEvents, err
 		off();
 	};
 }
-//#endregion
-//#region src/state/retired-read.ts
+// src/state/retired-read.ts
 var retiredReadError = () => Object.assign(new Error("Read retired during foreground recovery"), {
 	name: "AbortError",
 	code: "FOREGROUND_READ_RETIRED"
@@ -74835,8 +75446,7 @@ async function readThroughResume(request, currentSignal, guard) {
 		}
 	}
 }
-//#endregion
-//#region src/state/storage-identity.ts
+// src/state/storage-identity.ts
 function managedStorageScope(identity) {
 	return [
 		"managed",
@@ -74958,8 +75568,7 @@ function migrateManagedStorage(identity, local, session) {
 		throw error;
 	}
 }
-//#endregion
-//#region src/state/earlier-drafts.ts
+// src/state/earlier-drafts.ts
 var diagnostic = (code) => console.debug(code);
 var problem$1 = "draft_recovery_unreadable";
 var record = (value) => !!value && typeof value === "object" && !Array.isArray(value);
@@ -75284,8 +75893,7 @@ function markEarlierDraftNotice(identity, local, report = diagnostic) {
 		report(problem$1);
 	}
 }
-//#endregion
-//#region src/earlier-drafts.js
+// src/earlier-drafts.js
 function earlierFieldLabel(t, field) {
 	if (/^reason_\d+$/.test(field)) return `${t("earlier_field_reason")} ${Number(field.slice(7)) + 1}`;
 	return field.split(".").map((part) => /^\d+$/.test(part) ? String(Number(part) + 1) : t("earlier_field_" + part)).join(" · ");
@@ -75391,8 +75999,7 @@ function earlierDraftPanel({ h, t, entries, current, hide, opened, emptyFocus, e
 	root.resume = schedule;
 	return root;
 }
-//#endregion
-//#region src/observed-resource.js
+// src/observed-resource.js
 init_i18n();
 var say = (key, values) => observedText(t, key, values);
 var text = (value) => typeof value === "string" ? value.trim() : "";
@@ -75695,8 +76302,7 @@ function renderDeliveryWork(item, repositories = [], compact = false, { h, caps,
 		"data-project-work": item.id
 	}, h("div", { class: "or-work-main" }, h("span", { class: "or-work-title" }, workName(item)), deliveryPill(item), prAnchor(h, receipts(item)[0])), review || overflow ? h("div", { class: "or-work-actions" }, review ? actionLink(h, review[2], review[1], "secondary") : null, overflow) : null, details);
 }
-//#endregion
-//#region src/app.js
+// src/app.js
 init_credential_refusals();
 init_transport();
 init_i18n();
@@ -76139,9 +76745,7 @@ function retryRememberedTokenButton() {
 		}
 		await route();
 	} }, t("connection_retry_remembered"));
-	const render = () => {
-		retry.hidden = !state.token || state.token === "managed-browser-session" || !state.connectionError?.credentialRefused;
-	};
+	const render = () => setHidden(retry, !state.token || state.token === "managed-browser-session" || !state.connectionError?.credentialRefused);
 	render();
 	const paint = () => {
 		if (!retry.isConnected) connectionPainters.delete(paint);
@@ -76203,6 +76807,19 @@ function h(tag, attrs = {}, ...children) {
 		}
 	});
 	return el;
+}
+function setText(node, text) {
+	if (node.textContent !== text) node.textContent = text;
+}
+function setAttr(node, name, value) {
+	if (node.getAttribute(name) !== String(value)) node.setAttribute(name, value);
+}
+function setHidden(node, hidden) {
+	if (node.hidden !== hidden) node.hidden = hidden;
+}
+function setContent(node, ...children) {
+	const next = h("div", {}, ...children);
+	if (next.innerHTML !== node.innerHTML) node.replaceChildren(...next.childNodes);
 }
 var chip = (text, cls = "") => h("span", { class: `chip ${cls}` }, text);
 var when = (value) => timeStamp(value, {
@@ -76281,7 +76898,11 @@ function dropKey(scope, namespace) {
 async function api(method, path, body, key, collectReceipt, renewalDeadline) {
 	const revision = diagnosticRevision, epoch = state.epoch, readHealth = state.health, inventoryRevision = state.health?.inventoryRevision;
 	try {
-		const data = await apiRequest(method, path, body, key, collectReceipt);
+		const data = await apiRequest(method, path, {
+			body,
+			key,
+			collectReceipt
+		});
 		if (epoch === state.epoch && method === "GET") {
 			if (state.health && state.health === readHealth && state.health.inventoryRevision === inventoryRevision) {
 				rememberHealthRead(state.health, path, data, { renewalDeadline });
@@ -76359,21 +76980,21 @@ async function api(method, path, body, key, collectReceipt, renewalDeadline) {
 		throw error;
 	}
 }
-async function apiRequest(method, path, body, key, collectReceipt) {
+async function apiRequest(method, path, { body, key, collectReceipt, signal } = {}) {
 	if (method === "POST") {
 		const gate = clientActionGate(state, { post: true });
 		if (!gate.allowed) throw clientActionError(gate.reason, t, state.token ? 0 : 401);
 	}
 	if (!state.token) throw new ApiError(401, "UNAUTHORIZED", t("need_token"), { localized: true });
 	const epoch = state.epoch;
-	const resumable = method === "GET";
+	const resumable = method === "GET" && !signal;
 	const request = (signal) => connectorRequest(method, path, body, key, state.token, signal);
 	let response;
 	try {
 		const guard = () => {
 			if (epoch !== state.epoch) throw new ApiError(0, "CONNECTION_CHANGED", "Connection changed while the request was in flight");
 		};
-		response = !resumable ? await request() : /^\/events(?:\?|$)/.test(path) ? await retiredRead(request(foregroundReads.signal), foregroundReads.signal) : await readThroughResume(request, () => foregroundReads.signal, guard);
+		response = !resumable ? await request(signal) : /^\/events(?:\?|$)/.test(path) ? await retiredRead(request(foregroundReads.signal), foregroundReads.signal) : await readThroughResume(request, () => foregroundReads.signal, guard);
 	} catch (cause) {
 		if (["FOREGROUND_READ_RETIRED", "CONNECTION_CHANGED"].includes(cause?.code)) throw cause;
 		if (cause?.credentialRefused) throw Object.assign(new ApiError(cause.status, cause.code, cause.message, { localized: cause.localized === true }), { credentialRefused: true });
@@ -76598,7 +77219,7 @@ function attachmentDraft(scope, text, initial = [], roles = false, onChange = ()
 		fields: saved.fields
 	});
 	const ready = () => pendingSelections === 0 && saved.attachments.every((a) => a.ref);
-	const attachmentKeys = new WeakMap();
+	const attachmentKeys = new WeakMap(), uploadWarnings = new WeakMap();
 	const retrying = new WeakSet();
 	let attachmentSerial = 0, catalogBusy = false;
 	const attachmentKey = (a) => {
@@ -76624,7 +77245,7 @@ function attachmentDraft(scope, text, initial = [], roles = false, onChange = ()
 			class: "attachment-thumb",
 			src: previews.get(a),
 			alt: a.name || t("attachments")
-		}) : null, h("div", { class: "grow" }, a.name, a.ref ? h("div", { class: "muted" }, `${a.ref.artifact_id} · r${a.ref.revision} · ${a.ref.digest.slice(0, 12)}`) : h("div", { class: "muted" }, a.error || (a.native_handle ? t("files_unavailable") : files.has(a) ? t("uploading") : t("choose_again")))), a.ref && roles ? h("select", {
+		}) : null, h("div", { class: "grow" }, a.name, a.ref ? h("div", { class: "muted" }, `${a.ref.artifact_id} · r${a.ref.revision} · ${a.ref.digest.slice(0, 12)}`) : h("div", { class: "muted" }, a.error || (a.native_handle ? t("files_unavailable") : files.has(a) ? t("uploading") : t("choose_again")), uploadWarnings.get(a))), a.ref && roles ? h("select", {
 			"aria-label": t("attachment_role"),
 			"data-attachment-control": "role",
 			onchange: (e) => {
@@ -76746,6 +77367,7 @@ function attachmentDraft(scope, text, initial = [], roles = false, onChange = ()
 		guard();
 		a.busy = true;
 		delete a.error;
+		uploadWarnings.delete(a);
 		render();
 		try {
 			const file = files.get(a), limit = Math.min(state.caps.artifacts.limits.max_file_bytes, nativeDesktop ? 16777216 : Number.MAX_SAFE_INTEGER);
@@ -76812,7 +77434,14 @@ function attachmentDraft(scope, text, initial = [], roles = false, onChange = ()
 					"waiting_external"
 				].includes(op.status));
 			}
-			if (op.status !== "succeeded") throw new Error(`${op.error_code || op.status}: ${op.status_reason || ""}`);
+			if (op.status !== "succeeded") {
+				const warning = completedEffectsNotice(op, {
+					h,
+					t
+				});
+				if (warning) uploadWarnings.set(a, warning);
+				throw new Error(`${op.error_code || op.status}: ${op.status_reason || ""}`);
+			}
 			acceptUpload(a, op);
 		} catch (e) {
 			if (connection.epoch !== state.epoch || connection.generation !== generation || !box.isConnected) return;
@@ -77218,9 +77847,9 @@ function paintConnection(waiting = false, paused = false) {
 	const projection = healthDisplay(state);
 	const { key, tone, connection: status, recoveryKey, freshness } = projection.connection;
 	const label = healthLabel(projection.connection, t, { age: false });
-	live.dataset.connection = status;
-	live.dataset.freshness = freshness;
-	live.className = "live tone-" + (["stale", "unknown"].includes(freshness) ? "neutral" : tone);
+	setAttr(live, "data-connection", status);
+	setAttr(live, "data-freshness", freshness);
+	setAttr(live, "class", "live tone-" + (["stale", "unknown"].includes(freshness) ? "neutral" : tone));
 	let labelNode = live.querySelector(".central-service-state");
 	if (!labelNode) {
 		labelNode = h("span", { class: "central-service-state" });
@@ -77228,10 +77857,10 @@ function paintConnection(waiting = false, paused = false) {
 	}
 	if (labelNode.textContent !== label) labelNode.textContent = label;
 	const scoped = t("ui_connector_status", { status: label });
-	live.setAttribute("aria-label", scoped);
+	setAttr(live, "aria-label", scoped);
 	const central = document.getElementById("central-service-status");
-	central.title = scoped;
-	central.querySelector(".central-service-scope").textContent = t("ui_connector_scope");
+	setAttr(central, "title", scoped);
+	setText(central.querySelector(".central-service-scope"), t("ui_connector_scope"));
 	let notice = document.getElementById("managed-recovery-notice");
 	if (state.managedRecovery && !notice) {
 		notice = h("aside", {
@@ -77242,13 +77871,13 @@ function paintConnection(waiting = false, paused = false) {
 		live.closest("header").after(notice);
 	}
 	if (notice) {
-		notice.hidden = !state.managedRecovery;
-		notice.querySelector("p").textContent = recoveryKey ? t(recoveryKey + "_help") : "";
-		notice.querySelector("summary").textContent = t("connection_details");
-		notice.querySelector("code").textContent = state.managedRecovery || "";
+		setHidden(notice, !state.managedRecovery);
+		setText(notice.querySelector("p"), recoveryKey ? t(recoveryKey + "_help") : "");
+		setText(notice.querySelector("summary"), t("connection_details"));
+		setText(notice.querySelector("code"), state.managedRecovery || "");
 	}
 	const helpKey = recoveryKey ? recoveryKey + "_help" : key === "ui_not_connected" ? "ui_not_connected_help" : key === "ui_connecting" ? "ui_connecting_help" : key === "ui_reconnecting" ? "offline_actions_paused" : key === "ui_connection_refused" ? "error_code_CLIENT_ACTION_REFUSED" : key === "ui_service_error" ? "error_code_CLIENT_ACTION_SERVICE_ERROR" : key === "ui_invalid_response" ? "error_code_CLIENT_ACTION_INVALID_RESPONSE" : paused ? "sync_actions_paused" : waiting ? "sync_waiting" : "desktop_polling";
-	live.title = scoped + " — " + t(helpKey);
+	setAttr(live, "title", scoped + " — " + t(helpKey));
 	paintHealthSummary(projection);
 	for (const paint of [...connectionPainters]) paint();
 	paintVersions();
@@ -77294,9 +77923,9 @@ function paintHealthSummary(projection) {
 		healthResize.observe(summary);
 		healthResize.observe(document.querySelector("header.top"));
 	}
-	summary.setAttribute("aria-label", t("health_summary"));
+	setAttr(summary, "aria-label", t("health_summary"));
 	renderHealthContent(summary, projection);
-	summary.hidden = !summary.children.length;
+	setHidden(summary, !summary.children.length);
 }
 var healthRenewal = null;
 async function refreshHealthCapabilities() {
@@ -77604,7 +78233,10 @@ function confinementNote(host, agent) {
 	const update = () => {
 		const account = state.caps?.hosts?.find((x) => x.host === host)?.confinement?.host_account;
 		const effect = account?.start_effect;
-		if (effect === "refused") {
+		const kind = sessionAgents.get(agent.value);
+		if (kind?.program) note.textContent = (effect === "refused" ? t("confinement_account_blocked", { reason: account.reason }) + " " : "") + t("confinement_program_note", { agent: kind.label });
+		else if (!kind) note.textContent = effect === "refused" ? t("confinement_account_blocked", { reason: account.reason }) : "";
+		else if (effect === "refused") {
 			note.textContent = t("confinement_account_blocked", { reason: account.reason });
 			if (agent.value === "codex") note.textContent += " " + t("confinement_codex_note");
 		} else if (agent.value === "codex") note.textContent = t("confinement_codex_note");
@@ -77685,7 +78317,11 @@ function sessionRow(s, open) {
 var epoch = (x) => x ? new Date(x * 1e3).toISOString() : "";
 function opStatus(op) {
 	const started = op.status === "succeeded" && ["session.start", "repository.continue"].includes(op.action);
-	return h("span", { class: `status-${op.status}` }, t(started ? "start_dispatched" : "op_" + op.status));
+	const notice = completedEffectsNotice(op, {
+		h,
+		t
+	});
+	return h("span", { class: `status-${op.status}` }, t(started ? "start_dispatched" : "op_" + op.status), notice ? [" ", notice] : null);
 }
 function opRow(op, open) {
 	const title = actionLabel$1(op.action);
@@ -77714,10 +78350,14 @@ function opRow(op, open) {
 		onOpen: () => open?.(key, title, [
 			precise !== "op_" + op.status ? h("p", {}, precise) : null,
 			statusPill(operationStatusKey(op.status)),
+			completedEffectsNotice(op, {
+				h,
+				t
+			}),
 			meta ? h("p", { class: "muted" }, meta) : null,
 			disclosure({
 				label: t("global_details"),
-				body: h("dl", { class: "kv" }, h("dt", {}, t("global_action_id")), h("dd", {}, h("code", {}, op.action || "—")), h("dt", {}, t("global_operation_id")), h("dd", {}, h("code", {}, op.operation_id || "—")), h("dt", {}, t("global_col_target")), h("dd", {}, h("code", {}, JSON.stringify(op.target ?? null))), op.status_reason ? [h("dt", {}, t("reason")), h("dd", {}, op.status_reason)] : null, op.error_code ? [h("dt", {}, t("global_code")), h("dd", {}, reasonText$1(op.error_code), " ", h("code", {}, String(op.error_code)))] : null)
+				body: h("dl", { class: "kv" }, h("dt", {}, t("global_action_id")), h("dd", {}, h("code", {}, op.action || "—")), h("dt", {}, t("global_operation_id")), h("dd", {}, h("code", {}, op.operation_id || "—")), h("dt", {}, t("global_col_target")), h("dd", {}, h("code", {}, JSON.stringify(op.target ?? null))), op.status_reason ? [h("dt", {}, t("reason")), h("dd", {}, op.status_reason)] : null, op.error_code ? [h("dt", {}, t("global_code")), h("dd", {}, operationErrorText(op.error_code), " ", h("code", {}, String(op.error_code)))] : null)
 			})
 		])
 	});
@@ -78746,7 +79386,14 @@ async function viewSession(main, host, sid, context = null) {
 			key: `session-send:${connection.namespace}:${host}:${sid}`
 		}) : null;
 		if (record) record.classList.add("session-send-record");
-		status.replaceChildren(...[line, record].filter(Boolean));
+		status.replaceChildren(...[
+			line,
+			completedEffectsNotice(op, {
+				h,
+				t
+			}),
+			record
+		].filter(Boolean));
 	};
 	const shortcut = composerShortcut({
 		h,
@@ -78821,10 +79468,25 @@ async function viewSession(main, host, sid, context = null) {
 	});
 	details.classList.add("workspace-evidence");
 	details.dataset.sessionDetails = "";
+	const placement = state.caps?.features?.session_placement?.version === 1 ? sessionPlacementPanel({
+		h,
+		t,
+		when,
+		target: {
+			host,
+			session_id: sid
+		},
+		request: (signal) => apiRequest("GET", path + "/placement", { signal }),
+		guard: () => {
+			assertView(connection);
+			if (disposed || withdrawn) throw new ApiError(410, "VIEW_CHANGED", "View retired");
+		}
+	}) : null;
 	const results = inspector({
 		title: t("session_results"),
 		dock: true,
 		overlay: isWorkbench,
+		onClose: () => placement?.clear(),
 		historyNavigation: isWorkbench,
 		canReopen: () => !disposed && !withdrawn && readReady,
 		returnFocus: () => openResults
@@ -78928,7 +79590,7 @@ async function viewSession(main, host, sid, context = null) {
 		canSend: () => state.online && !state.nativeBusy && state.viewReady
 	});
 	const workResultTools = isWorkbench && Boolean(workContext);
-	const sessionTools = h("div", {}, workResultTools ? context?.itemBox : null, sessionSection("list-checks", t("checkpoints"), cps.box, cps.action), sessionSection("check", t("session_delivery"), result), sessionSection("inbox", t("session_sources"), sourcesBody), batSlot, permissionsSlot, labels.box, instructions?.box, observations.box, details);
+	const sessionTools = h("div", {}, workResultTools ? context?.itemBox : null, sessionSection("list-checks", t("checkpoints"), cps.box, cps.action), sessionSection("check", t("session_delivery"), result), sessionSection("inbox", t("session_sources"), sourcesBody), batSlot, permissionsSlot, labels.box, instructions?.box, observations.box, placement?.box, details);
 	const supporting = h("div", {}, sessionTools);
 	const toolsDisclosure = workResultTools ? disclosure({
 		label: t("session_tools_history"),
@@ -79468,7 +80130,7 @@ async function viewSession(main, host, sid, context = null) {
 		if (managed && row.provenance === "connector_managed") {
 			const links = [];
 			if (state.caps?.actions?.some((a) => a.action === "session.relay")) links.push(h("a", { href: `#/orchestrate/relay/${encodeURIComponent(host)}/${encodeURIComponent(sid)}` }, t("orch_relay")));
-			if (row.agent_kind === "claude" && !data.relations_summary?.length && state.caps?.actions?.some((a) => a.action === "session.failover")) links.push(h("a", { href: `#/orchestrate/failover/${encodeURIComponent(host)}/${encodeURIComponent(sid)}` }, t("orch_failover")));
+			if (sessionAgents.get(row.agent_kind)?.failover && !data.relations_summary?.length && state.caps?.actions?.some((a) => a.action === "session.failover")) links.push(h("a", { href: `#/orchestrate/failover/${encodeURIComponent(host)}/${encodeURIComponent(sid)}` }, t("orch_failover")));
 			if (links.length) metadata.append(h("div", { class: "actions" }, ...links));
 		}
 		if (managed && row.provenance === "connector_managed" && !permissions) {
@@ -79668,6 +80330,7 @@ async function viewSession(main, host, sid, context = null) {
 		const first = !withdrawn;
 		withdrawn = kind;
 		archive?.clear();
+		placement?.clear();
 		followUp?.suspend();
 		fixedResult?.withdraw();
 		perspectives?.withdraw();
@@ -79829,6 +80492,7 @@ async function viewSession(main, host, sid, context = null) {
 	const offFollowOnline = onOnline(syncReady);
 	return () => {
 		disposed = true;
+		placement?.clear();
 		archive?.dispose();
 		clearTimeout(followSync);
 		offFollowOnline();
@@ -79866,7 +80530,7 @@ function checkpointPanel(host, sid, { namespace = state.namespace, manual = () =
 			placeholder: t("continue_placeholder"),
 			"aria-label": t("continue_placeholder")
 		});
-		const agent = h("select", { "aria-label": t("checkpoint_agent") }, h("option", { value: "claude" }, "Claude"), h("option", { value: "codex" }, "Codex"));
+		const agent = h("select", { "aria-label": t("checkpoint_agent") }, ...agentOptions(h, { t }));
 		const out = h("div", { class: "muted session-checkpoint-result" });
 		const draft = attachmentDraft(`continue.${cp.checkpoint_id}`, instr, cp.artifacts || []);
 		draft.bindFields({ agent });
@@ -79890,7 +80554,10 @@ function checkpointPanel(host, sid, { namespace = state.namespace, manual = () =
 					}, state.caps?.artifacts ? { expected_source_head_sha: expectedHead } : {}, `continue.${cp.checkpoint_id}`);
 					const resultHost = op.result?.host || cp.host;
 					const opened = op.result?.session_id && resultHost ? h("a", { href: `#/session/${encodeURIComponent(resultHost)}/${encodeURIComponent(op.result.session_id)}` }, t("open_new_session")) : null;
-					out.replaceChildren(h("p", { class: "session-checkpoint-op" }, statusPill(operationStatusKey(op.status)), opened ? " " : "", opened || ""), disclosure({
+					out.replaceChildren(h("p", { class: "session-checkpoint-op" }, statusPill(operationStatusKey(op.status)), opened ? " " : "", opened || "", " ", startRefusal(op, t), completedEffectsNotice(op, {
+						h,
+						t
+					})), disclosure({
 						label: t("checkpoint_op_details"),
 						body: h("p", {}, h("a", { href: `#/op/${encodeURIComponent(op.operation_id)}` }, op.operation_id))
 					}));
@@ -80957,7 +81624,7 @@ function repairControl(op) {
 	let handoff = null;
 	let repair = null;
 	if (conflict && (state.caps?.scopes || []).includes("start")) {
-		const agent = h("select", { "aria-label": t("agent") }, h("option", { value: "claude" }, "Claude"), h("option", { value: "codex" }, "Codex"));
+		const agent = h("select", { "aria-label": t("agent") }, ...agentOptions(h, { t }));
 		let starting = false;
 		const go = h("button", {
 			class: "secondary",
@@ -80969,7 +81636,7 @@ function repairControl(op) {
 				out.setAttribute("aria-busy", "true");
 				try {
 					const o = await submit("integration.handoff", { operation_id: op.operation_id }, { agent: agent.value }, {}, `handoff.${op.operation_id}`);
-					out.append(h("p", {}, opStatus(o), " ", t("handoff_started"), " ", h("a", { href: `#/op/${o.operation_id}` }, o.operation_id)));
+					out.append(h("p", {}, opStatus(o), " ", o.status === "succeeded" ? t("handoff_started") : startRefusal(o, t), " ", h("a", { href: `#/op/${o.operation_id}` }, o.operation_id)));
 				} catch (e) {
 					out.append(errorBox(e, {
 						sourceRefresh: false,
@@ -81250,7 +81917,7 @@ async function viewOperation(main, id) {
 			fill(panel, pageHeader({
 				title: actionLabel$1(op.action),
 				pill: statusPill(operationStatusKey(op.status))
-			}), h("p", { class: "op-status" }, opStatus(op), " ", op.error_code ? chip(reasonText$1(op.error_code) || t("reason_unavailable"), "bad") : null), operationAuditNotice(op, {
+			}), h("p", { class: "op-status" }, opStatus(op), " ", op.error_code ? chip(operationErrorText(op.error_code) || t("reason_unavailable"), "bad") : null), operationAuditNotice(op, {
 				h,
 				t
 			}), connectionOperationNotice(connectionRecovery, {
@@ -81332,14 +81999,14 @@ function connectionFacts() {
 	const render = () => {
 		const projection = healthDisplay(state);
 		const { tone, freshness } = projection.connection;
-		statePill.className = `ui-pill tone-${freshness === "current" ? tone : "neutral"}`;
-		statePill.textContent = healthLabel(projection.connection, t);
+		setAttr(statePill, "class", `ui-pill tone-${freshness === "current" ? tone : "neutral"}`);
+		setText(statePill, healthLabel(projection.connection, t));
 		renderHealthContent(summaryCell, projection);
-		eventCell.replaceChildren(state.lastEventAt ? when(state.lastEventAt) : t("global_no_event"));
-		eventCell.dataset.observedAt = state.lastEventAt ? new Date(state.lastEventAt).toISOString() : "";
+		setContent(eventCell, state.lastEventAt ? when(state.lastEventAt) : t("global_no_event"));
+		setAttr(eventCell, "data-observed-at", state.lastEventAt ? new Date(state.lastEventAt).toISOString() : "");
 		const pollAt = state.lastPoll?.namespace === state.namespace ? state.lastPoll.at : 0;
-		pollCell.replaceChildren(pollAt ? when(pollAt) : "—");
-		pollCell.dataset.observedAt = pollAt ? new Date(pollAt).toISOString() : "";
+		setContent(pollCell, pollAt ? when(pollAt) : "—");
+		setAttr(pollCell, "data-observed-at", pollAt ? new Date(pollAt).toISOString() : "");
 	};
 	render();
 	const paint = () => {
@@ -81467,8 +82134,8 @@ function openSettings(main, { exclusive = false, refreshButton } = {}) {
 			return;
 		}
 		const projection = versionProjection(diagnosticsClient());
-		frame.panel("about").querySelector("[data-build-line]").textContent = buildLine(projection, t);
-		frame.panel("about").querySelector("[data-about-versions]").replaceChildren(versionFacts({
+		setText(frame.panel("about").querySelector("[data-build-line]"), buildLine(projection, t));
+		setContent(frame.panel("about").querySelector("[data-about-versions]"), versionFacts({
 			h,
 			t,
 			projection
@@ -82079,7 +82746,10 @@ async function change(out, action, target, params, pre, scope) {
 			return op;
 		}
 		lastFailure = op.error_code || op.status;
-		if (TERMINAL.includes(op.status)) fill(out, problem(op.error_code, op.status_reason));
+		if (TERMINAL.includes(op.status)) fill(out, problem(op.error_code, op.status_reason), completedEffectsNotice(op, {
+			h,
+			t
+		}));
 		else fill(out, opStatus(op), " ", h("a", { href: `#/op/${op.operation_id}` }, op.operation_id));
 	} catch (e) {
 		lastFailure = e.code || "ERROR";
@@ -83184,7 +83854,7 @@ function continueFrom(w, checkpointId, notice, children = []) {
 		w.steps.length ? `${t("steps_title")}:\n${w.steps.map((s) => `- [${s.done ? "x" : " "}] ${s.text}`).join("\n")}` : ""
 	].filter(Boolean).join("\n\n");
 	const instr = h("textarea", { "aria-label": t("start_from_checkpoint") }, text);
-	const agent = h("select", { "aria-label": t("agent") }, h("option", { value: "claude" }, "Claude"), h("option", { value: "codex" }, "Codex"));
+	const agent = h("select", { "aria-label": t("agent") }, ...agentOptions(h, { t }));
 	const out = h("div", { "data-work-start-status": "" });
 	const draft = attachmentDraft(`continue.${checkpointId}.${w.work_item_id}`, instr, (w.attachments || []).filter((x) => x.role === "input"));
 	draft.bindFields({ agent });
@@ -83228,7 +83898,7 @@ function continueFrom(w, checkpointId, notice, children = []) {
 			}
 			assertView(connection);
 			const link = h("a", { href: `#/op/${op.operation_id}` }, op.operation_id);
-			fill(out, opStatus(op), " ", link);
+			fill(out, opStatus(op), " ", link, " ", startRefusal(op, t));
 			const active = document.activeElement;
 			const owned = active === go || active === document.body;
 			if (go.isConnected) {
@@ -84393,4 +85063,3 @@ async function start() {
 	streamEvents();
 }
 start();
-//#endregion

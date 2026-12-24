@@ -244,5 +244,42 @@
         }
       ]
     }
+  },
+  "local": {
+    "request": {
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "import_local_host": true
+    },
+    "response": {
+      "source": {
+        "reference": "source_dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "kind": "bat_local_host",
+        "policy_version": 1,
+        "source_digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "profile_reference": null,
+        "association": {
+          "url": "wss://127.0.0.1:9876/",
+          "fingerprint": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "availability_reason": "SOURCE_AVAILABLE"
+      },
+      "profiles": [
+        {
+          "id": "default",
+          "name": "Default"
+        }
+      ],
+      "profile_id": "default",
+      "workspaces": [
+        {
+          "workspace_id": "ws-1",
+          "name": "demo-project"
+        },
+        {
+          "workspace_id": "ws-2",
+          "name": "other"
+        }
+      ]
+    }
   }
 }

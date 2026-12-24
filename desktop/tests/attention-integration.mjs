@@ -1,3 +1,4 @@
+import {useDesktopBundle} from './desktop-bundle.mjs';
 import {eventDelivery, httpEventDelivery} from './event-delivery.mjs';
 import {spawn} from '../../scripts/hidden-child-process.mjs';
 import {createInterface} from 'node:readline';
@@ -41,6 +42,7 @@ try {
     }
   }}), {caps, origin});
   await desktop.route('**/api/v1/**', () => {throw Error('Desktop must use IPC');});
+  await useDesktopBundle(desktop);
   const url = origin + '/dashboard/#/item/' + fixture.wid;
   for (const page of [web, desktop, other]) {
     await page.goto(url); await expect(page.locator('.reading-state')).toContainText('Unread update');

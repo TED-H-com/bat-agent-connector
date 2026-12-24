@@ -100,7 +100,7 @@ BAT tab 記的 `cwd`／`worktreePath` 和紀錄不同也是 `BINDING_MISMATCH`�
 - `session_relay` 不再寫入人工主 session。預設目標改為同 workspace 最近的可寫 managed session；沒有可寫目標時回 `no_session` 或 `read_only`，`start_if_missing=true` 在新 worktree 開 Codex session。
 - `session_failover` 只接續 managed session。人工 session 的後續工作應從其 commit 另開 managed worktree（計畫 §12，checkpoint 流程屬 P2）。
 - `fanout_plan_session` 的 planner 在自己的 worktree，不在主 checkout。
-- `approve_pending` 跳過唯讀 session（`skipped: read_only`）。
+- `approve_pending`（`session.approve_pending`）的預覽把唯讀 session 標為不可選（`MANUAL_READ_ONLY`／`UNKNOWN_READ_ONLY`），apply 只能選預覽中可選的項目。
 - `session_cleanup` 對人工與 legacy session 一律 `KEEP`，不 stop、不 merge。
 - `sessions_list`、`sessions_triage`、`worktree_status` 每列多了 `provenance` 與 `api_access`。
 

@@ -19,7 +19,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from urllib.parse import urlsplit
 
 from . import __version__, api_auth, dashboard_sync, detached_process, platform_files
@@ -36,6 +36,51 @@ from .task_journal import LATEST_DATA_STEP, JournalNewerDataStep
 
 PROTOCOL = 1
 MANIFEST = "installation.json"
+# Fixed words a host program requires before it relies on a behaviour; never a version comparison.
+# embedded_dashboard: the served Dashboard signs in through the browser session in any webview,
+# including one that defines Tauri globals.
+FEATURES: tuple[str, ...] = ("embedded_dashboard",)
+# Connector Desktop keeps its managed installation here, below its local application data.
+DESKTOP_IDENTIFIER = "io.betteragent.dashboard"
+INSTALLATION_DIRECTORY = "managed-central"
+
+
+def standard_data_dir(platform, environment, home):
+    """This user's managed installation directory as Connector Desktop computes it, or None.
+
+    The base is the desktop framework's local application data directory: LOCALAPPDATA on
+    Windows, Application Support on macOS, otherwise an absolute XDG_DATA_HOME or
+    ~/.local/share. Like the framework, a relative XDG_DATA_HOME is ignored.
+    """
+    if platform == "win32":
+        base = PureWindowsPath(environment.get("LOCALAPPDATA") or "")
+        if not base.is_absolute():
+            return None
+        return str(base / DESKTOP_IDENTIFIER / INSTALLATION_DIRECTORY)
+    home = PurePosixPath(home) if home and PurePosixPath(home).is_absolute() else None
+    data = PurePosixPath(environment.get("XDG_DATA_HOME") or "")
+    if platform == "darwin":
+        base = home / "Library" / "Application Support" if home else None
+    else:
+        base = data if data.is_absolute() else home / ".local" / "share" if home else None
+    return str(base / DESKTOP_IDENTIFIER / INSTALLATION_DIRECTORY) if base else None
+
+
+def _home():
+    # The framework falls back to the account database when HOME is unset or empty.
+    home = os.environ.get("HOME")
+    if not home and os.name != "nt":
+        import pwd
+        with contextlib.suppress(KeyError):
+            home = pwd.getpwuid(os.getuid()).pw_dir
+    return home or None
+
+
+def describe():
+    data_dir = standard_data_dir(sys.platform, os.environ, None if sys.platform == "win32" else _home())
+    if data_dir is None:
+        raise ValueError("the standard managed data location is unavailable")
+    return {"protocol": PROTOCOL, "runtime_version": __version__, "features": list(FEATURES), "data_dir": data_dir}
 
 
 def _json(path):
@@ -514,12 +559,20 @@ def _failure_location(error):
     return result
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Managed desktop central runtime")
-    parser.add_argument("command", choices=("ensure", "serve", "browser", "stop", "resume", "status"))
-    parser.add_argument("--data-dir", required=True)
-    args = parser.parse_args()
+def main(argv=None, prog=None):
+    parser = argparse.ArgumentParser(prog=prog, description="Managed desktop central runtime")
+    parser.add_argument("command", choices=("ensure", "serve", "browser", "stop", "resume", "status", "describe"))
+    parser.add_argument("--data-dir")
+    args = parser.parse_args(argv)
+    if args.command == "describe":
+        if args.data_dir is not None:
+            parser.error("argument --data-dir: not allowed with describe")
+    elif args.data_dir is None:
+        parser.error("the following arguments are required: --data-dir")
     try:
+        if args.command == "describe":
+            print(json.dumps(describe()), flush=True)
+            return
         if args.command == "serve":
             asyncio.run(serve(args.data_dir))
             return

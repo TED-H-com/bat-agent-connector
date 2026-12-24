@@ -14,6 +14,7 @@ Central authority rules:
 from __future__ import annotations
 
 import json
+import sqlite3
 from typing import Any
 
 from . import (
@@ -27,6 +28,7 @@ from . import (
     service,
     work_items,
 )
+from .agent_kinds import SESSION_KINDS
 from .api_auth import Principal
 from .errors import ResourceReadOnly
 from .operations import (
@@ -364,7 +366,7 @@ def _session_kind(
         ((ctx or {}).get("intent") or {}).get("agent"),
         ((ctx or {}).get("view") or {}).get("agent"),
     ):
-        if isinstance(cand, str) and cand in {"claude", "codex"}:
+        if cand in SESSION_KINDS:
             return cand
     return None
 
@@ -677,7 +679,6 @@ def admit_send(
     pre: dict[str, Any],
 ) -> dict[str, Any]:
     """Validate and admit a Work-targeted `session.send` operation (§2, §3, §5.4)."""
-    schema(ops.journal)
     if not isinstance(target, dict) or set(target) != {"workspace_id", "work_item_id"}:
         raise _bad("INVALID_TARGET", "Exact workspace_id and work_item_id are required", 422)
     wid, wi_id = target.get("workspace_id"), target.get("work_item_id")
@@ -941,7 +942,6 @@ def admit_operation(
     """Re-verify invariants and atomically allocate `work_inputs.position` inside `OperationService.create` tx (§4.3)."""
     if not is_work_follow_up_binding(action, binding):
         return
-    schema_db(db)
     assert binding is not None
     wf = dict(binding["work_follow_up"])
     wid = wf["workspace_id"]
@@ -1169,7 +1169,11 @@ async def execute_send_step(
     """Execute `service.session_send` wrapped with the monotonic proven-unsent transport fence (§6.1, §6.2)."""
     if fence_sent(ctx) is True:
         raise AmbiguousOutcome("follow-up send fence is already set; refusing to resend")
-    ctx.set_refs(send_sent=False)
+    try:
+        ctx.set_refs(send_sent=False)
+    except sqlite3.Error as exc:
+        # Nothing was sent, and without the stored fact neither a wait nor a read-back could prove it.
+        raise StepFailed("BAT_ERROR", f"follow-up was not sent: {type(exc).__name__}") from exc
     incarnation_holder: dict[str, str | None] = {"incarnation": None}
 
     def _before_send_gate() -> None:

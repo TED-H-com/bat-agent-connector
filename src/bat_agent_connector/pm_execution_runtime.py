@@ -19,6 +19,7 @@ from .operations import ActionDef, NeedsAttention, OperationError, Wait
 ACTION = 'pm.execution.runtime.observe'
 ORIGIN = 'pm.execution.runtime.origin'
 COMPLETE = 'pm.execution.runtime.complete'
+TURN = 'pm.execution.runtime.turn'
 PREFIX = 'pm.execution.runtime.page.'
 _ADMITTING = ContextVar('pm_execution_runtime_admission', default=None)
 
@@ -207,10 +208,15 @@ async def capture(ctx, sid, text):
         if not getattr(client, 'auth_info', None):
             raise _bad('Original native transport was not authenticated')
         meta = (replay.get('state') or {}).get('meta', {})
-        cursor = pm_runtime.fresh_owned_send_cursor(replay, meta.get('sdkSessionId'), document['confinement'])
+        unbound = native.unbound_claude(client, agent, meta)
+        cursor = pm_runtime.fresh_owned_send_cursor(replay, meta.get('sdkSessionId'), document['confinement'],
+            unbound=unbound)
         document.update(status='captured', reason=None, send_cursor=cursor, sdk_session_id=meta['sdkSessionId'],
             input_state=native.input_state(meta))
-        if document['input_state'] is not None and not native.same_original_input(document, document['input_state'], fresh=True):
+        if unbound:
+            document['sdk_session_bound'] = False
+        if ((document['input_state'] is not None or unbound)
+                and not native.same_original_input(document, document['input_state'], fresh=True)):
             raise NeedsAttention('PM_EXECUTION_RUNTIME_INPUT_NOT_FRESH', 'Original session has pre-existing native input')
     except (pm_runtime.RuntimeEvidenceError, confinement.ConfinementRefused) as exc:
         if getattr(exc, 'code', None) in {'PM_SESSION_NOT_FRESH', 'CONFINEMENT_MISMATCH'}:
@@ -434,9 +440,18 @@ async def _observe(ctx):
         if replay['gap']:
             raise NeedsAttention('PM_EXECUTION_RUNTIME_GAP', 'Original replay has a permanent gap')
         events += replay['events']
-    assessed = pm_runtime.assess_owned_turn(document['session_id'], document['send_cursor'], events, replay['cursor'],
-        document['sdk_session_id'], original_confinement=document['confinement'], has_more=replay['has_more'],
-        expected_prompt_digest=document['native_prompt_digest'])
+    claude = document['confinement']['evidence']['agent'] == 'claude'
+    def assess(record):
+        return pm_runtime.assess_owned_turn(document['session_id'], document['send_cursor'], events, replay['cursor'],
+            document['sdk_session_id'], original_confinement=document['confinement'], has_more=replay['has_more'],
+            expected_prompt_digest=document['native_prompt_digest'],
+            bind_sdk_session=document.get('sdk_session_bound') is False, claude_turns=claude, turn_record=record)
+    def store(record):
+        _live(ops, child)
+        _registry(ops, child, document)
+        _store(ctx, TURN, record)
+    record = native.checked_turn_record(_saved(ops, ctx.operation_id, TURN), document) if claude else None
+    assessed = await native.assess_recorded(document, client, replay['cursor'], assess, record, store)
     if assessed['reason'] == 'original_input_not_observed' and not any(
             event['channel'] == 'claude:turn-end' or event['channel'] == 'claude:message'
             and event['params'].get('message', {}).get('role') == 'user' for event in events):
@@ -468,7 +483,8 @@ async def _observe(ctx):
     if final['gap'] or final['events'] or final['has_more']:
         raise Wait('waiting_external', 'Read all events after candidate verification', 1)
     meta = await asyncio.wait_for(client.invoke('claude:get-session-meta', {'sessionId': document['session_id']}), 15)
-    native._meta(document, meta)
+    sdk_session_id = native.bound_sdk_session(document, assessed)
+    native._meta(document, meta, sdk_session_id=sdk_session_id)
     with ops.journal.tx():
         ctx.check_cancel()
         principal = _live(ops, child)
@@ -480,7 +496,7 @@ async def _observe(ctx):
             'execution_operation_id': child['operation_id'], 'observation_operation_id': ctx.operation_id,
             'host': document['host'], 'session_id': document['session_id'], 'registry_incarnation': document['registry_incarnation'],
             'origin_digest': evidence.digest(document), 'result_digest': evidence.digest(selected),
-            'sdk_session_id': document['sdk_session_id'], 'input_state': native.input_state(meta),
+            'sdk_session_id': sdk_session_id, 'input_state': native.input_state(meta),
             'native_turn_id': assessed['native_turn_id'], 'completion_cursor': replay['cursor'],
             'event_digest': evidence.digest(events), 'event_count': len(events),
             'candidate_commit': candidate['candidate_commit'], 'tree_hash': candidate['tree_hash'],

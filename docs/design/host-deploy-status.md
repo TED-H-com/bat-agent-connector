@@ -50,8 +50,9 @@ counts), systemd, deploys and errors. Bounds: 500 containers/projects total,
 200 units total, 20 deploy rows, four engine/systemd errors. Per-command output
 is at most 2 MiB with 8 KiB discarded stderr and a three-second timeout. The querying Connector
 caps replies at 2 MiB and stderr at 8 KiB, with a 30-second SSH deadline; overflow,
-timeout and cancellation kill and join the local SSH process and cancel/join
-readers. Each local Task Service serializes its requests to bound concurrent SSH load.
+timeout and cancellation stop the local SSH process and its POSIX process
+group. Exit and pipe cleanup share a two-second grace period.
+Each local Task Service serializes its requests to bound concurrent SSH load.
 A multi-host request collects sequentially and can take 30 seconds per host.
 
 Fixed per-source codes: missing, permission_denied, command_failed, timeout,

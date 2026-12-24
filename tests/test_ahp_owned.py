@@ -51,7 +51,8 @@ def world(tmp_path):
         (OID, 'writer', 'test', 'synthetic-intent', 'digest', 'synthetic.ahp.seam', '{}', '{}', '{}', 'running',
          json.dumps({'admission_binding': {'controller_authority': bound}}), time.time(), time.time()))
     managed = {'host': 'synthetic-host', 'path': '/srv/managed/synthetic', 'creation_ref': 'synthetic-marker'}
-    db.execute('INSERT INTO operation_steps VALUES(?,?,?,?,?,?,?,?,?,?)',
+    db.execute('''INSERT INTO operation_steps(operation_id,seq,name,status,request,response,external_ref,error,
+        started_at,finished_at) VALUES(?,?,?,?,?,?,?,?,?,?)''',
         (OID, 1, 'managed-directory', 'succeeded', '{}', json.dumps(managed), None, None, 1, 2))
     binding = {'workspace_id': WID, 'work_id': 'synthetic-work', 'attempt_id': 'synthetic-attempt',
         'adapter_binding': 'synthetic-linux-profile', 'host': managed['host'], 'endpoint_incarnation': 'instance-one',

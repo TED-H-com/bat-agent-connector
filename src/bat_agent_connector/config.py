@@ -4,6 +4,9 @@ Config file (default ``~/.config/bat-agent-connector/hosts.toml``)::
 
     [client]
     label = "BAT Agent Connector"      # shown on the host's remote-client list
+    connect_timeout_s = 10             # these three also accept per-host overrides; 1–600 s
+    invoke_timeout_s = 60              # optional minimum for default deadlines; omitted keeps the channel deadlines
+    reconnect_grace_s = 120            # how long a waiting call keeps retrying a lost connection
 
     [safety]
     audit_preview_chars = 0            # 0 = log only sha256 prefix + length of prompts
@@ -26,6 +29,7 @@ Config file (default ``~/.config/bat-agent-connector/hosts.toml``)::
     auto_cleanup = false               # deprecated: parses only; never enables cleanup writes
     codex_model = ""                   # default model for Codex sessions started/failed over here ("" = BAT default)
     profile_id = "default"             # workspace profile on the host
+    follow_profile = false             # with token_ref bat-profile: use its current address while the pin matches
     managed_roots = []                 # host folders the connector owns (its own clones); see resource_policy.py
     shared_clone_worktrees = true      # legacy: new worktrees may live in a human checkout's .bat-worktrees
 
@@ -117,6 +121,22 @@ def git_transport(value: object) -> str:
     return value
 
 
+CLIENT_TIMEOUTS = {"connect_timeout_s": 10.0, "invoke_timeout_s": None, "reconnect_grace_s": 120.0}
+
+
+def client_timeouts(values: dict) -> dict[str, float | None]:
+    result = {}
+    for key, default in CLIENT_TIMEOUTS.items():
+        value = values.get(key, default)
+        if key not in values and value is None:
+            result[key] = None
+            continue
+        if type(value) not in (int, float) or not 1 <= value <= 600:
+            raise ConfigError(f"{key} must be a finite number between 1 and 600 seconds")
+        result[key] = float(value)
+    return result
+
+
 @dataclass
 class HostConfig:
     name: str
@@ -132,14 +152,20 @@ class HostConfig:
     codex_model: str | None = None
     profile_id: str = "default"
     bat_profiles_dir: str = ""  # Empty selects the current platform's BAT source at resolution time.
+    follow_profile: bool = False  # use the application profile address while the accepted pin matches
     labels: list[str] = field(default_factory=list)
     managed_roots: tuple[str, ...] = ()
     shared_clone_worktrees: bool = True
     confinement: dict = field(default_factory=dict)
     git: str = "ssh"
+    connect_timeout_s: float = 10.0  # WebSocket opening, and the wait for the authentication answer
+    invoke_timeout_s: float | None = None  # a minimum for the per-channel default deadlines; None keeps them
+    reconnect_grace_s: float = 120.0  # how long a waiting caller keeps retrying a lost transport
 
     def __post_init__(self) -> None:
         git_transport(self.git)
+        client_timeouts({key: getattr(self, key) for key in CLIENT_TIMEOUTS
+                         if key != "invoke_timeout_s" or self.invoke_timeout_s is not None})
 
     def __repr__(self) -> str:  # never include token material
         return f"HostConfig(name={self.name!r}, url={self.url!r}, writes={self.writes}, orchestrate={self.orchestrate})"
@@ -621,6 +647,10 @@ class Config:
 
 
 def parse_config(data: dict, path: Path | None = None) -> Config:
+    client_options = data.get("client") or {}
+    if not isinstance(client_options, dict):
+        raise ConfigError("[client] must be a table")
+    defaults = {key: value for key, value in client_timeouts(client_options).items() if value is not None}
     bat = data.get("bat") or {}
     pdir = str(bat.get("profiles_dir") or "")
     hosts: dict[str, HostConfig] = {}
@@ -659,6 +689,11 @@ def parse_config(data: dict, path: Path | None = None) -> Config:
         shared = h.get("shared_clone_worktrees", True)
         if not isinstance(shared, bool):
             raise ConfigError(f"host {name!r}: shared_clone_worktrees must be true or false")
+        follow = h.get("follow_profile", False)
+        if not isinstance(follow, bool):
+            raise ConfigError(f"host {name!r}: follow_profile must be true or false")
+        if follow and str(h["token_ref"]).partition(":")[0] != "bat-profile":
+            raise ConfigError(f"host {name!r}: follow_profile = true requires a bat-profile token_ref")
         cmodel = str(h.get("codex_model") or "").strip() or None
         if cmodel and not re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", cmodel):
             raise ConfigError(f"host {name!r}: codex_model {cmodel!r} is not a valid model id")
@@ -707,11 +742,13 @@ def parse_config(data: dict, path: Path | None = None) -> Config:
             codex_model=cmodel,
             profile_id=str(h.get("profile_id") or "default"),
             bat_profiles_dir=str(h.get("bat_profiles_dir") or pdir),
+            follow_profile=follow,
             labels=list(h.get("labels") or []),
             managed_roots=managed_roots,
             shared_clone_worktrees=shared,
             confinement=confinement,
             git=git_transport(h.get("git", "ssh")),
+            **client_timeouts({**defaults, **{key: h[key] for key in CLIENT_TIMEOUTS if key in h}}),
         )
     s = data.get("safety") or {}
     safety = SafetyConfig(
@@ -761,7 +798,7 @@ def parse_config(data: dict, path: Path | None = None) -> Config:
     if relay_name and not re.fullmatch(r"[A-Za-z0-9 ._-]{1,40}", relay_name):
         raise ConfigError("[client] relay_name must be 1-40 letters/digits/spaces")
     from .ahp_config import parse_ahp
-    return Config(hosts=hosts, deploy_status=parse_deploy_status(data, hosts), safety=safety, jev=jev, api=api, github=parse_github(data), ahp=parse_ahp(data), usage=parse_usage(data), session_history=parse_history(data), client_label=label,
+    return Config(hosts=hosts, deploy_status=parse_deploy_status(data, hosts), safety=safety, jev=jev, api=api, github=parse_github(data), ahp=parse_ahp(data), usage=parse_usage(data, hosts), session_history=parse_history(data), client_label=label,
                   path=path, human_name=human, relay_name=relay_name)
 
 

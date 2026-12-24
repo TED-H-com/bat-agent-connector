@@ -77,7 +77,7 @@ async def test_real_lead_start_refuses_changed_authority_before_transport(
     monkeypatch.setattr(confinement, 'guard_start_frame', confinement_after_control)
     try:
         with pytest.raises(TaskControlRefused):
-            await coordinator._start(task, role='lead')
+            await coordinator._start(task)
         current = journal.get(task_id)
         command = next(c for c in journal.commands(task_id) if c['kind'] == 'start_lead')
         sid = command['session_id']

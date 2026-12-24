@@ -94,7 +94,7 @@ def readback(area, operation_id, digest):
 
 
 async def run(area, script, *, guard=None, timeout=None):
-    """Reuse the integration mutex with our final authority check inside it."""
+    """Reuse the integration mutex with the final authority check inside it."""
     lock = integration._area_locks.setdefault((area.host, area.path), asyncio.Lock())
     async with lock:
         if guard is not None:

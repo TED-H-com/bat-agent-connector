@@ -4,7 +4,7 @@ import {managedSetupFixture, reviewSetupConnection, expectLegacyProfileFallback,
 const cases = [
   [404,'NOT_FOUND','This record is unavailable. Refresh the view.','找不到這筆資料，請重新整理。'],
   [409,'VERSION_CONFLICT','The record changed. Refresh before trying again.','資料版本已變更，請重新整理後再試。'],
-  [413,'SOURCE_TOO_LARGE','This source is too large. Narrow the selection and try again.','來源資料過大，請縮小範圍後再試。'],
+  [413,'ARTIFACT_TOO_LARGE','This file is too large. Choose a smaller file.','檔案過大，請選擇較小的檔案。'],
   [422,'INVALID_PARAMS','Check the required fields and their format.','輸入內容不符合要求，請檢查欄位。'],
   [504,'TIMEOUT','The connection timed out. Check the original request.','連線逾時，請查回原請求。'],
   [422,'UNKNOWN_FIXTURE_CODE','This request could not be completed. Check Details.','無法完成此要求，請查看詳細資料。'],

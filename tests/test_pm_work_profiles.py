@@ -666,7 +666,7 @@ async def test_pm_eligibility_does_not_mark_coding_route_ready(ops, monkeypatch)
     assert unknown["coding_route_ready"] is False
 
 
-@pytest.mark.parametrize("agent", ["claude", "codex"])
+@pytest.mark.parametrize("agent", ["claude", "codex", "agy", "grok"])
 @pytest.mark.parametrize("registered", [False, True])
 async def test_profile_reports_work_next_turn_before_start_without_probing(ops, agent, registered):
     invokes = _configure(ops, register_send=registered)

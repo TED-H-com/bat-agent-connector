@@ -1813,6 +1813,10 @@ impl Bridge {
             .map_err(|_| "Invalid central route")?;
         let method = Method::from_bytes(input.method.as_bytes()).map_err(|_| "Invalid method")?;
         let mut request = self.client.request(method, url).bearer_auth(token);
+        if input.method == "GET" && placement_target(&input.path).is_some() {
+            // Allow central's 30-second read to return its own timeout result.
+            request = request.timeout(Duration::from_secs(35));
+        }
         if let Some(encoded) = encoded {
             request = request
                 .header(reqwest::header::CONTENT_TYPE, "application/json")
@@ -2013,9 +2017,55 @@ fn valid_spec_source_path(path: &str) -> bool {
         && tail[..tail.len() - 1].iter().all(|part| component(part))
 }
 
+fn placement_target(path: &str) -> Option<(&str, &str)> {
+    path.strip_prefix("/sessions/")?
+        .strip_suffix("/placement")?
+        .split_once('/')
+}
+
+fn valid_placement_segment(segment: &str) -> bool {
+    // Validate the exact UTF-8 bytes before URL joining can normalize dot segments.
+    if segment.is_empty() || segment.len() > 512 * 4 * 3 {
+        return false;
+    }
+    let mut bytes = Vec::with_capacity(segment.len());
+    let mut chars = segment.chars();
+    while let Some(c) = chars.next() {
+        if c == '%' {
+            let mut digit = || chars.next().and_then(|d| d.to_digit(16));
+            let (Some(high), Some(low)) = (digit(), digit()) else {
+                return false;
+            };
+            bytes.push((high * 16 + low) as u8);
+        } else if c.is_ascii_alphanumeric() || "-_.!~*'():".contains(c) {
+            bytes.push(c as u8);
+        } else {
+            return false;
+        }
+    }
+    std::str::from_utf8(&bytes).is_ok_and(|value| {
+        !matches!(value, "." | "..")
+            && !value.contains(['/', '\\', '%'])
+            && !value.chars().any(char::is_control)
+            && value.chars().count() <= 512
+    })
+}
+
 pub fn validate_request(input: &ConnectorRequest) -> Result<(), String> {
     // Match raw paths before URL parsing so traversal cannot be normalized into an allowed route.
     let (path, query) = input.path.split_once('?').unwrap_or((&input.path, ""));
+    if let Some((host, session)) = placement_target(path) {
+        if input.method != "GET"
+            || input.path != path
+            || input.body.is_some()
+            || input.idempotency_key.is_some()
+            || !valid_placement_segment(host)
+            || !valid_placement_segment(session)
+        {
+            return Err("Invalid session placement request".into());
+        }
+        return Ok(());
+    }
     let package_readiness = input.method == "GET"
         && path.starts_with("/pm/workspaces/")
         && path.contains("/work-packages/")
@@ -6535,6 +6585,38 @@ mod tests {
         ] {
             assert!(external_url(value).is_err(), "{value}");
         }
+    }
+
+    #[test]
+    fn placement_allows_only_an_exact_encoded_get() {
+        let path = "/sessions/h1/session-1/placement";
+        assert!(validate_request(&get(path)).is_ok());
+        assert!(validate_request(&get("/sessions/h%31/%E7%94%B2%3A1/placement")).is_ok());
+        assert!(validate_request(&get("/sessions/h1/placement")).is_ok());
+        for method in ["POST", "DELETE", "PUT", "HEAD"] {
+            assert!(validate_request(&request(method, path)).is_err());
+        }
+        let mut input = get(path);
+        input.body = Some(serde_json::json!({}));
+        assert!(validate_request(&input).is_err());
+        input.body = None;
+        input.idempotency_key = Some("existing".into());
+        assert!(validate_request(&input).is_err());
+        for suffix in ["?", "?limit=1", "#more", "/", "/more"] {
+            assert!(validate_request(&get(&format!("{path}{suffix}"))).is_err());
+        }
+        for part in [
+            "", "a/b", ".", "..", ".%2E", "%2e%2e", "%2f", "a%5Cb", "%252F", "%00", "%C2%80", "%",
+            "%0", "%xx", "%ff", "%c0%af",
+        ] {
+            for target in [format!("{part}/s1"), format!("h1/{part}")] {
+                let route = format!("/sessions/{target}/placement");
+                assert!(validate_request(&get(&route)).is_err(), "{route}");
+            }
+        }
+        let long = "s".repeat(513);
+        assert!(validate_request(&get(&format!("/sessions/h1/{long}/placement"))).is_err());
+        assert!(validate_request(&get("/sessions/h%31/s1/messages")).is_err());
     }
 
     #[test]
