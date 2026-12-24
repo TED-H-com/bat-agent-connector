@@ -1,0 +1,94 @@
+name: BAT Suite compatibility
+run-name: BAT Suite ${{ inputs.revision || 'f00122c36d480253f191b2eed31fd952d400f93b' }}
+on:
+  pull_request:
+    paths: ['.github/workflows/suite-compatibility.yml']
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Full BAT Suite commit to check
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  suite:
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [contracts, renderer, protocol]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      REVISION: ${{ inputs.revision || 'f00122c36d480253f191b2eed31fd952d400f93b' }}
+      CARGO_BUILD_JOBS: '3'
+      CARGO_TERM_COLOR: never
+    steps:
+      - name: Require a full revision
+        run: '[[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TED-H-com/better-agent-terminal
+          ref: ${{ env.REVISION }}
+          persist-credentials: false
+      - name: Verify source and upstream pin
+        id: base
+        run: |
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          base=$(jq -er '.commit' bac/UPSTREAM_BASE.json)
+          [[ "$base" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+          echo "BAT Suite $REVISION against upstream $base" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
+        with:
+          version: '10.33.2'
+          run_install: false
+      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d
+        if: matrix.check != 'renderer'
+        with:
+          toolchain: '1.98.1'
+      - name: Host contracts and upstream inventory
+        if: matrix.check == 'contracts'
+        env:
+          BASE: ${{ steps.base.outputs.sha }}
+        run: |
+          git fetch --depth=1 --no-tags https://github.com/tony1223/better-agent-terminal "$BASE"
+          cargo test --manifest-path src-tauri/Cargo.toml -p bac-host-contracts --locked
+          cargo fetch --manifest-path src-tauri/Cargo.toml --locked --target x86_64-unknown-linux-gnu
+          pnpm install --frozen-lockfile
+          pnpm --dir node-sidecar install --frozen-lockfile
+          node bac/tools/check-upstream-inventory.mjs
+          node bac/tools/check-security-floor.mjs
+          python3 scripts/verify-vendored-glib.py
+      - name: Application and sidecar
+        if: matrix.check == 'renderer'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --dir node-sidecar install --frozen-lockfile
+          node --test bac/tools/tests/*.test.mjs
+          node --test bac/tests/sidecar/*.test.mjs
+          pnpm exec tsc --noEmit --pretty false -p bac/tests/renderer
+          pnpm exec tsx --test bac/tests/renderer/*.test.ts
+          pnpm exec tsc --noEmit --pretty false
+          pnpm run compile
+          pnpm run build:tauri-sidecar
+          node bac/tools/run-upstream-tests.mjs
+          git diff --exit-code HEAD
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: matrix.check == 'protocol'
+        with:
+          repository: tony1223/better-agent-terminal
+          ref: ${{ steps.base.outputs.sha }}
+          path: .bac-upstream
+          persist-credentials: false
+      - name: Compare the upstream and suite protocols
+        if: matrix.check == 'protocol'
+        run: |
+          pnpm --dir node-sidecar install --frozen-lockfile
+          pnpm --dir .bac-upstream/node-sidecar install --frozen-lockfile
+          node bac/tests/differential/run.mjs --same-binary --repeat 3 --upstream-source .bac-upstream --scratch "$RUNNER_TEMP/build" --report "$RUNNER_TEMP/stability"
+          node bac/tests/differential/run.mjs --upstream-source .bac-upstream --scratch "$RUNNER_TEMP/build" --report "$RUNNER_TEMP/comparison"
