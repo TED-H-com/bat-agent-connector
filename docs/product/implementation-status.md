@@ -1,5 +1,21 @@
 # Better Agent Dashboard／Connector 實作狀態
 
+## Connector 0.2.22／Desktop 0.1.18 交付
+
+Connector 0.2.22／Desktop 0.1.18 在 Linux 支援本機 Git，需明確指定主機在這台電腦執行 Git。安裝程式會在建立版本目錄前一次列出權限有問題的目錄。MCP 找不到設定檔時只顯示一行提示。Windows 也會一併清理輔助程式啟動的子行程。
+
+#577 已合併。穩定版於 2026-12-24 07:42:12 UTC [發布](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.22)，來源為 `617348b8f0841cdb5558942c006aaeaaa8ebd361`。
+同一來源的 [backend CI](https://github.com/TED-H-com/bat-agent-connector/actions/runs/51530647702) 和 [desktop CI](https://github.com/TED-H-com/bat-agent-connector/actions/runs/51530647652) 均通過。
+核心升級基準為 0.2.12 與 0.2.21。Linux 與 Windows 未簽章，macOS 為 ad-hoc 簽章且未公證。
+本紀錄未涵蓋安裝者個人資料、實體裝置或真 BAT／模型驗收。E00–E11、R0–R5、A01–A40、PM v1.2 與 P0–P4 另行追蹤。
+
+Connector 0.2.22 / Desktop 0.1.18 adds local Git on Linux for hosts explicitly set to use this computer. The installer reports unsafe directories together before creating a version directory. MCP reports a missing configuration file in one line. Helper cleanup covers child processes on Windows.
+
+#577 merged. The linked stable release and both main CI runs share the exact source shown above.
+The Windows core upgrades use 0.2.12 and 0.2.21. Linux and Windows packages are unsigned.
+macOS uses ad-hoc signing without notarization. Desktop installer upgrades, owner installation,
+physical devices and real BAT or model acceptance require separate evidence.
+
 ## Connector 0.2.21／Desktop 0.1.17 交付
 
 分支：版本準備已整合。合併：#575，納入 #334、#471、#522、#573 與 #574；#535、#546 與 #549–#572 已先行合併。

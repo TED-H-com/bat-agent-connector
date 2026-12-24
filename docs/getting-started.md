@@ -4,24 +4,24 @@
 
 ## Choose the matching package
 
-As of the 0.2.21 publication at 2026-12-24 00:43:15 UTC, the latest [stable download](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.21) is Connector **0.2.21** / desktop **0.1.17**, with its exact source recorded in `release-manifest.json`. The [published prerelease](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.13-preview.20261022) is Connector **0.2.13** / desktop **0.1.9**, from `437ee6a7143a82e32eae1d6a008203b2df072aaf`. Download the selected version's platform asset with its `release-manifest.json` and `SHA256SUMS`. Each release has eight assets: wheel, sdist, deb, two DMGs, Windows installer, manifest and checksums. CI and installation fixtures are separate from native or live acceptance.
+As of the 0.2.22 publication at 2026-12-24 07:42:12 UTC, the latest [stable download](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.22) is Connector **0.2.22** / desktop **0.1.18**, with its exact source recorded in `release-manifest.json`. The [published prerelease](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.13-preview.20261022) is Connector **0.2.13** / desktop **0.1.9**, from `437ee6a7143a82e32eae1d6a008203b2df072aaf`. Download the selected version's platform asset with its `release-manifest.json` and `SHA256SUMS`. Each release has eight assets: wheel, sdist, deb, two DMGs, Windows installer, manifest and checksums. CI and installation fixtures are separate from native or live acceptance.
 
-Connector 0.2.21 / Desktop 0.1.17 adds hosts that follow their Better Agent Terminal connection profile, a registration-location check in a session's Results, English and Traditional Chinese explanations of refused starts and operations, loading and saving long sessions back to their first message, and Antigravity and Grok sessions as previews. It fixes stopping the background service after it has run a task, task coordination and conversation saving after one failed pass, Better Agent Terminal profiles reached through a linked folder, and long Goose messages. Earlier external-history relationships and saved conversations remain available. See [delivery status](product/implementation-status.md) for separate branch, merged, released, installed and live-tested records. The first-launch steps below describe 0.2.21; downloading a package does not establish installation or live acceptance.
+Connector 0.2.22 / Desktop 0.1.18 adds local Git on Linux for hosts explicitly set to use this computer. The installer reports unsafe directories together before creating a version directory. MCP reports a missing configuration file in one line. Helper cleanup covers child processes on Windows. See [CHANGELOG](../CHANGELOG.md).
 
-| Platform | Stable 0.1.17 asset | Preview 0.1.9 asset | Package |
+| Platform | Stable 0.1.18 asset | Preview 0.1.9 asset | Package |
 | --- | --- | --- | --- |
-| Windows x64 | `better-agent-dashboard_0.1.17_windows_x64.exe` | `better-agent-dashboard_0.1.9_windows_x64.exe` | NSIS `.exe` |
-| Mac Apple Silicon | `better-agent-dashboard_0.1.17_macos_arm64.dmg` | `better-agent-dashboard_0.1.9_macos_arm64.dmg` | `.dmg` |
-| Mac Intel | `better-agent-dashboard_0.1.17_macos_x64.dmg` | `better-agent-dashboard_0.1.9_macos_x64.dmg` | `.dmg` |
-| Linux | `better-agent-dashboard_0.1.17_linux_amd64.deb` | `better-agent-dashboard_0.1.9_linux_amd64.deb` | `.deb` |
+| Windows x64 | `better-agent-dashboard_0.1.18_windows_x64.exe` | `better-agent-dashboard_0.1.9_windows_x64.exe` | NSIS `.exe` |
+| Mac Apple Silicon | `better-agent-dashboard_0.1.18_macos_arm64.dmg` | `better-agent-dashboard_0.1.9_macos_arm64.dmg` | `.dmg` |
+| Mac Intel | `better-agent-dashboard_0.1.18_macos_x64.dmg` | `better-agent-dashboard_0.1.9_macos_x64.dmg` | `.dmg` |
+| Linux | `better-agent-dashboard_0.1.18_linux_amd64.deb` | `better-agent-dashboard_0.1.9_linux_amd64.deb` | `.deb` |
 
 Use the platform asset on the release page. Separate GitHub Actions candidates may require sign-in and expire. Linux and Windows packages are unsigned; macOS uses ad-hoc signing without notarization. There is no signed updater feed. This release adds no owner installation, physical-device or real BAT/model acceptance evidence. A Linux persistent native credential vault remains outside this delivery; a GitHub release label does not establish real-device stability.
 
 ### Update an existing desktop
 
-For Windows, download `better-agent-dashboard_0.1.17_windows_x64.exe`, quit Dashboard through its tray menu, then run the installer. Preserve the existing application data; do not delete the Connector journal or credentials. Existing unsigned test packages cannot use the in-app signed update path. Other platforms use their matching package above.
+For Windows, download `better-agent-dashboard_0.1.18_windows_x64.exe`, quit Dashboard through its tray menu, then run the installer. Preserve the existing application data; do not delete the Connector journal or credentials. Existing unsigned test packages cannot use the in-app signed update path. Other platforms use their matching package above.
 
-Current candidate checks build older Connector cores from pinned published 0.2.12 and 0.2.21 sources, then exercise the upgrade to the candidate while checking retained identity, data and original operations. The candidate must have a higher Connector version; same-version comparisons are refused. The published 0.2.21 release used the 0.2.12 and 0.2.20 baselines. These core fixtures do not exercise an old desktop installer upgrading to a new installer or establish recovery on your machine. Final source and passed CI evidence are recorded in [delivery status](product/implementation-status.md).
+Current candidate checks build older Connector cores from pinned published 0.2.12 and 0.2.21 sources, then exercise the upgrade to the candidate while checking retained identity, data and original operations. The candidate must have a higher Connector version; same-version comparisons are refused. The published 0.2.22 release used the 0.2.12 and 0.2.21 baselines. These core fixtures do not exercise an old desktop installer upgrading to a new installer or establish recovery on your machine. Final source and passed CI evidence are recorded in [delivery status](product/implementation-status.md).
 
 ## First launch: your local Connector
 
@@ -326,10 +326,10 @@ write permission from each one that exists, for example
 `chmod g-w,o-w ~/.config ~/.local/bin`.
 
 Both published versions include the installer. Pin the same tag for the bootstrap
-and installation. For stable **v0.2.21**:
+and installation. For stable **v0.2.22**:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/TED-H-com/bat-agent-connector/v0.2.21/scripts/install.sh | sh -s -- --tag v0.2.21 --channel-check stable
+curl -fsSL https://raw.githubusercontent.com/TED-H-com/bat-agent-connector/v0.2.22/scripts/install.sh | sh -s -- --tag v0.2.22 --channel-check stable
 ```
 
 For prerelease **v0.2.13-preview.20261022**:
@@ -535,6 +535,14 @@ Each step depends on the one before it. Steps 1 to 4 run on the Connector host, 
 The [canonical skill](../skills/bat-agent-connector/SKILL.md) continues from here for the agent: "Connect or reconnect" covers reading capabilities, recovering saved context and what to do after a lost reply.
 
 ## Troubleshooting
+
+### Local Git on Linux
+
+Only select `git = "local"` and confirm the host when Connector and BAT share the same computer,
+account and filesystem. SSH remains the default. Install Git 2.32 or newer, Python 3.10 or newer
+and helpers such as `flock`. After installing missing tools, apply the host settings again.
+Local Git is unavailable on macOS and Windows. Artifact transfer, Task verification and the
+native carrier still need SSH. See [local host requirements](design/local-host.md).
 
 ### Connector installer: `entrypoint_directory_not_owned`
 

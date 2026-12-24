@@ -4,24 +4,24 @@
 
 ## 選擇相符的安裝包
 
-截至 0.2.21 於 2026-12-24 00:43:15 UTC 發布時，最新[穩定版下載](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.21)為 Connector **0.2.21**／desktop **0.1.17**，完整來源記錄於 `release-manifest.json`。[已發布預覽版（prerelease）](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.13-preview.20261022)為 Connector **0.2.13**／desktop **0.1.9**，來源 `437ee6a7143a82e32eae1d6a008203b2df072aaf`。下載所選版本的相符平台套件及其 `release-manifest.json`、`SHA256SUMS`。每版各有 wheel、sdist、deb、兩個 DMG、Windows 安裝器、來源清單與校驗碼，共八檔。CI 與安裝 fixture 不代表原生或實機驗收。
+截至 0.2.22 於 2026-12-24 07:42:12 UTC 發布時，最新[穩定版下載](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.22)為 Connector **0.2.22**／desktop **0.1.18**，完整來源記錄於 `release-manifest.json`。[已發布預覽版（prerelease）](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.13-preview.20261022)為 Connector **0.2.13**／desktop **0.1.9**，來源 `437ee6a7143a82e32eae1d6a008203b2df072aaf`。下載所選版本的相符平台套件及其 `release-manifest.json`、`SHA256SUMS`。每版各有 wheel、sdist、deb、兩個 DMG、Windows 安裝器、來源清單與校驗碼，共八檔。CI 與安裝 fixture 不代表原生或實機驗收。
 
-Connector 0.2.21／Desktop 0.1.17 加入可跟隨 Better Agent Terminal 連線設定的主機、工作階段成果中的註冊位置查詢、以英文與繁體中文說明被拒絕的啟動與操作、長工作階段可載入並保存至第一則訊息，以及試演模式的 Antigravity 與 Grok 工作階段。本版修正背景服務執行過工作後無法停止、單次失敗後工作協調與對話保存中止、經連結資料夾存取的 Better Agent Terminal 連線設定，以及過長的 Goose 訊息。前版的外部對話關聯及對話保存仍保留。分支、合併、發布、安裝與實機驗證分別見[交付狀態](product/implementation-status.md)。下方首次啟動步驟描述 0.2.21；下載套件不代表已安裝或實機驗收。
+Connector 0.2.22／Desktop 0.1.18 在 Linux 支援本機 Git，需明確指定主機在這台電腦執行 Git。安裝程式會在建立版本目錄前一次列出權限有問題的目錄。MCP 找不到設定檔時只顯示一行提示。Windows 也會一併清理輔助程式啟動的子行程。 完整變更見 [CHANGELOG](../CHANGELOG.md)。
 
-| 平台 | 穩定版 0.1.17 資產 | 預覽版 0.1.9 資產 | 格式 |
+| 平台 | 穩定版 0.1.18 資產 | 預覽版 0.1.9 資產 | 格式 |
 | --- | --- | --- | --- |
-| Windows x64 | `better-agent-dashboard_0.1.17_windows_x64.exe` | `better-agent-dashboard_0.1.9_windows_x64.exe` | NSIS `.exe` |
-| Mac Apple Silicon | `better-agent-dashboard_0.1.17_macos_arm64.dmg` | `better-agent-dashboard_0.1.9_macos_arm64.dmg` | `.dmg` |
-| Mac Intel | `better-agent-dashboard_0.1.17_macos_x64.dmg` | `better-agent-dashboard_0.1.9_macos_x64.dmg` | `.dmg` |
-| Linux | `better-agent-dashboard_0.1.17_linux_amd64.deb` | `better-agent-dashboard_0.1.9_linux_amd64.deb` | `.deb` |
+| Windows x64 | `better-agent-dashboard_0.1.18_windows_x64.exe` | `better-agent-dashboard_0.1.9_windows_x64.exe` | NSIS `.exe` |
+| Mac Apple Silicon | `better-agent-dashboard_0.1.18_macos_arm64.dmg` | `better-agent-dashboard_0.1.9_macos_arm64.dmg` | `.dmg` |
+| Mac Intel | `better-agent-dashboard_0.1.18_macos_x64.dmg` | `better-agent-dashboard_0.1.9_macos_x64.dmg` | `.dmg` |
+| Linux | `better-agent-dashboard_0.1.18_linux_amd64.deb` | `better-agent-dashboard_0.1.9_linux_amd64.deb` | `.deb` |
 
 請使用發布頁的相符平台資產；另行提供的 GitHub Actions 候選 artifact 可能要求登入，也會到期。Linux 與 Windows 套件未簽章；macOS 採 ad-hoc 簽章，未公證。沒有 signed updater feed。本版不新增 owner 安裝、實體裝置或真 BAT／模型驗收證據。Linux 原生憑證持久儲存仍不在本次交付範圍；GitHub 發布標記不等於實機穩定性通過。
 
 ### 更新既有桌面安裝
 
-Windows 請下載 `better-agent-dashboard_0.1.17_windows_x64.exe`，從系統匣退出 Dashboard，再執行安裝器。保留既有應用程式資料，不刪除 Connector journal 或憑證。既有未簽章測試包無法透過內建簽章更新安裝；其他平台使用上表的相符套件。
+Windows 請下載 `better-agent-dashboard_0.1.18_windows_x64.exe`，從系統匣退出 Dashboard，再執行安裝器。保留既有應用程式資料，不刪除 Connector journal 或憑證。既有未簽章測試包無法透過內建簽章更新安裝；其他平台使用上表的相符套件。
 
-目前候選版檢查分別由 Connector 0.2.12 與 0.2.21 的固定發布來源建置舊核心，再升級至候選版，核對原身分、資料與操作保留。候選版的 Connector 版本必須較高；同版本比較會被拒絕。已發布的 0.2.21 使用 0.2.12 與 0.2.20 基準。這些核心 fixture 未執行舊桌面安裝器到新安裝器的完整升級，也不代表已在你的機器修復；最終來源與已通過的 CI 證據見[交付狀態](product/implementation-status.md)。
+目前候選版檢查分別由 Connector 0.2.12 與 0.2.21 的固定發布來源建置舊核心，再升級至候選版，核對原身分、資料與操作保留。候選版的 Connector 版本必須較高；同版本比較會被拒絕。已發布的 0.2.22 使用 0.2.12 與 0.2.21 基準。這些核心 fixture 未執行舊桌面安裝器到新安裝器的完整升級，也不代表已在你的機器修復；最終來源與已通過的 CI 證據見[交付狀態](product/implementation-status.md)。
 
 ## 首次啟動：你的本機 Connector
 
@@ -261,7 +261,7 @@ Ubuntu 預設 umask 為 002，uv 等安裝程式建立的這兩個目錄會是 `
 兩個已發布版本都含驗證安裝器；啟動腳本與安裝須使用同一 tag。穩定版：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/TED-H-com/bat-agent-connector/v0.2.21/scripts/install.sh | sh -s -- --tag v0.2.21 --channel-check stable
+curl -fsSL https://raw.githubusercontent.com/TED-H-com/bat-agent-connector/v0.2.22/scripts/install.sh | sh -s -- --tag v0.2.22 --channel-check stable
 ```
 
 預覽版：
@@ -460,6 +460,13 @@ MCP 位址是 `http://127.0.0.1:8765/mcp`，不是 Dashboard 網址。Durable �
 [共用 skill](../skills/bat-agent-connector/SKILL.md)接續說明 Agent 端的做法：「Connect or reconnect」涵蓋讀取 capabilities、復原已保存的脈絡，以及回覆遺失後的處理。
 
 ## 常見問題
+
+### 在 Linux 使用本機 Git
+
+只有在 Connector 與 BAT 確實共用同一台電腦、帳號及檔案系統時，才在主機設定中選擇
+`git = "local"` 並完成確認。預設仍使用 SSH。需要 Git 2.32、Python 3.10 或更新版本及
+`flock` 等工具。補齊缺少的工具後，重新套用主機設定。macOS 與 Windows 暫不支援本機 Git。
+檔案傳輸、Task 驗證及原生執行環境仍需 SSH。詳見[本機主機](design/local-host.md)。
 
 ### Connector 安裝錯誤：`entrypoint_directory_not_owned`
 
