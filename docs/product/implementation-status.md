@@ -1,22 +1,16 @@
 # Better Agent Dashboard／Connector 實作狀態
 
-## 2026-12-23：Connector 0.2.21／Desktop 0.1.17 發布準備
+## Connector 0.2.21／Desktop 0.1.17 交付
 
-本分支已更新套件、鎖檔、技能與受管核心身分測試資料的版本。候選版升級測試
-使用已發布的 0.2.20 與較早的 0.2.12 核心，檢查升級後是否保留身分、工作區
-與歷史紀錄。下載文件與網站仍指向已發布的 0.2.20／0.1.16，待發布後另行更新。
-合併、發布、原生安裝、簽章、公證、簽章更新通道及 owner／真 BAT／模型驗收
-仍須分別確認。E00–E11、R0–R5、A01–A40、未修訂的 PM v1.2 生命週期待辦
-與 P0–P4 各自的狀態維持不變。
+分支：版本準備已整合。合併：#575，納入 #334、#471、#522、#573 與 #574；#535、#546 與 #549–#572 已先行合併。
+發布：[Connector 0.2.21／Desktop 0.1.17](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.21) 於 2026-12-24 00:43:15 UTC 發布，來源 `f3c33a7b489d39d9d885726a641e54612dd09323`（`f3c33a7b`）。該來源的 backend CI https://github.com/TED-H-com/bat-agent-connector/actions/runs/51469019231 與 desktop CI https://github.com/TED-H-com/bat-agent-connector/actions/runs/51469019236 的 main/push 執行均通過。升級核心基準為 0.2.12 與 0.2.20，不代表桌面安裝器升級驗收。
+本版包含查詢註冊位置，以及標為試演模式的 Antigravity 與 Grok 工作階段；下方各分支紀錄保留當時狀態。
+安裝：沒有新增 owner 安裝證據。實機：沒有新增實體裝置或真 BAT／模型驗收。Linux／Windows 套件未簽章；macOS 採 ad-hoc 簽章且未公證；沒有 signed updater feed。圖庫仍為歷史 0.2.13／0.1.9。E00–E11、R0–R5、A01–A40、未修訂的 PM v1.2 生命週期待辦與 P0–P4 保持各自狀態。
 
-This branch prepares Connector 0.2.21 / Desktop 0.1.17 package versions, lock
-files, skills and managed runtime identity fixtures. Candidate upgrade tests
-use the published 0.2.20 and earlier 0.2.12 cores to check that identity,
-workspace and history survive the upgrade. Download instructions and the site
-retain 0.2.20 / 0.1.16 until publication. Merge, publication, native installation,
-signing, notarization, a signed updater feed and owner or live BAT/model
-acceptance remain separate checks. E00–E11, R0–R5, A01–A40, unrevised PM v1.2
-lifecycle requirements and P0–P4 retain their separate status.
+Branch: version preparation is integrated. Merged: #575, which brings #334, #471, #522, #573 and #574, following #535, #546 and #549–#572.
+Released: [Connector 0.2.21 / Desktop 0.1.17](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.21) was published at 2026-12-24 00:43:15 UTC from `f3c33a7b489d39d9d885726a641e54612dd09323` (`f3c33a7b`). The backend CI (https://github.com/TED-H-com/bat-agent-connector/actions/runs/51469019231) and desktop CI (https://github.com/TED-H-com/bat-agent-connector/actions/runs/51469019236) main/push runs passed. Core-upgrade baselines are 0.2.12 and 0.2.20; these do not establish desktop installer upgrade acceptance.
+This release includes session registration locations and Antigravity and Grok sessions marked as previews; the branch records below keep their state at the time.
+Installed: no new owner installation evidence. Live-tested: no new physical-device or real BAT/model acceptance. Linux and Windows packages are unsigned; macOS is ad-hoc signed and not notarized; there is no signed updater feed. The gallery remains historical 0.2.13 / 0.1.9. E00–E11, R0–R5, A01–A40, unrevised PM v1.2 lifecycle requirements and P0–P4 retain their separate status.
 
 ## 查詢註冊位置 / Session registration locations
 

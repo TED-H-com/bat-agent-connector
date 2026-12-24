@@ -438,8 +438,8 @@ for en, zh, d, dz in [
     (
         "Match the package",
         "核對套件",
-        "Stable: Connector 0.2.20 / desktop 0.1.16, source recorded in release-manifest.json. Prerelease: Connector 0.2.13 / desktop 0.1.9, source 437ee6a7143a82e32eae1d6a008203b2df072aaf (437ee6a7). Choose the matching desktop asset below and check release-manifest.json and SHA256SUMS. Each release has a wheel, sdist, Linux deb, two macOS DMGs, Windows installer and those two records: eight assets.",
-        "穩定版：Connector 0.2.20／desktop 0.1.16，完整來源見 release-manifest.json。預覽版（prerelease）：Connector 0.2.13／desktop 0.1.9，來源 437ee6a7143a82e32eae1d6a008203b2df072aaf（437ee6a7）。從下方選擇相符桌面套件，核對 release-manifest.json 與 SHA256SUMS。每版各有 wheel、sdist、Linux deb、兩個 macOS DMG、Windows 安裝器與這兩份紀錄，共八檔。",
+        "Stable: Connector 0.2.21 / desktop 0.1.17, source recorded in release-manifest.json. Prerelease: Connector 0.2.13 / desktop 0.1.9, source 437ee6a7143a82e32eae1d6a008203b2df072aaf (437ee6a7). Choose the matching desktop asset below and check release-manifest.json and SHA256SUMS. Each release has a wheel, sdist, Linux deb, two macOS DMGs, Windows installer and those two records: eight assets.",
+        "穩定版：Connector 0.2.21／desktop 0.1.17，完整來源見 release-manifest.json。預覽版（prerelease）：Connector 0.2.13／desktop 0.1.9，來源 437ee6a7143a82e32eae1d6a008203b2df072aaf（437ee6a7）。從下方選擇相符桌面套件，核對 release-manifest.json 與 SHA256SUMS。每版各有 wheel、sdist、Linux deb、兩個 macOS DMG、Windows 安裝器與這兩份紀錄，共八檔。",
     ),
     (
         "Connect your environment",
@@ -459,18 +459,18 @@ parts.append(
     '</ol><div class="install-current">'
     + bi("Validate the version you use", "驗證你實際使用的版本", "h3")
     + bi(
-        "Stable 0.2.20 was published on November 14, 2026; its exact source is recorded in release-manifest.json. Its backend and desktop CI passed, and the release contains eight assets. Source and validation details are linked below.",
-        "穩定版 0.2.20 於 2026 年 11 月 14 日發布，完整來源記錄於 release-manifest.json。該來源的 backend 與 desktop CI 均通過，發布包含八個資產；來源與驗證詳情見下方連結。",
+        "Stable 0.2.21 was published at 2026-12-24 00:43:15 UTC; its exact source is recorded in release-manifest.json. Its backend and desktop CI passed, and the release contains eight assets. Source and validation details are linked below.",
+        "穩定版 0.2.21 於 2026-12-24 00:43:15 UTC 發布，完整來源記錄於 release-manifest.json。該來源的 backend 與 desktop CI 均通過，發布包含八個資產；來源與驗證詳情見下方連結。",
         "p",
     )
     + bi(
-        "Connector 0.2.20 / Desktop 0.1.16 adds read-only fixed Scope and roadmap reports through API and MCP, and fixes operation-history paging, pages with many sources, operation results when audit writes fail, and concurrent local state checks.",
-        "Connector 0.2.20／Desktop 0.1.16 透過 API 與 MCP 提供唯讀的固定 Scope 與 roadmap 報告，並修正操作歷史分頁、多來源頁面、稽核寫入失敗時的操作結果，以及並行本機狀態檢查。",
+        "Connector 0.2.21 / Desktop 0.1.17 adds hosts that follow their Better Agent Terminal connection profile, a registration-location check in a session's Results, English and Traditional Chinese explanations of refused starts and operations, loading and saving long sessions back to their first message, and Antigravity and Grok sessions as previews. It fixes stopping the background service after it has run a task, task coordination and conversation saving after one failed pass, Better Agent Terminal profiles reached through a linked folder, and long Goose messages.",
+        "Connector 0.2.21／Desktop 0.1.17 加入可跟隨 Better Agent Terminal 連線設定的主機、工作階段成果中的註冊位置查詢、以英文與繁體中文說明被拒絕的啟動與操作、長工作階段可載入並保存至第一則訊息，以及試演模式的 Antigravity 與 Grok 工作階段。本版修正背景服務執行過工作後無法停止、單次失敗後工作協調與對話保存中止、經連結資料夾存取的 Better Agent Terminal 連線設定，以及過長的 Goose 訊息。",
         "p",
     )
     + bi(
-        "On Windows, quit Dashboard from its tray menu and install the 0.1.16 package while preserving application data. Existing unsigned test packages cannot use in-app signed updates. Current candidate upgrade fixtures use cores built from pinned published 0.2.12 and 0.2.20 sources; old-installer upgrades are separate. CI does not establish recovery on your computer or real BAT/model acceptance.",
-        "Windows 請從系統匣退出 Dashboard，再安裝 0.1.16 套件並保留應用程式資料。既有未簽章測試包不能使用內建簽章更新。目前候選版的升級 fixture 使用由 0.2.12 與 0.2.20 固定發布來源建出的核心，舊安裝器的完整升級另有範圍；CI 不代表已修復你的電腦或通過真 BAT／模型驗收。",
+        "On Windows, quit Dashboard from its tray menu and install the 0.1.17 package while preserving application data. Existing unsigned test packages cannot use in-app signed updates. Current candidate upgrade fixtures use cores built from pinned published 0.2.12 and 0.2.20 sources; old-installer upgrades are separate. CI does not establish recovery on your computer or real BAT/model acceptance.",
+        "Windows 請從系統匣退出 Dashboard，再安裝 0.1.17 套件並保留應用程式資料。既有未簽章測試包不能使用內建簽章更新。目前候選版的升級 fixture 使用由 0.2.12 與 0.2.20 固定發布來源建出的核心，舊安裝器的完整升級另有範圍；CI 不代表已修復你的電腦或通過真 BAT／模型驗收。",
         "p",
     )
     + bi(
@@ -484,7 +484,7 @@ parts.append(
         "p",
     )
     + bi("Stable", "穩定版", "p")
-    + '<pre class="install-command" tabindex="0" aria-label="Stable installer arguments / 穩定版安裝器參數"><code>--tag v0.2.20 --channel-check stable</code></pre>'
+    + '<pre class="install-command" tabindex="0" aria-label="Stable installer arguments / 穩定版安裝器參數"><code>--tag v0.2.21 --channel-check stable</code></pre>'
     + bi("Prerelease", "預覽版", "p")
     + '<pre class="install-command" tabindex="0" aria-label="Preview installer arguments / 預覽版安裝器參數"><code>--tag v0.2.13-preview.20261022 --channel-check preview</code></pre>'
     + bi(
@@ -501,9 +501,9 @@ parts.append(
         "button light lang-zh",
     )
     + link(
-        repo + "/releases/tag/v0.2.20",
-        "Download stable 0.2.20 →",
-        "下載穩定版 0.2.20 →",
+        repo + "/releases/tag/v0.2.21",
+        "Download stable 0.2.21 →",
+        "下載穩定版 0.2.21 →",
         "text-link",
     )
     + link(
