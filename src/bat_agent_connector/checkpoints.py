@@ -94,16 +94,17 @@ class SshGitRunner:
         return await _run(("ssh", "-o", "BatchMode=yes", ssh_alias, command), timeout_s)
 
 
-async def _run(argv: tuple[str, ...], timeout_s: float | None = None) -> str:
+async def _run(argv: tuple[str, ...], timeout_s: float | None = None, *, env=None, cwd=None, stdin=None) -> str:
+    """``env``/``cwd``/``stdin`` None keep SSH's inherited ones; Git on this computer passes its own."""
     check = _LOCKED_CHECK.get()
     if check is not None:
         token = _LOCKED_CHECK.set(None)  # nested read scripts must not wait for another gate
         try:
-            return await _run_locked(argv, check, timeout_s)
+            return await _run_locked(argv, check, timeout_s, env=env, cwd=cwd)
         finally:
             _LOCKED_CHECK.reset(token)
     try:
-        code, out, err = await exchange(argv, timeout_s=timeout_s or GIT_TIMEOUT_S)
+        code, out, err = await exchange(argv, timeout_s=timeout_s or GIT_TIMEOUT_S, stdin=stdin, cwd=cwd, env=env)
     except asyncio.TimeoutError:
         raise AmbiguousOutcome("git script timed out") from None
     except ValueError:
@@ -115,10 +116,10 @@ async def _run(argv: tuple[str, ...], timeout_s: float | None = None) -> str:
     return out.decode(errors="replace").strip()
 
 
-async def _run_locked(argv, check, timeout_s):
+async def _run_locked(argv, check, timeout_s, *, env=None, cwd=None):
     """Keep the host's directory flock while the connector checks BAT; permit only on an explicit reply."""
     timeout = timeout_s or GIT_TIMEOUT_S
-    async with process_scope(argv, stdin=PIPE) as proc:
+    async with process_scope(argv, stdin=PIPE, env=env, cwd=cwd) as proc:
         async def locked_exchange():
             first = await proc.stdout.readline()
             if first.strip() == b'{"locked": true}':
@@ -403,8 +404,8 @@ def _admit_continue(ops: OperationService, principal: Principal, target: dict, p
         raise OperationError("NO_MANAGED_ROOT", f"host {host} has no managed_roots for connector clones", 409)
     runner = ops.context.get("git_runner")
     if runner is None or not runner.available(host):
-        raise OperationError("GIT_RUNNER_UNAVAILABLE",
-                             f"no SSH alias for host {host}; add it to [verification] ssh_hosts", 409)
+        raise OperationError("GIT_RUNNER_UNAVAILABLE", unavailable_text(
+            runner, host, f"no SSH alias for host {host}; add it to [verification] ssh_hosts"), 409)
     text = params.get("instructions")
     if not isinstance(text, str) or not text.strip() or len(text) > MAX_INSTRUCTIONS:
         raise OperationError("INVALID_PARAMS", f"instructions must be 1-{MAX_INSTRUCTIONS} characters", 422)
@@ -433,6 +434,27 @@ def target_clone(managed_roots, host: str, repo_root: str) -> tuple[str, bool]:
         if root.startswith(mr.rstrip("/") + "/"):
             return posixpath.join(mr, root[len(mr.rstrip("/")) + 1:].split("/", 1)[0]), True
     return clone_path(managed_roots[0], host, root), False
+
+
+# Refusals for a host whose Git runs on this computer, by readiness reason; SSH hosts keep their own texts.
+_LOCAL_UNAVAILABLE = {
+    "local_git_not_enabled": "Host {host} runs Git on this computer, which this platform does not support yet",
+    "local_git_platform_unsupported": "Host {host} runs Git on this computer, which Windows does not support",
+    "local_git_tools_missing": "Host {host} runs Git on this computer, which is missing: {missing}",
+    "git_execution_location_changed": "Where host {host} runs Git changed after this was accepted; review the host again",
+}
+
+
+def unavailable_text(runner, host: str, ssh_text: str) -> str:
+    """Why the runner cannot run Git for this host, in words that match where the host's Git runs."""
+    if not local_transport(runner, host):
+        return ssh_text
+    status = getattr(runner, "status", None)
+    state = status(host) if callable(status) else None
+    state = state if isinstance(state, dict) else {}
+    missing = ", ".join((state.get("details") or {}).get("missing_helpers") or ()) or "unknown"
+    template = _LOCAL_UNAVAILABLE.get(state.get("reason"), "Host {host} runs Git on this computer, which cannot run it now")
+    return template.format(host=host, missing=missing)
 
 
 def local_transport(runner, host: str) -> bool:

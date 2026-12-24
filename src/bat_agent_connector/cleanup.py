@@ -709,7 +709,8 @@ async def _host_call(ops, host, req, timeout=READ_DEADLINE_S, *, locked_check=No
     _host_config(ops, host)
     runner = ops.context.get("git_runner")
     if not runner or not runner.available(host):
-        raise OperationError("GIT_RUNNER_UNAVAILABLE", "no SSH runner for host", 409)
+        raise OperationError("GIT_RUNNER_UNAVAILABLE", checkpoints.unavailable_text(runner, host, "no SSH runner for host"),
+                             409)
     source = (resources.files(__package__) / "cleanup_host.py").read_text()
     arg = base64.b64encode(_canonical({**req, "deadline_s": timeout, **({"locked_check": True} if locked_check else {})}).encode()).decode()
     checked = False

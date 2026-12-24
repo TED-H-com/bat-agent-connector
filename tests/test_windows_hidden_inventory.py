@@ -187,7 +187,7 @@ def test_every_connector_launch_site_has_a_row():
 def test_a_broken_copy_of_a_row_fails():
     head = ('| File and symbol | What it launches / launch expression | How it was fixed |\n'
             '| --- | --- | --- |\n')
-    good = (f'| `{PACKAGE}/_bounded.py` — `process_scope` | `proc = await hidden_process.create_subprocess_exec(` '
+    good = (f'| `{PACKAGE}/_bounded.py` — `process_scope` | `launch = asyncio.create_task(hidden_process.create_subprocess_exec(` '
             '| Shared helper. |')
     rows, problems = parse(head + good)
     assert len(rows) == 1 and not problems

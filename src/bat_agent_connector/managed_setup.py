@@ -21,7 +21,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from . import _bounded, dashboard_sync, platform_files, service
+from . import _bounded, dashboard_sync, host_git, platform_files, service
 from .artifact_host import ArtifactHost
 from .client import BatClient
 from .config import git_transport, normalize_fingerprint, parse_config, tomllib
@@ -564,7 +564,9 @@ def _admit(action):
                 raise _error("SETUP_REVIEW_CHANGED", "Settings changed; review again", 409)
             binding["review_digest"] = digest
         if action == "setup.host":
-            runner = daemon._git_runner(config, {**daemon.adapter.verifier.settings.ssh_hosts, **_aliases(document)})
+            # Admission records where Git runs; it never waits for the readiness probe.
+            runner = daemon._git_runner(config, {**daemon.adapter.verifier.settings.ssh_hosts, **_aliases(document)},
+                                        probe=False)
             binding["git_execution"] = {target["host"]: runner.execution_binding(target["host"])}
             binding["local_confirmation"] = params.get("local_confirmation") is True
         return binding
@@ -762,6 +764,11 @@ async def _run(ctx, *, action=None, target=None, params=None, source_guard=None)
             _require_setup_identity(daemon, binding)
             _, _, document, revision = _configuration(daemon)
             if revision == binding["after_revision"]:
+                # Probe in a thread first; the checks then run again with no await until activation.
+                await host_git.prepare_readiness(parse_config(document, path))
+                _require_setup_identity(daemon, binding)
+                _, _, document, revision = _configuration(daemon)
+            if revision == binding["after_revision"]:
                 old = _activate(daemon, parse_config(document, path), document, revision)
                 await asyncio.gather(*(client.close() for client in old), return_exceptions=True)
                 return {"configured": True, "revision": revision, **target}
@@ -776,6 +783,9 @@ async def _run(ctx, *, action=None, target=None, params=None, source_guard=None)
             config, document, encoded, before, after = _candidate(daemon, action, target, params, expired=True)
             if before != binding["before_revision"] or after != binding["after_revision"]:
                 raise _error("CONFIGURATION_CHANGED", "Setup inputs or configuration changed; review again", 409)
+            # Reviewing a host whose Git runs on this computer probes again, so a tool installed since counts.
+            await host_git.prepare_readiness(config, refresh=action == "setup.host"
+                                             and config.host(target["host"]).git == "local")
             runner = daemon._git_runner(config,
                 {**daemon.adapter.verifier.settings.ssh_hosts, **_aliases(document)})
             if action == "setup.host" and binding.get("git_execution") is not None:

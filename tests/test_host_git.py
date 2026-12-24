@@ -1,15 +1,16 @@
-"""Disabled local transport, frozen intent and exact legacy SSH identity."""
+"""Local transport readiness, frozen intent and exact legacy SSH identity."""
 from __future__ import annotations
 
 import asyncio
 import copy
 import json
+import sys
 import threading
 from types import SimpleNamespace
 
 import pytest
 
-from bat_agent_connector import api_auth, checkpoints, host_git
+from bat_agent_connector import api_auth, checkpoints, host_git, local_git
 from bat_agent_connector import worktree_merge_operations as merge
 from bat_agent_connector.config import parse_config
 from bat_agent_connector.operations import ActionDef, AmbiguousOutcome, NeedsAttention, OperationService
@@ -36,33 +37,43 @@ def test_binding_ddl_is_idempotent_without_a_data_step(tmp_path):
         journal.close()
 
 
+def ready(monkeypatch, missing=()):
+    """A finished readiness probe, without starting one."""
+    monkeypatch.setitem(local_git._CACHE, (sys.platform, local_git.PATH), list(missing))
+
+
 @pytest.mark.parametrize("mode,alias,expected", [("ssh", "fixture-bat", True), ("ssh", "", False),
-                                                ("local", "fixture-bat", False), ("local", "", False)])
-def test_logical_host_dispatch(mode, alias, expected):
+                                                ("local", "fixture-bat", "linux"), ("local", "", "linux")])
+def test_logical_host_dispatch(monkeypatch, mode, alias, expected):
+    ready(monkeypatch)
     runner = host_git.HostGitRunner(config(mode), {"fixture": alias, "unknown": "fixture-other"})
-    assert runner.available("fixture") is expected
+    # Git on this computer runs only on Linux; an alias never makes a local host available elsewhere.
+    assert runner.available("fixture") is (sys.platform == expected if expected == "linux" else expected)
     assert not runner.available("unknown")
     assert not runner.available("127.0.0.1")
     assert runner.aliases == {"fixture": alias, "unknown": "fixture-other"}
 
 
-@pytest.mark.parametrize("platform,reason", [("linux", "local_git_not_enabled"), ("darwin", "local_git_not_enabled"),
-                                           ("win32", "local_git_platform_unsupported")])
-async def test_local_refuses_before_any_process_and_never_uses_alias(monkeypatch, platform, reason):
+@pytest.mark.parametrize("platform,reason,details", [
+    ("darwin", "local_git_not_enabled", {}), ("win32", "local_git_platform_unsupported", {}),
+    ("linux", "local_git_tools_missing", {"missing_helpers": ["flock", "git>=2.32"]})])
+async def test_local_refuses_before_any_process_and_never_uses_alias(monkeypatch, platform, reason, details):
     monkeypatch.setattr(host_git.sys, "platform", platform)
+    if platform == "linux":
+        ready(monkeypatch, ["flock", "git>=2.32"])
     calls = []
     async def spawn(*args, **kwargs):
         calls.append(args)
         raise AssertionError("local dispatch must not spawn")
     monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
     runner = host_git.HostGitRunner(config("local"), {"fixture": "fixture-bat"})
-    assert runner.status("fixture") == {"available": False, "reason": reason, "details": {}}
+    assert runner.status("fixture") == {"available": False, "reason": reason, "details": details}
     for _ in range(3):
         assert not runner.available("fixture")
         with pytest.raises(host_git.GitRunnerUnavailable) as error:
             await runner.run("fixture", "must never execute", 25)
         assert error.value.code == "GIT_RUNNER_UNAVAILABLE"
-        assert error.value.reason == reason
+        assert error.value.reason == reason and error.value.details == details
     assert calls == []
 
 
@@ -92,18 +103,64 @@ async def test_unknown_host_refuses_before_process(monkeypatch):
     assert error.value.reason == "host_unknown"
 
 
-def test_readiness_computed_once_off_event_loop(monkeypatch):
+def counted_probe(monkeypatch, result=()):
     calls = []
-    original = host_git._readiness
-    def readiness(*args):
+    async def probe():
         calls.append(threading.get_ident())
-        return original(*args)
-    monkeypatch.setattr(host_git, "_readiness", readiness)
+        return list(result)
+    monkeypatch.setattr(local_git, "probe", probe)
+    return calls
+
+
+def test_readiness_computed_once_off_event_loop(monkeypatch):
+    monkeypatch.setattr(host_git.sys, "platform", "linux")
+    calls = counted_probe(monkeypatch)
     runner = host_git.HostGitRunner(config("local"), {})
+    again = host_git.HostGitRunner(config("local"), {})
     for _ in range(10):
-        assert not runner.available("fixture")
-        runner.status("fixture")
+        assert runner.available("fixture") and again.available("fixture")
+        assert runner.status("fixture") == {"available": True, "reason": None, "details": {}}
     assert len(calls) == 1 and calls[0] != threading.get_ident()
+
+
+@pytest.mark.parametrize("platform,mode,probe", [("linux", "ssh", True), ("linux", "local", False),
+                                                 ("darwin", "local", True), ("win32", "local", True)])
+def test_no_readiness_probe_without_a_linux_local_host(monkeypatch, platform, mode, probe):
+    monkeypatch.setattr(host_git.sys, "platform", platform)
+    calls = counted_probe(monkeypatch)
+    runner = host_git.HostGitRunner(config(mode), {"fixture": "fixture-bat"}, probe=probe)
+    runner.status("fixture")
+    runner.available("fixture")
+    assert calls == []
+    if platform == "linux" and mode == "local":  # an admission-only runner never fills a cold cache
+        assert runner.status("fixture")["details"] == {"missing_helpers": ["probe"]}
+
+
+def test_unfinished_probe_marks_every_local_host(monkeypatch):
+    monkeypatch.setattr(host_git.sys, "platform", "linux")
+    counted_probe(monkeypatch, ["probe"])
+    runner = host_git.HostGitRunner(parse_config({"hosts": {
+        "one": {**BASE, "git": "local"}, "two": {**BASE, "git": "local"}, "three": {**BASE, "git": "ssh"}}}),
+        {"three": "fixture-bat"})
+    for host in ("one", "two"):
+        assert runner.status(host) == {"available": False, "reason": "local_git_tools_missing",
+                                       "details": {"missing_helpers": ["probe"]}}
+    assert runner.available("three")
+
+
+async def test_prepared_readiness_runs_in_a_thread_and_refresh_probes_again(monkeypatch):
+    monkeypatch.setattr(host_git.sys, "platform", "linux")
+    calls = counted_probe(monkeypatch, ["python3>=3.10"])
+    await host_git.prepare_readiness(config("ssh"))
+    assert calls == []
+    await host_git.prepare_readiness(config("local"))
+    await host_git.prepare_readiness(config("local"))
+    runner = host_git.HostGitRunner(config("local"), {})
+    assert len(calls) == 1 and calls[0] != threading.get_ident()
+    assert runner.status("fixture")["details"] == {"missing_helpers": ["python3>=3.10"]}
+    counted = counted_probe(monkeypatch)
+    await host_git.prepare_readiness(config("local"), refresh=True)
+    assert len(counted) == 1 and runner.available("fixture")  # status reads the refreshed result
 
 
 def test_golden_legacy_reader_binding():
@@ -528,6 +585,7 @@ async def test_journal_only_action_omits_git_execution_and_never_blocks_on_local
 async def test_misclassified_journal_only_action_still_refuses_local_host_on_run(operations, monkeypatch):
     ops = operations
     monkeypatch.setattr(host_git, "JOURNAL_ONLY_ACTIONS", host_git.JOURNAL_ONLY_ACTIONS | {"fixture.git"})
+    ready(monkeypatch)  # refused although Git on this computer could run
     calls = []
     async def spawn(*args, **kwargs):
         calls.append(args)

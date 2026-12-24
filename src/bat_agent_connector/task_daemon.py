@@ -333,7 +333,7 @@ class TaskDaemon:
         task_cleanup.backfill(self.ops)
         self._initialized = True
 
-    def _git_runner(self, config, aliases):
+    def _git_runner(self, config, aliases, *, probe=True):
         from . import dashboard_sync
         from .host_git import HostGitRunner
         from .operations import NeedsAttention
@@ -347,7 +347,7 @@ class TaskDaemon:
             return {"installation_id": installation.get("installation_id"), "server_id": server_id}
 
         return HostGitRunner(config, aliases, **identity(), current_identity=identity,
-                             current_config=lambda: self.fleet.config)
+                             current_config=lambda: self.fleet.config, probe=probe)
 
     @staticmethod
     def _event_webhook(settings) -> EventWebhook | None:
@@ -1327,6 +1327,8 @@ class TaskDaemon:
     async def serve(self, host: str = "127.0.0.1", port: int = 18796):
         if host not in {"127.0.0.1", "::1", "localhost"}:
             raise ValueError("task service only binds loopback")
+        from .host_git import prepare_readiness
+        await prepare_readiness(self._config)  # the Git runner built below then reads a warm cache
         self.acquire_owner()
         server = serving = None
         requests = {}

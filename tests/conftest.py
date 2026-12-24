@@ -62,6 +62,24 @@ def git_home_argv() -> tuple[str, ...]:
     return ("env", f"HOME={home}", f"XDG_CONFIG_HOME={home / '.config'}")
 
 
+@pytest.fixture(autouse=True)
+def local_git_isolation(isolated_dirs, monkeypatch):
+    """Git on this computer starts with an empty readiness cache and reads only this test's Git configuration.
+
+    The production environment keeps the Connector's HOME, so scripts would otherwise read the user's own
+    configuration. Returns the production environment builder for tests of the allowlist itself.
+    """
+    from bat_agent_connector import local_git
+
+    monkeypatch.setattr(local_git, "_CACHE", {})
+    production = local_git.environment
+    def environment(source=None):
+        home = dict(item.split("=", 1) for item in git_home_argv()[1:])
+        return {**production(source), **home}
+    monkeypatch.setattr(local_git, "environment", environment)
+    return production
+
+
 @pytest.fixture
 async def mock():
     m = MockBat()

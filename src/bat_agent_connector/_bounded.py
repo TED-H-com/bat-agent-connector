@@ -7,6 +7,7 @@ import signal
 
 from . import hidden_process
 
+_cleanups = set()
 CLEANUP_GRACE_S = 2
 CAPTURE_LIMIT = 1024 * 1024
 PIPE = asyncio.subprocess.PIPE
@@ -20,19 +21,19 @@ async def process_scope(argv, *, stdin=None, stdout=PIPE, stderr=PIPE, cwd=None,
     env None inherits this process's environment; limit None keeps asyncio's
     default line limit for the process's output streams.
     """
-    proc = await hidden_process.create_subprocess_exec(
+    # A child can have spawned before asyncio finishes attaching its pipes.
+    # Keep ownership through that gap, even when the caller goes away.
+    launch = asyncio.create_task(hidden_process.create_subprocess_exec(
         *argv, stdin=stdin, stdout=stdout, stderr=stderr, cwd=cwd, env=env,
         start_new_session=os.name == "posix", **({"limit": limit} if limit is not None else {}),
-    )
+    ))
 
     async def drain(stream):
         if stream is not None:
             while await stream.read(65536):
                 pass
 
-    try:
-        yield proc
-    finally:
+    async def close(proc):
         # The group can outlive its original process, even on a normal exit.
         stopped_group = False
         if os.name == "posix":
@@ -68,13 +69,34 @@ async def process_scope(argv, *, stdin=None, stdout=PIPE, stderr=PIPE, cwd=None,
                 proc._transport.close()
 
 
+    try:
+        proc = await asyncio.shield(launch)
+    except asyncio.CancelledError:
+        # Let the launch finish independently if even cleanup times out.
+        async def finish():
+            with contextlib.suppress(Exception):
+                await close(await launch)
+
+        cleanup = asyncio.create_task(finish())
+        _cleanups.add(cleanup)
+        cleanup.add_done_callback(_cleanups.discard)
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(asyncio.shield(cleanup), CLEANUP_GRACE_S)
+        raise
+    try:
+        yield proc
+    finally:
+        await close(proc)
+
+
 async def exchange(command, *, timeout_s, request=None, content=b"", stdout_limit=CAPTURE_LIMIT,
                    stderr_limit=CAPTURE_LIMIT, discard_stderr_excess=False, stdin=None, cwd=None,
-                   header_limit=None) -> tuple[int, bytes, bytes]:
+                   header_limit=None, env=None) -> tuple[int, bytes, bytes]:
     """Exchange bytes with argv or finish a process already owned by process_scope.
 
     None for a stream limit redirects that stream to the null device. An optional
     first line has its own budget, separate from the binary payload that follows.
+    env None inherits this process's environment, as in process_scope.
     """
     async def read(stream, limit, *, discard=False, header=None):
         if stream is None:
@@ -109,7 +131,7 @@ async def exchange(command, *, timeout_s, request=None, content=b"", stdout_limi
             proc = await stack.enter_async_context(process_scope(
                 command, stdin=PIPE if request is not None else stdin,
                 stdout=PIPE if stdout_limit is not None else DEVNULL,
-                stderr=PIPE if stderr_limit is not None else DEVNULL, cwd=cwd,
+                stderr=PIPE if stderr_limit is not None else DEVNULL, cwd=cwd, env=env,
             ))
         tasks = [
             asyncio.create_task(read(proc.stdout, stdout_limit, header=header_limit)),

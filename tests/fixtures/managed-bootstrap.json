@@ -2010,7 +2010,7 @@
       "repository_sync": [],
       "worktree_merge": {
         "strategy": "merge",
-        "requires_verifier_ssh": true,
+        "requires_verifier_ssh": false,
         "requires_bat_git_context": true,
         "hosts": []
       },

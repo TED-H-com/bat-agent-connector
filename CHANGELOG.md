@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- On Linux, a host set to `git = "local"` now runs its Git work on this computer: checkpoint
+  continuation, integration and pull request publication, cleanup, published repository
+  continuation, project-management reads and writes, and the merge check (the merge capability
+  now reports `requires_verifier_ssh: false`). The scripts run in a plain `/bin/sh` with a fixed
+  search path and a short list of passed variables, never the login shell or the Connector's own
+  Git settings. macOS still reports local Git as not enabled and Windows as unsupported; artifact
+  transfer, the Task verifier, the native carrier and the AHP Work start still need an SSH host.
+- When Git on this computer lacks a tool, the host's Git status and the work profile name the
+  missing tools exactly (for example `flock`, `git>=2.32` or `python3>=3.10`) and point to the
+  host's settings; applying the host's settings again checks again.
+- Continuing from a checkpoint on a host whose Git runs on this computer reads no system or user
+  Git configuration and runs no hook, filter or file monitor; a checkpoint commit whose
+  `.gitattributes` request a content filter, such as Git LFS, is refused with
+  `CHECKPOINT_FILTER_UNSUPPORTED` instead of making a worktree of placeholder files.
+- On a host whose Git runs on this computer, integration and publication scripts for the same
+  area run one at a time, also across Connector processes; a read-back that finds the area busy
+  reports the earlier script as still running instead of guessing.
 - Continuing from a checkpoint no longer lets Git variables inherited from the host's login
   shell, such as `GIT_DIR`, send the new copy's writes into the person's repository. The clone's
   lock file is no longer emptied when it is opened, and a lock path that is a symbolic link is

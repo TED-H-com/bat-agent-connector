@@ -305,7 +305,9 @@ async def check_account(fleet, host: str) -> dict:
         if runner is None:
             from .host_git import HostGitRunner
             from .task_verifier import load_settings
-            runner = HostGitRunner(fleet.config, load_settings().ssh_hosts, current_config=lambda: fleet.config)
+            # Only the SSH account check runs here, so no readiness probe is needed.
+            runner = HostGitRunner(fleet.config, load_settings().ssh_hosts, current_config=lambda: fleet.config,
+                                   probe=False)
             fleet.confinement_runner = runner
         raw = await runner.run_account_check(host, account_script(config),
                                              timeout_s=config.get("check_timeout_s", 10) + 2,

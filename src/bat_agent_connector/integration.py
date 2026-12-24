@@ -88,8 +88,8 @@ def _admit_target(ops: OperationService, target: dict) -> tuple[GitHubRepo, str,
         raise OperationError("NO_MANAGED_ROOT", f"host {host} has no managed_roots for the integration area", 409)
     runner = ops.context.get("git_runner")
     if runner is None or not runner.available(host):
-        raise OperationError("GIT_RUNNER_UNAVAILABLE",
-                             f"no SSH alias for host {host}; add it to [verification] ssh_hosts", 409)
+        raise OperationError("GIT_RUNNER_UNAVAILABLE", checkpoints.unavailable_text(
+            runner, host, f"no SSH alias for host {host}; add it to [verification] ssh_hosts"), 409)
     number = target.get("pull_number")
     if not isinstance(number, int) or isinstance(number, bool) or number <= 0:
         raise OperationError("INVALID_TARGET", "target.pull_number must be a positive integer", 422)

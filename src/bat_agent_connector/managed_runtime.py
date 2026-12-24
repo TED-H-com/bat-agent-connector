@@ -459,7 +459,10 @@ async def serve(raw):
         if doc["state"] != "initializing":
             raise ValueError("installation configuration is missing; automatic replacement is refused")
         atomic_write(config_path, b'[client]\nlabel = "Better Agent Dashboard"\n[hosts]\n')
-    daemon = TaskDaemon(load_config(config_path), root / "state" / "tasks.sqlite3")
+    from .host_git import prepare_readiness
+    config = load_config(config_path)
+    await prepare_readiness(config)  # the Git runner built during initialization then reads a warm cache
+    daemon = TaskDaemon(config, root / "state" / "tasks.sqlite3")
     daemon.acquire_owner()
     try:
         token_path = root / "identity.token"

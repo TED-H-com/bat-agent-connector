@@ -13,8 +13,8 @@ import shlex
 import sqlite3
 import time
 
+from . import checkpoints, registry, resource_policy, service, task_control
 from . import orchestration_operations as relay
-from . import registry, resource_policy, service, task_control
 from .agent_kinds import SESSION_KINDS
 from .errors import ResourceReadOnly
 from .operations import (
@@ -61,7 +61,8 @@ def _reader_binding(ops, host):
 
 
 def capabilities(ops):
-    return {'strategy': 'merge', 'requires_verifier_ssh': True, 'requires_bat_git_context': True,
+    # A host whose Git runs on this computer reads its proof there, without the verifier's SSH mapping.
+    return {'strategy': 'merge', 'requires_verifier_ssh': False, 'requires_bat_git_context': True,
             'hosts': [{'host': h, 'available': available(ops, h),
                        'reasons': [] if available(ops, h) else ['MERGE_GIT_UNAVAILABLE']}
                       for h in ops.context['fleet'].config.hosts]}
@@ -73,7 +74,9 @@ def admit(ops, caller, target, params, pre):
         raise OperationError('INVALID_PARAMS', 'merge requires host/session_id strings, empty params and preconditions', 422)
     _tier(ops.context['fleet'], target['host'])
     if not available(ops, target['host']):
-        raise OperationError('MERGE_GIT_UNAVAILABLE', 'merge requires verifier SSH mapped to the BAT Git account/configuration context', 409)
+        raise OperationError('MERGE_GIT_UNAVAILABLE', checkpoints.unavailable_text(
+            ops.context.get('git_runner'), target['host'],
+            'merge requires verifier SSH mapped to the BAT Git account/configuration context'), 409)
     return relay.admit_source(target)
 
 
@@ -164,7 +167,8 @@ def _marker(ctx, plan):
 
 async def proof(ops, host, source, destination, roots):
     if not available(ops, host):
-        raise StepFailed('MERGE_GIT_UNAVAILABLE', 'configured verifier SSH mapping is required')
+        raise StepFailed('MERGE_GIT_UNAVAILABLE', checkpoints.unavailable_text(
+            ops.context.get('git_runner'), host, 'configured verifier SSH mapping is required'))
     req = {'source': source, 'destination': destination, 'roots': roots}
     code = importlib.resources.files('bat_agent_connector').joinpath('worktree_merge_host.py').read_text()
     arg = base64.b64encode(json.dumps(req).encode()).decode()

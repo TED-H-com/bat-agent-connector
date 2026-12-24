@@ -567,10 +567,16 @@ async def test_offline_host_and_unsigned_agent_stay_separate(ops, profile_invent
     assert invokes["n"] == 0
 
 
-async def test_local_git_unavailable_has_no_ssh_fallback(ops):
+@pytest.mark.parametrize("platform,reason", [("linux", "local_git_tools_missing"), ("darwin", "local_git_not_enabled"),
+                                           ("win32", "local_git_platform_unsupported")])
+async def test_local_git_unavailable_has_no_ssh_fallback(ops, monkeypatch, platform, reason):
+    from bat_agent_connector import host_git, local_git
     from bat_agent_connector.config import parse_config
-    from bat_agent_connector.host_git import LOCAL_GIT_REASONS, HostGitRunner
+    from bat_agent_connector.host_git import HostGitRunner
 
+    monkeypatch.setattr(host_git.sys, "platform", platform)
+    # A finished probe that found two helpers missing; other platforms never probe.
+    monkeypatch.setitem(local_git._CACHE, (platform, local_git.PATH), ["flock", "python3>=3.10"])
     runner = HostGitRunner(parse_config({"hosts": {"h1": {
         "url": "wss://127.0.0.1:9876/", "fingerprint": "aa" * 32,
         "token_ref": "env:FIXTURE_TOKEN", "git": "local",
@@ -578,14 +584,17 @@ async def test_local_git_unavailable_has_no_ssh_fallback(ops):
     invokes = _configure(ops, token=False, register_continue=True, register_send=True)
     ops.context["git_runner"] = runner
     profile_id = await _profile(ops)
-    reason = runner.status("h1")["reason"]
     body = pm_work_profiles.readiness(ops, OWNER, WS, profile_id)
-    assert isinstance(runner, HostGitRunner)
-    assert reason in LOCAL_GIT_REASONS
-    assert body["states"]["can_observe"]["reason"] == reason
-    assert body["states"]["can_start_own"]["reason"] == reason
+    assert runner.status("h1")["reason"] == reason
+    evidence = {"missing_helpers": ["flock", "python3>=3.10"]} if platform == "linux" else None
+    for state in ("can_observe", "can_start_own"):
+        assert body["states"][state]["reason"] == reason
+        assert body["states"][state]["evidence_ref"] == evidence
     assert body["smallest_gap"]["reason"] == reason
-    assert body["smallest_gap"]["fix"] is None and body["smallest_gap"]["fallback"] is None
+    # Missing tools are fixed in the host's settings; the other platforms have nothing to fix here.
+    assert body["smallest_gap"]["fix"] == ({"action": "setup.host", "route": "POST /api/v1/operations",
+                                            "ui_hash": "#/settings?section=connection"} if evidence else None)
+    assert body["smallest_gap"]["fallback"] is None
     assert "ssh" not in json.dumps(body["smallest_gap"])
     assert "unused-ssh-alias" not in json.dumps(body)
     assert invokes["n"] == 0
