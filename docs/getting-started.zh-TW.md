@@ -21,7 +21,7 @@ Connector 0.2.21／Desktop 0.1.17 加入可跟隨 Better Agent Terminal 連線�
 
 Windows 請下載 `better-agent-dashboard_0.1.17_windows_x64.exe`，從系統匣退出 Dashboard，再執行安裝器。保留既有應用程式資料，不刪除 Connector journal 或憑證。既有未簽章測試包無法透過內建簽章更新安裝；其他平台使用上表的相符套件。
 
-目前候選版檢查分別由 Connector 0.2.12 與 0.2.20 的固定發布來源建置舊核心，再升級至候選版，核對原身分、資料與操作保留。候選版的 Connector 版本必須較高；同版本比較會被拒絕。已發布的 0.2.20 使用 0.2.12 與 0.2.19 基準。這些核心 fixture 未執行舊桌面安裝器到新安裝器的完整升級，也不代表已在你的機器修復；最終來源與已通過的 CI 證據見[交付狀態](product/implementation-status.md)。
+目前候選版檢查分別由 Connector 0.2.12 與 0.2.21 的固定發布來源建置舊核心，再升級至候選版，核對原身分、資料與操作保留。候選版的 Connector 版本必須較高；同版本比較會被拒絕。已發布的 0.2.21 使用 0.2.12 與 0.2.20 基準。這些核心 fixture 未執行舊桌面安裝器到新安裝器的完整升級，也不代表已在你的機器修復；最終來源與已通過的 CI 證據見[交付狀態](product/implementation-status.md)。
 
 ## 首次啟動：你的本機 Connector
 
@@ -463,15 +463,15 @@ MCP 位址是 `http://127.0.0.1:8765/mcp`，不是 Dashboard 網址。Durable �
 
 ### Connector 安裝錯誤：`entrypoint_directory_not_owned`
 
-安裝程式會顯示有問題的目錄與 `chmod g-w,o-w <dir>` 修正提示。
-例如 `~/.local/bin` 或 `~/.config` 必須由目前使用者擁有，
-且不可允許群組或其他使用者寫入。安裝程式一次只顯示一個目錄，請用
-`ls -ld ~/.config ~/.local/bin` 一併檢查，並對需要的目錄執行提示中的指令。
-被拒絕的安裝會保留其私有版本目錄供檢查，因此直接重跑同一指令會顯示
-`installation_root_exists`；請加上 `--root` 並指定新的空目錄重試，例如
-`--root "$HOME/.local/share/bat-agent-connector/releases/retry-1"`。
-安裝程式不會自動修改權限。
-若目錄擁有者不正確，僅移除寫入權限仍無法解決，請洽系統管理員。
+從 0.2.22 起，安裝程式會在建立版本目錄前一次列出有問題的
+`~/.config` 和 `~/.local/bin`。先用 `ls -ld ~/.config ~/.local/bin` 確認擁有者，
+再依提示以 `chmod g-w,o-w` 移除自己目錄的群組與其他人寫入權限，接著重跑原指令。
+安裝程式不會自動修改權限。擁有者不符請洽系統管理員。
+0.2.21 及更早版本可能已留下版本目錄。遇到 `installation_root_exists` 時請改用新的
+`--root "$HOME/.local/share/bat-agent-connector/releases/retry-1"`，保留舊目錄供檢查。
+
+若私人狀態或設定路徑含符號連結，請將 `BATC_STATE_DIR` 和 `BATC_CONFIG_DIR`
+指向實際的私人目錄，再重試。
 
 | 畫面／情況 | 檢查與處理 |
 | --- | --- |

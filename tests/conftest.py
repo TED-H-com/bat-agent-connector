@@ -42,7 +42,45 @@ def isolated_dirs(tmp_path, monkeypatch):
         yield tmp_path
     finally:
         git_config.unlink(missing_ok=True)
+        shutil.rmtree(git_config.with_name(git_config.name + ".home"), ignore_errors=True)
         shutil.rmtree(tmp_path, ignore_errors=True)
+
+
+def git_home_argv() -> tuple[str, ...]:
+    """An ``env`` prefix whose HOME holds only this test's Git configuration.
+
+    Host scripts drop inherited ``GIT_*`` variables, so ``GIT_CONFIG_GLOBAL`` no longer reaches their Git;
+    the user's own Git configuration must not reach it either.
+    """
+    config = os.environ.get("GIT_CONFIG_GLOBAL")
+    if not config:
+        return ()
+    home = Path(config).with_name(Path(config).name + ".home")
+    if not home.is_dir():
+        (home / ".config").mkdir(parents=True)
+        (home / ".gitconfig").symlink_to(config)
+    return ("env", f"HOME={home}", f"XDG_CONFIG_HOME={home / '.config'}")
+
+
+@pytest.fixture(autouse=True)
+def local_git_isolation(isolated_dirs, monkeypatch):
+    """Git on this computer starts with an empty readiness cache and reads only this test's Git configuration.
+
+    The production environment keeps the Connector's HOME, so scripts would otherwise read the user's own
+    configuration. A test that removes ``GIT_CONFIG_GLOBAL`` to manage the account configuration itself (through
+    ``XDG_CONFIG_HOME``) still gets this test's HOME. Returns the production environment builder for tests of the
+    allowlist itself.
+    """
+    from bat_agent_connector import local_git
+
+    monkeypatch.setattr(local_git, "_CACHE", {})
+    production = local_git.environment
+    own_home = dict(item.split("=", 1) for item in git_home_argv()[1:])["HOME"]
+    def environment(source=None):
+        home = dict(item.split("=", 1) for item in git_home_argv()[1:]) or {"HOME": own_home}
+        return {**production(source), **home}
+    monkeypatch.setattr(local_git, "environment", environment)
+    return production
 
 
 @pytest.fixture

@@ -87,7 +87,7 @@ def push(area, operation_id, intent, digest):
 
 
 def readback(area, operation_id, digest):
-    return (_prefix(area, "publication-readback", operation_id, digest) + "ident\n" +
+    return (_prefix(area, "publication-readback", operation_id, digest) + area.busy("unresolved") + "ident\n" +
         '[ -f "$receipt" ] && [ ! -L "$receipt" ] || { echo unresolved; exit 0; }\n'
         '[ "$(wc -c < "$receipt")" -le 256 ] || { echo unresolved; exit 0; }\n'
         'cat "$receipt"\necho "seen $(remote_head)"\n')

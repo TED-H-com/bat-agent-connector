@@ -21,7 +21,7 @@ Use the platform asset on the release page. Separate GitHub Actions candidates m
 
 For Windows, download `better-agent-dashboard_0.1.17_windows_x64.exe`, quit Dashboard through its tray menu, then run the installer. Preserve the existing application data; do not delete the Connector journal or credentials. Existing unsigned test packages cannot use the in-app signed update path. Other platforms use their matching package above.
 
-Current candidate checks build older Connector cores from pinned published 0.2.12 and 0.2.20 sources, then exercise the upgrade to the candidate while checking retained identity, data and original operations. The candidate must have a higher Connector version; same-version comparisons are refused. The published 0.2.20 release used the 0.2.12 and 0.2.19 baselines. These core fixtures do not exercise an old desktop installer upgrading to a new installer or establish recovery on your machine. Final source and passed CI evidence are recorded in [delivery status](product/implementation-status.md).
+Current candidate checks build older Connector cores from pinned published 0.2.12 and 0.2.21 sources, then exercise the upgrade to the candidate while checking retained identity, data and original operations. The candidate must have a higher Connector version; same-version comparisons are refused. The published 0.2.21 release used the 0.2.12 and 0.2.20 baselines. These core fixtures do not exercise an old desktop installer upgrading to a new installer or establish recovery on your machine. Final source and passed CI evidence are recorded in [delivery status](product/implementation-status.md).
 
 ## First launch: your local Connector
 
@@ -538,16 +538,17 @@ The [canonical skill](../skills/bat-agent-connector/SKILL.md) continues from her
 
 ### Connector installer: `entrypoint_directory_not_owned`
 
-The installer reports the offending directory and a `chmod g-w,o-w <dir>` hint.
-Directories such as `~/.local/bin` or `~/.config` must be owned by you and must
-not be group- or world-writable. It reports one directory at a time, so check both
-with `ls -ld ~/.config ~/.local/bin` and run the suggested command for each one
-that needs it. A refused installation keeps its private version directory for
-inspection, so the same command then reports `installation_root_exists`; retry
-with `--root` and a new empty directory, for example
+Starting with 0.2.22, the installer lists all problems with `~/.config` and
+`~/.local/bin` before creating the version directory. Check ownership with
+`ls -ld ~/.config ~/.local/bin`. Use the suggested `chmod g-w,o-w` command
+only for directories you own, then repeat the original command. The installer
+never changes permissions automatically. Ask your administrator about an incorrect owner.
+On 0.2.21 and earlier, a refusal may leave a version directory for inspection.
+If you get `installation_root_exists`, retry with a new location such as
 `--root "$HOME/.local/share/bat-agent-connector/releases/retry-1"`.
-The installer never changes permissions automatically. If the owner is wrong,
-removing write permissions alone will not fix ownership; ask the administrator.
+
+If a private state or configuration path contains a symbolic link, set
+`BATC_STATE_DIR` and `BATC_CONFIG_DIR` to the actual private directories and retry.
 
 | What you see | What to check / do |
 | --- | --- |

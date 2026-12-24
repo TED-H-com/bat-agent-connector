@@ -815,6 +815,9 @@ def _readiness_body(ops, principal: Principal, workspace_id: str, row) -> dict:
     token = _token_available(host_cfg)
     git = _git_status(ops, host)
     git_reason = git.get("reason")
+    # The probe names what to install on this computer; the gap points at the host's settings.
+    git_evidence = ({"missing_helpers": list((git.get("details") or {}).get("missing_helpers") or ())}
+                    if git_reason == "local_git_tools_missing" else None)
     roots = bool(getattr(host_cfg, "managed_roots", None))
     orchestrate = _orchestrate_enabled(ops, host, host_cfg)
     continue_registered = "repository.continue" in ops.actions
@@ -863,7 +866,7 @@ def _readiness_body(ops, principal: Principal, workspace_id: str, row) -> dict:
     if not continue_registered:
         can_observe = _state("unavailable", "action_unavailable")
     elif git_reason in LOCAL_GIT_REASONS | {"git_execution_location_changed", "host_unknown"}:
-        can_observe = _state("unavailable", git_reason)
+        can_observe = _state("unavailable", git_reason, git_evidence)
     elif git_reason == "ssh_alias_missing":
         can_observe = _state("missing", "ssh_alias_missing")
     elif not orchestrate or not roots:
@@ -903,7 +906,8 @@ def _readiness_body(ops, principal: Principal, workspace_id: str, row) -> dict:
     if not orchestrate or not roots:
         blockers.append(("unavailable", "REPOSITORY_HOST_UNAVAILABLE"))
     if blockers:
-        can_start = _state(blockers[0][0], blockers[0][1])
+        can_start = _state(blockers[0][0], blockers[0][1],
+                           git_evidence if blockers[0][1] == "local_git_tools_missing" else None)
     else:
         can_start = _state("unknown", "configured_unverified")
 
@@ -944,7 +948,7 @@ def _readiness_body(ops, principal: Principal, workspace_id: str, row) -> dict:
     elif host_cfg is None:
         smallest = _gap("host_unknown", "setup.host")
     elif git_reason in LOCAL_GIT_REASONS:
-        smallest = _gap(git_reason)
+        smallest = _gap(git_reason, "setup.host" if git_reason == "local_git_tools_missing" else None)
     elif git_reason == "ssh_alias_missing" or not token or not orchestrate or not roots:
         if git_reason == "ssh_alias_missing":
             gap_reason = "ssh_alias_missing"

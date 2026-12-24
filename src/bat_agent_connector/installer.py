@@ -117,12 +117,15 @@ def restore_adopted(root, *, home=None):
     return {"status": "restored_adopted"}
 
 
+ENTRYPOINT_DIRS = (".config", ".local/bin")
+
+
 def finalize(root, release, *, source=None, home=None, verify_only=False,
              inspect=installed, command=run, identity=build_identity, adoption=None):
     home = Path.home() if home is None else Path(home)
     root = Path(root).absolute()
     files.check_private(root, directory=True)
-    config = home / ".config"
+    config, bin_dir = (home / name for name in ENTRYPOINT_DIRS)
     try:
         descriptor = files._posix_dir(config)
     except FileNotFoundError:
@@ -156,7 +159,7 @@ def finalize(root, release, *, source=None, home=None, verify_only=False,
             "source_skill_mismatch")
     version_text = command([str(root / "bin/batc"), "--version"], env=clean_env(home))
     require(version_text.strip() == release["version"], "installed_cli_version_mismatch")
-    targets = {home / ".local/bin" / name: root / "bin" / name for name in COMMANDS}
+    targets = {bin_dir / name: root / "bin" / name for name in COMMANDS}
     skill = home / ".agents/skills/bat-agent-connector/SKILL.md"
     if adoption:
         state = home / ".local/share/bat-agent-connector/update/state.json"

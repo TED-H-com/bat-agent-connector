@@ -1,10 +1,12 @@
-"""Configuration-bound Git transport. Local execution deliberately remains disabled.
+"""Configuration-bound Git transport: SSH, or this computer for a host set to ``git = "local"`` on Linux.
 
 Only central code constructs these runners. No URL inference, transport retry,
-caller executable/environment, or local auditor channel is supported.
+caller executable/environment, or local auditor channel is supported. Git on
+this computer stays disabled on macOS and unsupported on Windows.
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import contextvars
 import copy
@@ -13,11 +15,14 @@ import json
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
+from . import local_git
 from .checkpoints import _LOCKED_CHECK, SshGitRunner
 from .config import git_transport
 from .operations import NeedsAttention, StepFailed, _canonical
 
 LOCAL_GIT_REASONS = frozenset({"local_git_not_enabled", "local_git_platform_unsupported", "local_git_tools_missing"})
+# Change when local execution changes its behavior: earlier local bindings then fail closed.
+LOCAL_RUNNER = "posix-1"
 _EXECUTION = contextvars.ContextVar("host_git_execution", default=None)
 
 
@@ -32,26 +37,54 @@ class GitRunnerUnavailable(StepFailed):
         super().__init__("GIT_RUNNER_UNAVAILABLE", reason)
 
 
-def _readiness(hosts, aliases, platform):
-    # PR 2 has no prerequisite probes. Run this configuration preflight off the
-    # event loop; PR 3 may add bounded helper checks here, never in available().
-    return {name: {"available": bool(aliases.get(name)) if host.git == "ssh" else False,
-                   "reason": (None if aliases.get(name) else "ssh_alias_missing") if host.git == "ssh" else
-                   ("local_git_platform_unsupported" if platform == "win32" else "local_git_not_enabled"),
-                   "details": {}} for name, host in hosts.items()}
+def _wants_local(hosts, platform):
+    return platform == "linux" and any(host.git == "local" for host in hosts.values())
+
+
+def _local_status(platform):
+    """Readiness of Git on this computer. Reads the probe's cached result; never starts a process."""
+    if platform == "win32":
+        return {"available": False, "reason": "local_git_platform_unsupported", "details": {}}
+    if platform != "linux":
+        return {"available": False, "reason": "local_git_not_enabled", "details": {}}
+    missing = local_git.cached()
+    if missing is None:
+        missing = ["probe"]
+    if missing:
+        return {"available": False, "reason": "local_git_tools_missing", "details": {"missing_helpers": missing}}
+    return {"available": True, "reason": None, "details": {}}
+
+
+def _readiness(hosts, aliases, platform, probe=True):
+    # Runs in the constructor's worker thread, never on the event loop. The only
+    # process is the bounded local probe, once per process, when a Linux
+    # configuration has a host whose Git runs on this computer.
+    if probe and _wants_local(hosts, platform):
+        local_git.readiness()
+    return {name: {"available": bool(aliases.get(name)), "reason": None if aliases.get(name) else "ssh_alias_missing",
+                   "details": {}} if host.git == "ssh" else _local_status(platform) for name, host in hosts.items()}
+
+
+async def prepare_readiness(config, *, refresh=False):
+    """Probe in a thread before a coroutine constructs a runner, so the event loop never waits for it."""
+    if _wants_local(config.hosts, sys.platform):
+        await asyncio.to_thread(local_git.readiness, refresh=refresh)
 
 
 class HostGitRunner:
     def __init__(self, config, aliases, *, installation_id=None, server_id=None, current_config=None,
-                 current_identity=None):
+                 current_identity=None, probe=True):
+        """``probe`` False: only bindings are needed, so a cold readiness cache is not filled."""
         self._hosts = copy.deepcopy(config.hosts)
         self._ssh = SshGitRunner(aliases)
+        self._local = local_git.LocalGitRunner()
         self._installation_id = installation_id
         self._server_id = server_id
         self._current_config = current_config or (lambda: config)
         self._current_identity = current_identity
+        self._platform = sys.platform
         with ThreadPoolExecutor(max_workers=1) as pool:
-            self._status = pool.submit(_readiness, self._hosts, self._ssh.aliases, sys.platform).result()
+            self._status = pool.submit(_readiness, self._hosts, self._ssh.aliases, self._platform, probe).result()
 
     @property
     def aliases(self):
@@ -72,9 +105,12 @@ class HostGitRunner:
         relevant = {"transport": transport, "host_identity": identity,
                     "alias": self._ssh.aliases.get(host) if transport == "ssh" else None,
                     "managed_roots": list(configured.managed_roots)}
+        # SSH bindings stay byte-identical. A local binding names the runner that
+        # executes it, so one frozen before local execution existed never matches.
+        marker = {"runner": LOCAL_RUNNER} if transport == "local" else {}
         return {"transport": transport, "host_identity": identity,
                 "installation_id": self._installation_id, "server_id": self._server_id,
-                "config_digest": _digest(relevant)}
+                "config_digest": _digest({**relevant, **marker}), **marker}
 
     def execution_binding(self, host):
         # Use the frozen construction snapshot, rather than mutable Fleet objects.
@@ -92,17 +128,17 @@ class HostGitRunner:
         return binding
 
     def available(self, host):
-        try:
-            self._require_current(host)
-        except NeedsAttention:
-            return False
-        return bool(self._status.get(host, {}).get("available"))
+        return bool(self.status(host)["available"])
 
     def status(self, host):
         try:
             self._require_current(host)
         except NeedsAttention:
             return {"available": False, "reason": "git_execution_location_changed", "details": {}}
+        configured = self._hosts.get(host)
+        if configured is not None and configured.git == "local":
+            # Read on every call: a setup review that probes again updates this runner too.
+            return _local_status(self._platform)
         return copy.deepcopy(self._status.get(host, {"available": False, "reason": "host_unknown", "details": {}}))
 
     def reader_binding(self, host):
@@ -118,9 +154,12 @@ class HostGitRunner:
         require_execution(host)
         if binding is None:
             raise GitRunnerUnavailable("host_unknown")
-        if binding["transport"] == "local":
+        local = binding["transport"] == "local"
+        if local:
             status = self.status(host)
-            raise GitRunnerUnavailable(status["reason"], missing_helpers=status["details"].get("missing_helpers", ()))
+            if not status["available"]:
+                raise GitRunnerUnavailable(status["reason"],
+                                           missing_helpers=status["details"].get("missing_helpers", ()))
         check = _LOCKED_CHECK.get()
         async def locked_check():
             await check()
@@ -128,7 +167,12 @@ class HostGitRunner:
             require_execution(host)
         token = _LOCKED_CHECK.set(locked_check) if check is not None else None
         try:
-            return await self._ssh.run(host, script, timeout_s)
+            if not local:
+                return await self._ssh.run(host, script, timeout_s)
+            try:
+                return await self._local.run(script, timeout_s)
+            except local_git.ToolsMissing as exc:
+                raise GitRunnerUnavailable("local_git_tools_missing", missing_helpers=exc.missing) from None
         finally:
             if token is not None:
                 _LOCKED_CHECK.reset(token)
@@ -192,6 +236,7 @@ HOST_EFFECT_ACTIONS = frozenset({
     "pm.session.quiescence.observe",
     "pm.spec.materialize",
     "pm.roadmap.report.materialize",
+    "pm.work_package.create",
     "repository.continue",
     "session.answer",
     "session.approve_pending",
@@ -287,7 +332,6 @@ JOURNAL_ONLY_ACTIONS = frozenset({
     "pm.work_batch.evidence.record",
     "pm.work_batch.start",
     "pm.work_input.defer",
-    "pm.work_package.create",
     "pm.work_profile.save",
     "pm.workload.capture",
     "pm.workspace.adapter.select",

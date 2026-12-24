@@ -1,6 +1,6 @@
 # Local BAT without SSH
 
-Status: **staged implementation; local Git dispatch disabled**. Issue #141; source baseline
+Status: **local Git runs on Linux; macOS and Windows refuse it**. Issue #141; source baseline
 `f5dfa7ad4e52c7d578a48ea45a9f94a7e06c6eae` (2026-10-14 investigation).
 Unprefixed file/line references describe that Connector baseline. Upstream evidence
 is pinned to `tony1223/better-agent-terminal` **v3.2.15**, commit
@@ -14,19 +14,22 @@ Python Connector / Task Service remains the only central authority.
 | --- | --- |
 | **This computer** | Connector reads an explicitly shared connection. Simple setup, the host form, discovery, review and apply support it. The application must provide the sharing control and files. |
 | Saved remote profile or pasted Connection URL | Both remain available independently of application sharing. |
-| Local Git | Sharing grants no execution permissions and makes no transport selection. |
+| Local Git | A host set to `git = "local"` runs its Git scripts on this computer on Linux once the readiness probe finds every helper. macOS reports `local_git_not_enabled` and Windows `local_git_platform_unsupported`. Sharing grants no execution permissions and makes no transport selection. |
 
 The Git transport implementation includes strict `HostConfig.git`, one composite
 per active configuration shared by operations and both fleets, cached readiness,
 legacy SSH reader identity, frozen operation/step execution bindings, and
 `setup.host` transport/confirmation admission and original-key recovery.
-Local dispatch still refuses before any subprocess: POSIX reports
-`local_git_not_enabled`; Windows reports `local_git_platform_unsupported`.
+On Linux a ready local host runs its scripts on this computer (see *Local runner on
+Linux* below). macOS reports `local_git_not_enabled` and Windows reports
+`local_git_platform_unsupported`, both before any subprocess.
 The connection source makes no changes to Git helpers or platform enablement.
 
 The binding records the logical host's name, endpoint digest, pin and profile, transport,
 managed-root/SSH-alias configuration digest, central server ID, and installation
-ID when available. The central server ID is not a BAT incarnation ID; the upstream
+ID when available. A local binding also names its runner (`runner: "posix-1"`, inside the
+digest); SSH bindings stay byte-identical, so a local binding frozen before local execution
+existed needs attention instead of running. The central server ID is not a BAT incarnation ID; the upstream
 identity limitation below still applies. Final gates compare those frozen IDs
 with current central metadata as well as the current configuration. A changed binding needs attention and
 cannot redirect an old SSH intent to local execution. Completed step receipts
@@ -35,6 +38,9 @@ so an unavailable transport cannot terminalize an uncertain effect. Indirect
 workspace/repository operations that do not yet name
 a host conservatively freeze the configured host inventory at admission; changing
 one of those locations blocks new effects until the original binding is restored.
+`pm.work_package.create` reads specification sources on the host, so it is a host-effect
+action with this frozen binding; one admitted by an earlier release without a binding keeps
+the SSH-only rule.
 No operation key, existing payload or journal schema version is rewritten.
 Per-step locations live in an additive `git_execution_steps` table, keyed by
 operation ID and step name and recorded atomically with step admission. Its DDL
@@ -55,9 +61,9 @@ The following local reasons use error code `GIT_RUNNER_UNAVAILABLE`:
 
 | Fixed reason | English | zh-TW | Details |
 | --- | --- | --- | --- |
-| `local_git_not_enabled` | Local Git is not enabled yet | 尚未開放本機 Git 執行 | Empty in PR 2 |
+| `local_git_not_enabled` | Local Git is not enabled yet | 尚未開放本機 Git 執行 | Empty; macOS and other systems that are neither Linux nor Windows |
 | `local_git_platform_unsupported` | Local Git unavailable on Windows | Windows 尚不支援本機 Git 執行 | Empty |
-| `local_git_tools_missing` | Local Git tools missing | 缺少本機 Git 工具 | Reserved for PR 3: `missing_helpers` lists exact missing helper names, never an invented count |
+| `local_git_tools_missing` | Local Git tools missing | 缺少本機 Git 工具 | Linux: `missing_helpers` lists the exact names the readiness probe could not find (for example `flock`, `ps`, `sh`, `git>=2.32`, `python3>=3.10`; `probe` when the probe timed out or its output was unreadable), never an invented count. Work profiles carry the same list as `evidence_ref` and point the gap at `setup.host`. |
 
 Other transport reasons are **Host is not configured / 尚未設定此主機**
 (`host_unknown`), **SSH alias is not configured / 尚未設定 SSH 連線別名**
@@ -703,7 +709,7 @@ or `createElementNS`; candidate/provider text is always text.
 ## Git runner inventory
 
 All module references in this section are under `src/bat_agent_connector/`.
-`SshGitRunner` is in **`checkpoints.py:61–79`**, not `git_worktree.py`.
+`SshGitRunner` is in **`checkpoints.py`**, not `git_worktree.py`.
 Its interface is `available(host: str) -> bool`, currently `bool(alias)`;
 `run(host, script, timeout_s)` executes an entire script, not a Git argv/cwd API.
 The following table accounts for every direct runner invocation and its callers.
@@ -711,12 +717,12 @@ The following table accounts for every direct runner invocation and its callers.
 | Call site | What executes | Writes and paths touched |
 | --- | --- | --- |
 | `checkpoints.py:206` (`source_state`) | `source_state_script`, lines 191–197: no-optional-locks HEAD and porcelain status; used by preview/create/live source reads. | Source checkout is read-only, including its index. Failure is unknown dirt, never zero. Repository-configured programs need the local safety audit below. |
-| `checkpoints.py:700` (`_run_continue`) | `prepare_script`, lines 415–459: clone/fetch exact commit, create branch/worktree, report HEAD/dirt. | Reads the source repository; writes only a proven managed clone, operation temp clone, worktree, refs/config and sibling `.batc-lock` beneath the managed root. Removes only its own temp during safe preparation. Source origin becomes a sanitized network URL or is removed. |
+| `checkpoints.py:700` (`_run_continue`) | `prepare_script`: clone/fetch exact commit, create branch/worktree, report HEAD/dirt. | Reads the source repository; writes only a proven managed clone, operation temp clone, worktree, refs/config and sibling `.batc-lock` beneath the managed root. Removes only its own temp during safe preparation. Source origin becomes a sanitized network URL or is removed. |
 | `integration.py:309,311` (`Area.run`) | Preparation (352,462), analysis (381), composition (479), checks (525), push (548), readback (570), repair (588), inspection (610), resolution (622). Callers at 821,856,1084,1108,1142,1165,1225,1258,1261,1346,1617. | Area is the policy-derived `<managed root>/.batc-integration/<binding>/repo.git`; repair worktrees are inside its owned area. Preview is not filesystem-read-only: it can init/fetch/pin refs, write simulated objects and dry-run push. Apply writes composed objects/refs/temp checks and can push the fixed bound remote branch. Readback can fetch remote objects. Source checkouts are only read. Preserve final lineage checks and sent-push reconciliation. |
 | `cleanup.py:730` (`_host_call`) | Injected `cleanup_host.py` with bounded request: observation/retained proof, lock.session, preserve, discard, remove.worktree, remove.branch, remove.temporary. | Observation reads proven resources; mutating phases write retained objects/refs, discard reviewed content and remove exact owned files/worktrees/branches/temp resources. Paths/manifest/identity and consumer checks, inherited inode flock and locked proceed exchange precede mutation (`cleanup_host.py:346–456`). It is not general `rm -rf` permission. |
 | `pm_worktree.py:138` (`_host_call`) | Combines repository-sync, PM carrier and revision helpers (109–115). Fetch/prepare/read carrier, immutable snapshot/read snapshot, PM revision/read revision. | Writes only PM-owned clone/worktree/metadata; drafts under `docs/pm/drafts/pmr_…`, plan revisions under `docs/pm/revisions/pmrev_…`, and supported immutable spec paths from `pm_revision_paths.py`. Own Git object/ref/index updates for deterministic PM-only commits. Reads original pin/manifest for recovery. `pm_revision_git.py:68–91,115` reaches this same runner indirectly; there is no extra transport. |
 | `repository_sync.py:277` (`host_call`) | Injected `repository_sync_host.py`: fetch, prepare, read.fetch, read.carrier. | Creates operation-owned clone/temp/ref/worktree beneath the bound managed root; fetches an explicitly published SHA from the configured remote. Reads back original marker/pin/carrier. Never names a manual source checkout; no push or cross-host unpublished Git transport (`repository_sync_host.py:101–177`). |
-| `pr_publication_host.py:105` (`run`) | prepare/push/readback at 24,52,89; invoked by `pr_publication.py:439,467,475`. Reuses integration area and mutex. | Prepare writes fetched objects and candidate/base pins in the owned area. Push creates the generated remote branch only with the exact absent-ref lease and stores an exclusive `repo.git/batc-pr-create-<operation>` receipt. Readback reads that receipt and remote ref. A matching remote SHA without the own receipt cannot prove this operation created it. |
+| `pr_publication_host.py:105` (`run`) | prepare/push/readback at 24,52,89; invoked by `pr_publication.py` for prepare, push and readback. Reuses integration area and mutex. | Prepare writes fetched objects and candidate/base pins in the owned area. Push creates the generated remote branch only with the exact absent-ref lease and stores an exclusive `repo.git/batc-pr-create-<operation>` receipt. Readback reads that receipt and remote ref. A matching remote SHA without the own receipt cannot prove this operation created it. |
 | `pm_dependency_sources.py:81` (`collect`) | Fixed Python helper combining repository identity, pinned-object reader and dependency paths; 60-second limit. | Reads manifest/lockfile blobs at the original bound commit in the PM clone, with directory locks and bounded tree/blob reads. No fetch, index/worktree write, package installation or provider code. `pm_dependencies_host.py`/`pm_spec_sources_host.py` supply this reader. |
 | `pm_spec_sources.py:151` (`read_sources`) | Fixed pinned OpenSpec tree/blob read; 60-second limit. | Reads only the original bound PM clone/commit's supported `openspec/` objects. No fetch, checkout, CLI or index write (`pm_spec_sources_host.py:22–33,64`). Post-read membership/binding guard discards withdrawn bytes. |
 | `worktree_merge_operations.py:168` (`proof`) | Fixed `worktree_merge_host.py`; 25-second limit. | Reads source/destination canonical roots, common Git dir, refs, registrations, clean state and ancestry under managed roots. Rejects config programs/submodules; disables optional locks. **Actual merge is a separate BAT effect**, with its existing final-frame/ownership/reconciliation guards. Reader identity is bound at lines 53–56. |
@@ -728,8 +734,9 @@ Availability consumers are `checkpoints.py:203,382`, `integration.py:86,1508`,
 binding. Installation wiring is `task_daemon.py:245–258`, setup activation is
 `managed_setup.py:540–578`, and the confinement fallback constructor is
 `confinement.py:294–301`. Change all three consistently, including both fleets.
-Update transport-specific reasons and `requires_verifier_ssh` in the merge
-capability (`worktree_merge_operations.py:59–63`) when local proof is supported.
+Refusals that a local host can meet are worded for Git on this computer, and the
+merge capability (`worktree_merge_operations.py:59–63`) reports
+`requires_verifier_ssh: false` because a local host's proof runs on this computer.
 
 ### Adjacent transports are separate
 
@@ -765,15 +772,15 @@ Do not introduce a second alias authority. Today guided `ssh_alias` is saved in
 mapping but do not use it for Git or delete it to force other services local.
 The trusted confinement auditor mapping remains independent.
 
-`HostGitRunner` composes the existing SSH runner and a new POSIX local runner.
+`HostGitRunner` composes the existing SSH runner and the Linux local runner (`local_git.py`).
 There is no URL-based fallback, no retry on another transport, and no caller
 selection of executable, environment or shell command. Dispatch follows the
 validated configured host identity and its fixed mode on every internal call.
 
-| Method | Proposed behavior |
+| Method | Behavior |
 | --- | --- |
-| `available(host)` | Preserve bool signature and accept the logical host name. Unknown/unconfigured host is false. SSH preserves its existing alias check. Local is true only after explicit configuration and bounded prerequisite checks for the platform, shell/Git/Python helpers and required lock semantics. Read a configuration-bound readiness result here; do not launch synchronous probes on each capability read. Startup/setup performs bounded preflight off the event loop, and `run` revalidates before launch. Availability is transport readiness, not ownership, repo access or sandbox proof. Expose fixed reasons in a separate status projection; never reinterpret missing alias as local. |
-| `run(host, script, timeout_s=None)` | SSH delegates unchanged. Local executes only central-generated scripts with `asyncio.create_subprocess_exec` and absolute validated executables, no interpolation of a caller command. Preserve return-string, async cancellation and exception contracts, concurrent bounded pipe draining and `_LOCKED_CHECK` exchange. The runner is internal transport; action/resource/script guards authorize actual paths and writes. |
+| `available(host)` | Preserve bool signature and accept the logical host name. Unknown/unconfigured host is false. SSH preserves its existing alias check. Local is true only on Linux, after explicit configuration and a readiness probe that found every helper. `available()` and `status()` only read the cached probe result; they never start a process. Availability is transport readiness, not ownership, repo access or sandbox proof. Fixed reasons are in the separate status projection; a missing alias is never reinterpreted as local. |
+| `run(host, script, timeout_s=None)` | SSH delegates unchanged. Local runs only central-generated scripts as `("/bin/sh", "-c", script)` with a fixed environment, never a caller command. Return-string, async cancellation and exception contracts, concurrent bounded pipe draining and the `_LOCKED_CHECK` exchange are the SSH runner's own (`checkpoints._run`/`_run_locked`). The runner is internal transport; action/resource/script guards authorize actual paths and writes. |
 | `run_account_check(host, command, timeout_s=None, *, ssh_alias)` | Always use the explicitly configured, validated trusted auditor SSH channel, even for local Git. Never dispatch this command to the current user's shell. No alias/trusted channel means unavailable/unknown account evidence. Local BAT without an auditor keeps its existing prompt-gated/options-confirmed limitations; it is not upgraded to `host_account` verified. A non-SSH auditor needs its own future design. |
 
 Freeze execution location in admission/step bindings before any new effect:
@@ -790,6 +797,47 @@ explicit per-host reader binding which reproduces the old SSH binding exactly;
 new local proofs include transport/installation identity. Preserve old durable
 readers rather than accidentally invalidating or rebinding every merge intent.
 Do not fake a local SSH alias or rely on the composite class name as identity.
+
+### Local runner on Linux
+
+`LocalGitRunner` passes each script as the single `-c` argument of a non-login
+`/bin/sh`, so a read-back still finds it with `ps`; stdin is the null device except
+during the locked exchange. Its working directory is `/`. Its environment starts
+empty and copies only `HOME`, `USER`, `LOGNAME`, `SSH_AUTH_SOCK`, `XDG_RUNTIME_DIR`,
+`XDG_CONFIG_HOME`, `TMPDIR`, `DBUS_SESSION_BUS_ADDRESS` and the proxy variables
+(`http_proxy`, `https_proxy`, `no_proxy`, `all_proxy` and their upper-case forms),
+then sets `PATH=/usr/local/bin:/usr/bin:/bin`, `LC_ALL=C`, `LANG=C`,
+`PYTHONNOUSERSITE=1` and `GIT_TERMINAL_PROMPT=0`. No `GIT_*`, other `PYTHON*`,
+`LD_*`, `ENV`, `BASH_ENV`, `CDPATH`, askpass or `DISPLAY` value reaches it. Every
+script starts through `_bounded.process_scope`, which owns a new session and kills
+the whole process group on every exit.
+
+A deadline of zero, a negative, nonfinite or non-numeric value is refused before
+launch; no deadline means the 600-second Git default. A shell that cannot start
+(`ENOENT`, `EACCES`) is `local_git_tools_missing` with `missing_helpers: ["sh"]`, and
+a script over the kernel's argument limit fails definitively; both happen before
+anything runs. After launch, a timeout or output over the capture limit is
+ambiguous, and a nonzero exit (255 included) is an ordinary redacted failure.
+
+Readiness is one bounded probe per process (5 seconds, 64 KiB, its own process
+group), cached by platform and search path. It runs only on Linux when at least
+one configured host has `git = "local"`, in the runner constructor's worker
+thread; coroutines that build a runner (service start, setup apply and recovery)
+fill the cache first with `asyncio.to_thread`, and admission and the confinement
+account check build runners that never probe. Applying `setup.host` for a local
+host probes again, so a tool installed since counts. The probe checks `awk`, `cat`,
+`comm`, `dirname`, `env`, `find`, `flock`, `git`, `grep`, `head`, `mkdir`, `mv`,
+`ps`, `rm`, `sed`, `sort`, `tail`, `tr`, `wc` and `python3`, requires Git 2.32 and
+Python 3.10 (reported as `git>=2.32` and `python3>=3.10`), and confirms that `ps`
+reads back its own script. A timeout or unreadable result makes every local host
+`local_git_tools_missing` with `missing_helpers: ["probe"]`. Integration keeps its
+own in-script Git 2.38/2.40 checks.
+
+The merge proof runs on this computer for a local host, so the merge capability
+reports `requires_verifier_ssh: false`. `run_account_check`, artifact transfer, the
+Task verifier, `native_carrier` and the AHP Work start stay SSH-only and refuse a
+ready local host with their existing codes. Refusals that a local host can meet are
+worded for Git on this computer and keep their codes.
 
 ### POSIX compatibility is not confinement
 
@@ -812,22 +860,26 @@ strings heuristically to decide whether a command writes.
 Before enabling local mutation, audit shared checkpoint scripts for symlink/temp
 replacement, config hooks/filters/fsmonitor, Git environment overrides, lazy
 fetch and source mutation. `source_state_script` currently supplies optional-lock
-suppression but no full config-program isolation. `prepare_script` uses inherited
-Git config and makes `flock` optional (`checkpoints.py:429,445`). Local support
+suppression but no full config-program isolation. `prepare_script` drops inherited
+`GIT_*` variables, opens its lock for appending and refuses a symbolic-link lock path on
+every host. For a local binding it requires `flock`, runs Git without system or user
+configuration, hooks, filters, fsmonitor or lazy fetch, and refuses a checkpoint commit
+whose `.gitattributes` request a filter (`CHECKPOINT_FILTER_UNSUPPORTED`). Local support
 must harden or refuse unsafe cases, including an existing unproven temp/clone.
 No source hook/filter/helper may execute, and no lockless fallback is accepted.
 Use a durable cross-process inode lock so restart/readback cannot race a surviving
-child; an in-process mutex alone is insufficient. Review these prerequisites
-before advertising local checkpoints, even though this design commit changes no
-script.
+child; an in-process mutex alone is insufficient. For a local binding, integration
+and publication scripts also take a per-area `flock` on `repo.git/batc-area.lock`; a
+read-back that finds the area busy reports the earlier script as still running. Linux
+local hosts run with these prerequisites in place.
 
-Linux is the first acceptance target. macOS has POSIX shell/Python `fcntl`, but
+Linux is the supported platform. macOS has POSIX shell/Python `fcntl`, but
 external `flock`, Git features, directory locking and utility flags cannot be
-assumed. The current integration helper needs Git's merge-tree features; shell
+assumed, so macOS stays `local_git_not_enabled`. The current integration helper needs Git's merge-tree features; shell
 scripts use `sed`, `awk`, `grep`, `find`, `wc`, `tr` and filesystem utilities.
 Check the actual helper closure on each OS; do not install tools automatically.
 The managed package's bundled runtime is not evidence that a `python3 -c`
-executable exists on PATH. Initially report the exact missing helper; packaged
+executable exists on PATH. The probe reports the exact missing helper; packaged
 support can later provide a pinned private helper entry point without requiring
 the page to choose Python or exposing arbitrary native execution.
 
@@ -838,14 +890,14 @@ BAT shares its filesystem. Do not translate paths, auto-run WSL or substitute
 PowerShell. Return `GIT_RUNNER_UNAVAILABLE` with reason
 `local_git_platform_unsupported`, rendered as **Local Git unavailable on
 Windows / Windows 尚不支援本機 Git 執行**. Observation stays available; managed
-continuation/integration controls show the limitation. POSIX missing helpers
+continuation/integration controls show the limitation. Linux missing helpers
 similarly show **Local Git tools missing / 缺少本機 Git 工具** and exact details.
 
 ### Deadlines, ambiguous effects and output
 
 Preserve caller deadlines (25/60 seconds, repository fetch limits, cleanup budgets)
-and the existing 600-second default (`checkpoints.py:50,82–146`). Zero, negative,
-nonfinite or unbounded proposed local timeouts are refused before launch; never
+and the existing 600-second default (`checkpoints.py:50,82–146`). The local runner
+refuses zero, negative, nonfinite or unbounded timeouts before launch; never
 expand a caller budget silently. Capture is bounded to 1 MiB per pipe with
 concurrent draining (`_bounded.py:11,74–123`). Oversized/truncated output is not success.
 
@@ -856,11 +908,11 @@ domain's `Uncertain`/partial-cleanup behavior. A nonzero exit can follow partial
 writes; preserve structured effect evidence and reconcile the original step.
 No generic transport retry, start resend, branch reset or global lock clearing.
 
-Local processes need an owned process group/session, bounded termination and
-joining on cancellation/timeout/output overflow. Terminate only that helper's
-owned descendants, never a BAT process or a PID from configuration. Killing the
-shell alone (`_bounded.capture` currently kills its direct process) can leave
-children holding locks. If termination cannot be proved, keep the operation and
+Local processes run in an owned process group/session (`_bounded.process_scope`),
+with bounded termination and joining on cancellation/timeout/output overflow. Only
+that helper's owned descendants are terminated, never a BAT process or a PID from
+configuration. Killing the shell alone could leave children holding locks, so the
+whole group is killed. If termination cannot be proved, keep the operation and
 resource claims uncertain and read back under the same lock. Termination cannot
 roll back a push, commit or prior file write.
 
@@ -881,7 +933,7 @@ Extend the existing registered `setup.host` action, scope `manage`; use the
 installation's original principal, `config_revision` and existing-key replay
 before admission. Do not add a chat confirmation or separate start action.
 See [admission](../../src/bat_agent_connector/managed_setup.py#L556) and
-[publication and recovery](../../src/bat_agent_connector/managed_setup.py#L748).
+[publication and recovery](../../src/bat_agent_connector/managed_setup.py#L750).
 
 For **This computer**, use `params.import_local_host: true` with no
 `import_profile_id`, `url`, `fingerprint`, `secret_ref` or `follow_profile: true`.
@@ -1060,6 +1112,9 @@ or live acceptance. Full suites were not run for the original design-only task.
    verified Linux local dispatch. Exercise all inventory consumers with real
    temporary repositories, preserved write counts and lost-effect recovery.
    macOS enablement requires its own helper/lock evidence; Windows stays unavailable.
+   **Delivered for Linux:** hardened checkpoint preparation, per-area locks, the
+   local runner with its readiness probe, and Linux dispatch. macOS, Windows,
+   installed-application and live BAT acceptance remain open.
 4. **Follow-ups, each a separate small PR.** Harden **all remote/local setup**
    with narrow native paste/enrollment and no secret-bearing page IPC, keeping
    the existing opaque staging/recovery contract and explicit OS limitations.
@@ -1067,8 +1122,9 @@ or live acceptance. Full suites were not run for the original design-only task.
    servers (Start Server instructions) or a reviewed no-copy path when settings
    cannot be opened. Preserve its bounds, TOFU notice and existing supplied pins;
    probe failure alone does not prove stopped BAT. OS-protected credential access needs a reviewed contract and prompt behavior.
-   Separately add local artifact transport and Task verifier bindings with
-   original manifests/gates/recovery; macOS/package acceptance; Windows
+   Separately add local artifact transport, Task verifier bindings, the native
+   carrier and the AHP Work start on local hosts with original
+   manifests/gates/recovery; macOS/package acceptance; Windows
    Git/helper/confinement design if requested. These are named gaps, not
    implicitly enabled by local Git or a successful connection. Keep published
    GitHub synchronization and same-host checkpoints; do not revive unpublished

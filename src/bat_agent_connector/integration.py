@@ -51,6 +51,8 @@ COMMIT_CAP = 200
 FILE_CAP = 500
 GIT_MIN = (2, 38)  # merge-tree --write-tree
 PICK_GIT_MIN = (2, 40)  # merge-tree --merge-base
+# Shorter than every script deadline (at least 60 s), so a busy area is reported as busy, not as a timeout.
+AREA_LOCK_WAIT_S = 30
 IDENTITY = ("BAT Connector", "bat-connector@noreply.invalid")  # .invalid can never be a GitHub account
 # user.name/user.email: a resolving agent may set them in its worktree; composition sets its own identity anyway.
 CONFIG_ALLOW = (r"core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks)"
@@ -86,8 +88,8 @@ def _admit_target(ops: OperationService, target: dict) -> tuple[GitHubRepo, str,
         raise OperationError("NO_MANAGED_ROOT", f"host {host} has no managed_roots for the integration area", 409)
     runner = ops.context.get("git_runner")
     if runner is None or not runner.available(host):
-        raise OperationError("GIT_RUNNER_UNAVAILABLE",
-                             f"no SSH alias for host {host}; add it to [verification] ssh_hosts", 409)
+        raise OperationError("GIT_RUNNER_UNAVAILABLE", checkpoints.unavailable_text(
+            runner, host, f"no SSH alias for host {host}; add it to [verification] ssh_hosts"), 409)
     number = target.get("pull_number")
     if not isinstance(number, int) or isinstance(number, bool) or number <= 0:
         raise OperationError("INVALID_TARGET", "target.pull_number must be a positive integer", 422)
@@ -236,8 +238,11 @@ class Area:
         self.path = resource_policy.integration_area_path(self.hc, host, repo.repository, self.url)
         resource_policy.check_integration_area(self.hc, self.path)  # before any script names it
         self.root = resource_policy.norm(self.hc.managed_roots[0]) or ""
+        # On this computer another Connector process can share the area, so scripts also take a file lock there.
+        self.local = checkpoints.local_transport(ops.context.get("git_runner"), host)
 
     def prelude(self, kind: str, tag: str, ref: str) -> str:
+        close = " 8>&-" if self.local else ""  # Git and its helpers never keep the area lock open
         return f"""# batc-int:{kind} {tag}
 set -eu
 export LC_ALL=C GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never GIT_OPTIONAL_LOCKS=0 GIT_NO_REPLACE_OBJECTS=1
@@ -245,11 +250,11 @@ root={_q(self.root)}; area={_q(self.path)}; repo="$area/repo.git"
 url={_q(self.url)}; ref={_q(ref)}; op={_q(tag)}
 # composition and local reads: isolated from the host user's git config (signing, merge drivers, hooks)
 gi() {{ env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git --git-dir="$repo" -c core.hooksPath=/dev/null \\
-  -c gc.auto=0 -c maintenance.auto=false -c commit.gpgSign=false -c core.fsmonitor=false "$@"; }}
+  -c gc.auto=0 -c maintenance.auto=false -c commit.gpgSign=false -c core.fsmonitor=false "$@"{close}; }}
 # network: the host user's config, so the host's git credentials work
 gn() {{ git --git-dir="$repo" -c core.hooksPath=/dev/null -c gc.auto=0 -c maintenance.auto=false \\
-  -c protocol.ext.allow=never -c fetch.recurseSubmodules=no -c core.fsmonitor=false "$@"; }}
-sha_ok() {{ printf '%s' "$1" | grep -Eqx '[0-9a-f]{{40}}'; }}
+  -c protocol.ext.allow=never -c fetch.recurseSubmodules=no -c core.fsmonitor=false "$@"{close}; }}
+{self._lock() if self.local else ""}sha_ok() {{ printf '%s' "$1" | grep -Eqx '[0-9a-f]{{40}}'; }}
 # ls-remote matches ref patterns by their tail (refs/heads/a/refs/heads/x matches refs/heads/x): keep the exact one
 exact() {{ awk -F '\t' -v r="$1" '$2 == r {{ print $1 }}'; }}
 remote_head() {{ set +e; l=$(gn ls-remote --exit-code "$url" "refs/heads/$ref" 2>/dev/null); r=$?; set -e
@@ -260,7 +265,7 @@ cas() {{ gi update-ref "$1" "$2" "" 2>/dev/null || [ "$(gi rev-parse --verify -q
 ident() {{
   [ -d "$area" ] && [ "$(cd "$area" && pwd -P)" = "$area" ] || {{ echo "error DESTINATION_MANUAL area"; exit 0; }}
   [ -d "$repo" ] && [ "$(cd "$repo" && pwd -P)" = "$repo" ] || {{ echo "error DESTINATION_MANUAL repo"; exit 0; }}
-  [ "$(gi config --get batc.managed-clone || true)" = true ] && [ "$(gi config --get batc.role || true)" = integration ] \\
+{"  area_lock" + chr(10) if self.local else ""}  [ "$(gi config --get batc.managed-clone || true)" = true ] && [ "$(gi config --get batc.role || true)" = integration ] \\
    && [ "$(gi config --get batc.repository || true)" = {_q(self.repo.repository)} ] \\
    && [ "$(gi config --get batc.host || true)" = {_q(self.host)} ] \\
    && [ "$(gi config --get batc.remote-url || true)" = "$url" ] || {{ echo "error CLONE_NOT_OURS"; exit 0; }}
@@ -273,6 +278,24 @@ ident() {{
   [ -z "$bad" ] || {{ echo "error CLONE_CONFIG_TAMPERED config"; exit 0; }}
 }}
 """
+
+    @staticmethod
+    def _lock() -> str:
+        """One script at a time per area, across processes. Taken before anything in the repository is read or
+        written; a read-back that finds the area busy reports the earlier script as still running."""
+        return f"""area_lock() {{
+  [ -z "${{area_locked:-}}" ] || return 0
+  [ ! -L "$repo/batc-area.lock" ] || {{ echo "error CLONE_CONFIG_TAMPERED links"; exit 0; }}
+  exec 8>>"$repo/batc-area.lock"
+  flock -w {AREA_LOCK_WAIT_S} 8 || {{ [ -z "${{area_busy:-}}" ] || {{ echo "$area_busy"; exit 0; }}
+    echo "another Git script for this integration area is still running" >&2; exit 75; }}
+  area_locked=1
+}}
+"""
+
+    def busy(self, answer: str) -> str:
+        """What a read-back prints when another process still holds the area (local hosts only)."""
+        return f"area_busy={answer}\n" if self.local else ""
 
     def create(self) -> str:
         """Make the area if missing. The root and every directory are checked to be real before anything is
@@ -573,7 +596,7 @@ printf 'rc %s\\n%s\\n' "$rc" "$out" | tail -c 4000
 
 
 def readback_script(area: Area, tag: str, head_ref: str, base: str, head: str) -> str:
-    return (area.prelude("readback", tag, head_ref) + "ident\n" + f"head={_sha(head)}; base={_sha(base)}\n" +
+    return (area.prelude("readback", tag, head_ref) + area.busy("running") + "ident\n" + f"head={_sha(head)}; base={_sha(base)}\n" +
             """pf="$repo/batc-push-$op"
 if [ -f "$pf" ] && ps -o args= -p "$(cat "$pf")" 2>/dev/null | grep -q "batc-int:push $op"; then echo running; exit 0; fi
 seen=$(remote_head); echo "seen $seen"

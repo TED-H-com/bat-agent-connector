@@ -60,7 +60,7 @@ wheels = [
 
 [[package]]
 name = "bat-agent-connector"
-version = "0.2.21"
+version = "0.2.22"
 source = { editable = "." }
 dependencies = [
     { name = "mcp" },

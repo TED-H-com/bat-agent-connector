@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+## 0.2.22 / Desktop 0.1.18 (2026-12-24)
+
+- The installer checks both entry point directories before it creates a release
+  directory, lists all problems together and leaves permissions unchanged.
+- Starting MCP without a required configuration now prints one diagnostic line.
+- On Windows, closing a bounded helper also stops its descendants, even when
+  the parent has already exited.
+- Cancelling a helper while its pipes are opening now keeps its process group
+  under supervision until cleanup.
+
+- On Linux, a host set to `git = "local"` now runs its Git work on this computer: checkpoint
+  continuation, integration and pull request publication, cleanup, published repository
+  continuation, project-management reads and writes, and the merge check (the merge capability
+  now reports `requires_verifier_ssh: false`). The scripts run in a plain `/bin/sh` with a fixed
+  search path and a short list of passed variables, never the login shell or the Connector's own
+  Git settings. macOS still reports local Git as not enabled and Windows as unsupported; artifact
+  transfer, the Task verifier, the native carrier and the AHP Work start still need an SSH host.
+- When Git on this computer lacks a tool, the host's Git status and the work profile name the
+  missing tools exactly (for example `flock`, `git>=2.32` or `python3>=3.10`) and point to the
+  host's settings; applying the host's settings again checks again.
+- Continuing from a checkpoint on a host whose Git runs on this computer reads no system or user
+  Git configuration and runs no hook, filter or file monitor; a checkpoint commit whose
+  `.gitattributes` request a content filter, such as Git LFS, is refused with
+  `CHECKPOINT_FILTER_UNSUPPORTED` instead of making a worktree of placeholder files.
+- On a host whose Git runs on this computer, integration and publication scripts for the same
+  area run one at a time, also across Connector processes; a read-back that finds the area busy
+  reports the earlier script as still running instead of guessing.
+- Continuing from a checkpoint no longer lets Git variables inherited from the host's login
+  shell, such as `GIT_DIR`, send the new copy's writes into the person's repository. The clone's
+  lock file is no longer emptied when it is opened, and a lock path that is a symbolic link is
+  refused.
+- Creating a work package now records where each host's Git runs when it is accepted, as other
+  actions that read a host already do, so a later change of that host's Git setting stops it with
+  `GIT_EXECUTION_LOCATION_CHANGED` instead of reading from the new place. Work packages accepted by
+  an earlier release keep the rule that they read only over SSH.
+
 ## 0.2.21 / Desktop 0.1.17 (2026-12-23)
 
 - Every Python helper the Connector runs on a host now ignores the account's home directory and

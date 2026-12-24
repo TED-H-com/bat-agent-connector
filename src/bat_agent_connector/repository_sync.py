@@ -94,8 +94,11 @@ def configured(ops, target):
     runner = ops.context.get("git_runner")
     if not hc or not fleet.orchestrate_enabled(pair[0]) or not hc.managed_roots:
         raise OperationError("REPOSITORY_HOST_UNAVAILABLE", "target needs write/orchestrate and a managed root", 403)
-    if not runner or not runner.available(pair[0]) or ops.context.get("github") is None:
+    if ops.context.get("github") is None:
         raise OperationError("REPOSITORY_HOST_UNAVAILABLE", "GitHub read client and SSH Git runner are required", 409)
+    if not runner or not runner.available(pair[0]):
+        raise OperationError("REPOSITORY_HOST_UNAVAILABLE", checkpoints.unavailable_text(
+            runner, pair[0], "GitHub read client and SSH Git runner are required"), 409)
     return repo, hc
 
 

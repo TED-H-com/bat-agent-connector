@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 import time
 from dataclasses import replace
 from datetime import datetime
@@ -17,6 +18,7 @@ from bat_agent_connector import (
     client,
     dashboard_sync,
     inventory,
+    local_git,
     managed_runtime,
     platform_files,
     pm_work_profiles,
@@ -619,9 +621,25 @@ async def test_setup_local_requires_exact_confirmation(installed, mock, confirma
     assert (root / "config" / "hosts.toml").read_bytes() == before
 
 
+def reviewed_probe(monkeypatch):
+    """A stale readiness result (flock missing) that only a new probe replaces."""
+    monkeypatch.setitem(local_git._CACHE, (sys.platform, local_git.PATH), ["flock"])
+    calls = []
+    async def probe():
+        calls.append(sys.platform)
+        return []
+    monkeypatch.setattr(local_git, "probe", probe)
+    return calls
+
+
+def local_ready(runner, host="fixture"):
+    return runner.status(host) == {"available": True, "reason": None, "details": {}}
+
+
 async def test_local_setup_preserves_aliases_uses_one_composite_and_replays_original_key(installed, mock, monkeypatch):
     from bat_agent_connector.host_git import HostGitRunner
     daemon, principal, root = installed
+    probed = reviewed_probe(monkeypatch)
     probes = []
     async def ssh(alias):
         probes.append(alias)
@@ -642,14 +660,16 @@ async def test_local_setup_preserves_aliases_uses_one_composite_and_replays_orig
     runner = daemon.ops.context["git_runner"]
     assert isinstance(runner, HostGitRunner)
     assert runner is daemon.fleet.confinement_runner is daemon.inventory.fleet.confinement_runner
-    assert not runner.available("fixture")
+    # Applying the reviewed host probed again, so a tool installed since the last probe counts.
+    assert local_ready(runner) is runner.available("fixture") is (sys.platform == "linux")
+    assert probed == (["linux"] if sys.platform == "linux" else [])
     assert probes == []
     assert daemon.adapter.verifier.settings.ssh_hosts == {"fixture": "fixture-bat"}
     assert daemon.ops.context["artifact_host"].available("fixture")
     assert tomllib.loads((root / "config" / "hosts.toml").read_text())["managed_setup"]["ssh_hosts"] == {"fixture": "fixture-bat"}
     state = setup.state(daemon, principal)
     assert state["hosts"][0]["git"] == "local"
-    assert state["hosts"][0]["git_status"]["reason"] == "local_git_not_enabled"
+    assert state["hosts"][0]["git_status"] == runner.status("fixture")
     assert state["hosts"][0]["connected"] is None  # no inventory result yet; a closed socket is not failure
     calls = len(mock.auth_frames)
     assert create(installed, "setup.host", {"host": "fixture"}, params, revision=before)["operation_id"] == operation["operation_id"]
@@ -682,6 +702,7 @@ async def test_setup_local_omission_preserves_mode_and_switch_requires_new_id(in
 async def test_local_post_publish_receipt_loss_recovers_after_restart_with_original_key(installed, mock, monkeypatch):
     from bat_agent_connector.host_git import HostGitRunner
     daemon, principal, root = installed
+    reviewed_probe(monkeypatch)
     params = host_params(daemon, principal, mock, git="local", local_confirmation=True, ssh_alias="fixture-bat")
     before = setup.state(daemon, principal)["revision"]
     operation = create(installed, "setup.host", {"host": "fixture"}, params, revision=before)
@@ -713,7 +734,7 @@ async def test_local_post_publish_receipt_loss_recovers_after_restart_with_origi
         runner = restarted.ops.context["git_runner"]
         assert isinstance(runner, HostGitRunner)
         assert runner is restarted.fleet.confinement_runner is restarted.inventory.fleet.confinement_runner
-        assert not runner.available("fixture")
+        assert runner.available("fixture") is (sys.platform == "linux")
     finally:
         await restarted.ops.drain()
         await restarted.fleet.close()
