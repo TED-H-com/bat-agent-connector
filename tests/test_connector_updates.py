@@ -686,6 +686,7 @@ def test_command_timeout_output_limit_and_clean_environment(tmp_path, monkeypatc
     monkeypatch.setenv("GIT_CONFIG_COUNT", "9")
     env = clean_env(tmp_path)
     assert "BATC_API_TOKEN" not in env
+    assert env["UV_LINK_MODE"] == "copy"
     assert env["GIT_CONFIG_COUNT"] == "2"
     assert (env["GIT_CONFIG_KEY_0"], env["GIT_CONFIG_VALUE_0"]) == ("maintenance.auto", "false")
     assert (env["GIT_CONFIG_KEY_1"], env["GIT_CONFIG_VALUE_1"]) == ("gc.auto", "0")

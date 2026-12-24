@@ -46,9 +46,11 @@ def uv_git_env(environment):
 
 
 def clean_env(home):
+    # Rollback requires the installed declaration to have no cache hardlinks.
     return uv_git_env({"HOME": str(home), "PATH": str(home / ".local/bin") + ":/usr/local/bin:/usr/bin:/bin",
                        "LANG": "C.UTF-8", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
-                       "GIT_TERMINAL_PROMPT": "0", "UV_PYTHON_DOWNLOADS": "never", "UV_NO_CONFIG": "true"})
+                       "GIT_TERMINAL_PROMPT": "0", "UV_PYTHON_DOWNLOADS": "never", "UV_LINK_MODE": "copy",
+                       "UV_NO_CONFIG": "true"})
 
 
 def run(args, *, env, cwd=None, timeout=180):
