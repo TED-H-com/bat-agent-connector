@@ -48,7 +48,6 @@ jobs:
           version: '10.33.2'
           run_install: false
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d
-        if: matrix.check != 'renderer'
         with:
           toolchain: '1.98.1'
       - name: Host contracts and upstream inventory
@@ -59,8 +58,9 @@ jobs:
           git fetch --depth=1 --no-tags https://github.com/tony1223/better-agent-terminal "$BASE"
           cargo test --manifest-path src-tauri/Cargo.toml -p bac-host-contracts --locked
           cargo fetch --manifest-path src-tauri/Cargo.toml --locked --target x86_64-unknown-linux-gnu
-          pnpm install --frozen-lockfile
-          pnpm --dir node-sidecar install --frozen-lockfile
+          # Inventory and lock checks require metadata only, never downloaded binaries.
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --dir node-sidecar install --frozen-lockfile --ignore-scripts
           node bac/tools/check-upstream-inventory.mjs
           node bac/tools/check-security-floor.mjs
           python3 scripts/verify-vendored-glib.py
