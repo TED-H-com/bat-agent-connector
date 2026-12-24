@@ -505,3 +505,31 @@ async def test_windows_verifier_terminates_its_descendants_before_return(tmp_pat
             os.close(fd)
             if handle:
                 _close(handle)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="native Windows helper job")
+@pytest.mark.parametrize("parent_exits", [True, False])
+async def test_bounded_helper_closes_job_even_when_parent_exits(parent_exits):
+    from bat_agent_connector._bounded import process_scope
+    from bat_agent_connector.windows_files import _bind, _close, kernel
+    from bat_agent_connector.windows_processes import w
+
+    open_process = _bind(kernel, "OpenProcess", [w.DWORD, w.BOOL, w.DWORD], w.HANDLE)
+    wait = _bind(kernel, "WaitForSingleObject", [w.HANDLE, w.DWORD], w.DWORD)
+    script = ("import subprocess,sys,time; "
+              "child=subprocess.Popen([sys.executable,'-I','-c','import time; time.sleep(90)'], "
+              "stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); "
+              "print(child.pid,flush=True); sys.stdin.readline()")
+    handle = None
+    try:
+        async with process_scope([sys.executable, "-I", "-c", script], stdin=asyncio.subprocess.PIPE) as proc:
+            pid = int(await asyncio.wait_for(proc.stdout.readline(), 15))
+            handle = open_process(0x00100000, False, pid)
+            assert handle and wait(handle, 0) == 258
+            if parent_exits:
+                proc.stdin.close()
+                assert await asyncio.wait_for(proc.wait(), 10) == 0
+        assert await asyncio.to_thread(wait, handle, 5000) == 0
+    finally:
+        if handle:
+            _close(handle)

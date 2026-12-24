@@ -21,11 +21,16 @@ async def process_scope(argv, *, stdin=None, stdout=PIPE, stderr=PIPE, cwd=None,
     env None inherits this process's environment; limit None keeps asyncio's
     default line limit for the process's output streams.
     """
+    platform_args = {"start_new_session": os.name == "posix"}
+    if os.name == "nt":
+        from .windows_processes import CREATE_SUSPENDED, ProcessTree
+
+        platform_args = {"creationflags": CREATE_SUSPENDED}
     # A child can have spawned before asyncio finishes attaching its pipes.
     # Keep ownership through that gap, even when the caller goes away.
     launch = asyncio.create_task(hidden_process.create_subprocess_exec(
         *argv, stdin=stdin, stdout=stdout, stderr=stderr, cwd=cwd, env=env,
-        start_new_session=os.name == "posix", **({"limit": limit} if limit is not None else {}),
+        **platform_args, **({"limit": limit} if limit is not None else {}),
     ))
 
     async def drain(stream):
@@ -68,7 +73,6 @@ async def process_scope(argv, *, stdin=None, stdout=PIPE, stderr=PIPE, cwd=None,
             with contextlib.suppress(Exception):
                 proc._transport.close()
 
-
     try:
         proc = await asyncio.shield(launch)
     except asyncio.CancelledError:
@@ -83,10 +87,20 @@ async def process_scope(argv, *, stdin=None, stdout=PIPE, stderr=PIPE, cwd=None,
         with contextlib.suppress(asyncio.TimeoutError):
             await asyncio.wait_for(asyncio.shield(cleanup), CLEANUP_GRACE_S)
         raise
+    tree = None
     try:
+        if os.name == "nt":
+            # No child code runs before assignment. An assignment failure
+            # leaves a suspended process that close() can safely reap.
+            tree = ProcessTree()
+            tree.attach_and_resume(proc)
         yield proc
     finally:
-        await close(proc)
+        try:
+            if tree is not None:
+                tree.close()  # KILL_ON_JOB_CLOSE covers detached pipes too.
+        finally:
+            await close(proc)
 
 
 async def exchange(command, *, timeout_s, request=None, content=b"", stdout_limit=CAPTURE_LIMIT,

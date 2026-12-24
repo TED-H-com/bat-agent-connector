@@ -7,6 +7,8 @@
 - The installer checks both entry point directories before it creates a release
   directory, lists all problems together and leaves permissions unchanged.
 - Starting MCP without a required configuration now prints one diagnostic line.
+- On Windows, closing a bounded helper also stops its descendants, even when
+  the parent has already exited.
 - Cancelling a helper while its pipes are opening now keeps its process group
   under supervision until cleanup.
 
