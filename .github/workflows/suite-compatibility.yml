@@ -1,5 +1,5 @@
 name: BAT Suite compatibility
-run-name: BAT Suite ${{ inputs.revision || 'f00122c36d480253f191b2eed31fd952d400f93b' }}
+run-name: BAT Suite ${{ inputs.revision || '3fb5ae541cc9af60c61543469edddd1c84d76a16' }}
 on:
   pull_request:
     paths: ['.github/workflows/suite-compatibility.yml']
@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     env:
-      REVISION: ${{ inputs.revision || 'f00122c36d480253f191b2eed31fd952d400f93b' }}
+      REVISION: ${{ inputs.revision || '3fb5ae541cc9af60c61543469edddd1c84d76a16' }}
       CARGO_BUILD_JOBS: '3'
       CARGO_TERM_COLOR: never
     steps:
