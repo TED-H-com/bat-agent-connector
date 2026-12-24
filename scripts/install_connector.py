@@ -382,8 +382,10 @@ def install(args, *, home=None, download=fetch, run=command):
     uv = shutil.which("uv")
     git = shutil.which("git")
     require(uv and git, "uv_and_git_required")
+    # Rollback requires the installed declaration to have no cache hardlinks.
     env = uv_git_env({"HOME": str(home), "PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8",
                       "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0",
+                      "UV_LINK_MODE": "copy",
                       "UV_NO_CONFIG": "true", "UV_TOOL_DIR": str(root / "tools"), "UV_TOOL_BIN_DIR": str(root / "bin")})
     python = root / "tools/bat-agent-connector/bin/python"
     if args.verify_only:

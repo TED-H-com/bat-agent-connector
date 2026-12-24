@@ -215,6 +215,7 @@ def test_bootstrap_uv_install_and_finalizer_are_pinned(tmp_path, monkeypatch):
     assert "--constraints" in uv and "--force" not in uv
     assert uv_environments
     for env in uv_environments:
+        assert env["UV_LINK_MODE"] == "copy"
         assert env["GIT_CONFIG_COUNT"] == "2"
         assert (env["GIT_CONFIG_KEY_0"], env["GIT_CONFIG_VALUE_0"]) == ("maintenance.auto", "false")
         assert (env["GIT_CONFIG_KEY_1"], env["GIT_CONFIG_VALUE_1"]) == ("gc.auto", "0")
