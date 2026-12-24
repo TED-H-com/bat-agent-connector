@@ -71,7 +71,7 @@ def host_git_context(tmp_path, monkeypatch):
             f'os.execv({real_git!r}, [{real_git!r}, *sys.argv[1:]])\n')
         launcher.chmod(0o700)
         monkeypatch.setenv('PATH', launchers + os.pathsep + os.environ['PATH'])
-        yield {'system': system, 'global': global_config}
+        yield {'system': system, 'global': global_config, 'launchers': launchers}
 
 
 @pytest.fixture

@@ -7,8 +7,11 @@ names; the Connector's own environment never does.
 """
 from __future__ import annotations
 
+import os
+
 import pytest
 
+from bat_agent_connector import local_git
 from bat_agent_connector import worktree_merge_operations as merge
 from tests import local_git_here
 from tests import test_worktree_merge_operations as merge_tests
@@ -27,6 +30,14 @@ test_merge_exact_receipts_real_git_and_named_replay = merge_tests.test_merge_exa
 test_positive_managed_idle_and_all_consumers_required = merge_tests.test_positive_managed_idle_and_all_consumers_required
 
 
+@pytest.fixture(autouse=True)
+def local_merge_git_path(host_git_context, monkeypatch):
+    # The production runner ignores the caller's PATH. Point only this fixture at
+    # the same real-Git launcher as its carriers, so both see the synthetic system
+    # and account configs even on a runner with system-wide Git LFS filters.
+    monkeypatch.setattr(local_git, "PATH", host_git_context["launchers"] + os.pathsep + local_git.PATH)
+
+
 async def test_merge_proof_runs_here_without_a_verifier_ssh_mapping(daemon, mock, carriers, here):
     runner = daemon.ops.context["git_runner"]
     assert runner.execution_binding("h1")["transport"] == "local" and not runner.aliases
@@ -37,11 +48,12 @@ async def test_merge_proof_runs_here_without_a_verifier_ssh_mapping(daemon, mock
     await daemon.fleet.close()
 
 
-async def test_account_lfs_filters_refuse_the_merge(daemon, mock, carriers, host_git_context):
-    # Git on this computer reads the account's own configuration (here through XDG_CONFIG_HOME); a system
-    # configuration chosen by a variable in the Connector's environment never reaches it.
+@pytest.mark.parametrize("scope", ["system", "global"])
+async def test_account_lfs_filters_refuse_the_merge(daemon, mock, carriers, host_git_context, scope):
+    # Both native config scopes reach the proof. The launcher supplies defaults only
+    # after the production environment has dropped inherited Git overrides.
     await merge_tests.test_effective_host_lfs_filters_refuse_even_without_attributes(
-        daemon, mock, carriers, host_git_context, "global")
+        daemon, mock, carriers, host_git_context, scope)
 
 
 @pytest.mark.parametrize("key,value", [("GIT_EXTERNAL_DIFF", "fixture-command"), ("GIT_DIFF_OPTS", "-u"),
