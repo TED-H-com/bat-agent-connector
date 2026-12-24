@@ -160,6 +160,41 @@ def readonly_command(args, *, env):
     return result.stdout.decode().strip()
 
 
+# This bootstrap also runs standalone. The installed finalizer checks the
+# same paths again immediately before publishing entry points.
+ENTRYPOINT_DIRS = (".config", ".local/bin")
+
+
+def preflight_directories(home):
+    problems, writable = [], []
+    for name in ENTRYPOINT_DIRS:
+        path = home / name
+        descriptor = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            for part in path.absolute().parts[1:]:
+                require(part != "..", "directory_traversal_refused")
+                child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=descriptor)
+                os.close(descriptor)
+                descriptor = child
+            info = os.fstat(descriptor)
+        except FileNotFoundError:
+            continue  # The finalizer creates missing directories privately.
+        except OSError:
+            problems.append(f"{shlex.quote(str(path))} (check path, permissions and symbolic links)")
+            continue
+        finally:
+            os.close(descriptor)
+        if info.st_uid != os.getuid():
+            problems.append(f"{shlex.quote(str(path))} (check owner)")
+        elif info.st_mode & 0o022:
+            writable.append(shlex.quote(str(path)))
+    if problems or writable:
+        message = "entrypoint_directory_not_owned: " + ", ".join(problems + writable)
+        if writable:
+            message += "; chmod g-w,o-w " + " ".join(writable)
+        raise InstallError(message)
+
+
 def private_directory(path):
     require(path.is_absolute(), "absolute_root_required")
     for parent in reversed((path, *path.parents)):
@@ -358,6 +393,7 @@ def install(args, *, home=None, download=fetch, run=command):
         return json.loads(verify([str(python), "-I", "-B", "-m", "bat_agent_connector.installer", "--verify-only",
                                   str(root), json.dumps(release)], env=env))
     require(not root.exists() and not root.is_symlink(), "installation_root_exists")
+    preflight_directories(home)
     private_directory(root)
     # All subprocess temporaries live on disk inside the installation, not /tmpfs.
     scratch = root / "scratch"

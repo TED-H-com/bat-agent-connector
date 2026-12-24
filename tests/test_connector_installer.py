@@ -529,3 +529,42 @@ def test_verifier_cli_serializes_directory_detail(tmp_path, monkeypatch, capsys)
     detail = json.loads(capsys.readouterr().err)
     assert detail == {'code': 'entrypoint_directory_not_owned', 'directory': str(directory),
                       'hint': 'chmod g-w,o-w ' + str(directory)}
+
+
+def test_bootstrap_lists_all_unsafe_directories_before_creating_release(tmp_path):
+    assert bootstrap.ENTRYPOINT_DIRS == installer.ENTRYPOINT_DIRS
+    home = tmp_path / "home with spaces"
+    paths = [home / name for name in bootstrap.ENTRYPOINT_DIRS]
+    for path in paths:
+        path.mkdir(parents=True)
+        path.chmod(0o775)
+    _, _, download = transport()
+    with pytest.raises(bootstrap.InstallError) as caught:
+        bootstrap.install(options(), home=home, download=download, run=lambda *a, **k: pytest.fail("launched"))
+    assert str(caught.value).endswith(f"; chmod g-w,o-w '{paths[0]}' '{paths[1]}'")
+    assert not (home / ".local/share").exists()
+    for path in paths:
+        assert path.stat().st_mode & 0o777 == 0o775
+        path.chmod(0o755)
+
+    def run(argv, **kwargs):
+        if "rev-parse" in argv:
+            return "a" * 40
+        return '{"status":"installed"}' if "bat_agent_connector.installer" in argv else ""
+
+    assert bootstrap.install(options(), home=home, download=download, run=run)["status"] == "installed"
+
+
+def test_preflight_does_not_suggest_chmod_through_links(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    target = tmp_path / "target"
+    target.mkdir()
+    target.chmod(0o777)
+    (home / ".config").symlink_to(target)
+    (home / ".local").symlink_to(target)
+    with pytest.raises(bootstrap.InstallError) as caught:
+        bootstrap.preflight_directories(home)
+    text = str(caught.value)
+    assert ".config" in text and ".local/bin" in text and "chmod" not in text
+    assert not list(target.iterdir())

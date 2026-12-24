@@ -2050,7 +2050,10 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--version", action="version", version=__version__)
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
-    cfg = _startup_config(args)
+    try:
+        cfg = _startup_config(args)
+    except ConfigNotFound as exc:
+        ap.exit(2, f"{ap.prog}: {' '.join(str(exc).splitlines())}\n")
     server, _ = build_server(cfg, read_only=args.read_only, principal_only=args.principal_only)
     if args.http:
         _check_loopback(args.host)

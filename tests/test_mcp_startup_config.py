@@ -93,8 +93,9 @@ def test_operator_profile_requires_host_config_file(
 ) -> None:
     _prepare_env(tmp_path, monkeypatch)
     built, runner = _record_startup(monkeypatch)
-    with pytest.raises(ConfigNotFound, match="config not found"):
+    with pytest.raises(SystemExit) as error:
         mcp_server.main([])
+    assert error.value.code == 2
     assert built == []
     assert runner.calls == []
 
@@ -105,8 +106,9 @@ def test_principal_only_missing_explicit_config_arg_raises(
     cfg_dir = _prepare_env(tmp_path, monkeypatch)
     built, runner = _record_startup(monkeypatch)
     missing = cfg_dir / "missing.toml"
-    with pytest.raises(ConfigNotFound, match="config not found"):
+    with pytest.raises(SystemExit) as error:
         mcp_server.main(["--principal-only", "--config", str(missing)])
+    assert error.value.code == 2
     assert built == []
     assert runner.calls == []
 
@@ -118,8 +120,9 @@ def test_principal_only_missing_batc_config_env_raises(
     built, runner = _record_startup(monkeypatch)
     missing = cfg_dir / "missing.toml"
     monkeypatch.setenv("BATC_CONFIG", str(missing))
-    with pytest.raises(ConfigNotFound, match="config not found"):
+    with pytest.raises(SystemExit) as error:
         mcp_server.main(["--principal-only"])
+    assert error.value.code == 2
     assert built == []
     assert runner.calls == []
 
@@ -192,3 +195,11 @@ async def test_real_principal_only_server_from_empty_config_registers_central_to
         assert not ({"session_send", "hosts_list"} & names)
     finally:
         await fleet.close()
+
+def test_missing_config_prints_one_line(tmp_path, monkeypatch, capsys):
+    _prepare_env(tmp_path, monkeypatch)
+    with pytest.raises(SystemExit) as error:
+        mcp_server.main(["--config", str(tmp_path / "missing\nfile.toml")])
+    out, err = capsys.readouterr()
+    assert error.value.code == 2 and out == ""
+    assert len(err.splitlines()) == 1 and "config not found" in err and "batc import-bat" in err
