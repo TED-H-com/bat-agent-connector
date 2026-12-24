@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.2.22 / Desktop 0.1.18 (2026-12-24)
+
+- The installer checks both entry point directories before it creates a release
+  directory, lists all problems together and leaves permissions unchanged.
+- Starting MCP without a required configuration now prints one diagnostic line.
+- Cancelling a helper while its pipes are opening now keeps its process group
+  under supervision until cleanup.
+
 - On Linux, a host set to `git = "local"` now runs its Git work on this computer: checkpoint
   continuation, integration and pull request publication, cleanup, published repository
   continuation, project-management reads and writes, and the merge check (the merge capability
