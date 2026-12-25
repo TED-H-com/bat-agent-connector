@@ -168,6 +168,7 @@ def test_update_source_verification_accepts_only_producer_provenance(clean_wheel
     ("dirty", None), ("override", "HEAD"), ("malformed", "not-a-commit"),
     ("too-long", "b" * 64), ("no-git", None), ("archive-override", "b" * 40),
     ("staged", None), ("deleted", None), ("dirty-override", "b" * 40),
+    ("uv-marker", None), ("nonempty-marker", None), ("extra-with-marker", None),
     ("untracked-package", None), ("untracked-other", None), ("ignored", None),
 ])
 def test_wheel_build_commit_sources(tmp_path, mode, override):
@@ -181,6 +182,10 @@ def test_wheel_build_commit_sources(tmp_path, mode, override):
         _command(["git", "add", "README.md"], cwd=repo, env=_build_env(tmp_path))
     if mode == "deleted":
         (repo / "src/bat_agent_connector/cli.py").unlink()
+    if mode in {"uv-marker", "nonempty-marker", "extra-with-marker"}:
+        (repo / ".ok").write_bytes(b"extra" if mode == "nonempty-marker" else b"")
+        if mode == "extra-with-marker":
+            (repo / "other").touch()
     if mode in {"untracked-package", "untracked-other", "ignored"}:
         relative = {"untracked-package": "src/bat_agent_connector/untracked.py",
                     "untracked-other": "untracked.txt", "ignored": "__pycache__/fixture.pyc"}[mode]
@@ -192,6 +197,7 @@ def test_wheel_build_commit_sources(tmp_path, mode, override):
     wheel = _build(repo, tmp_path, commit=override)
     expected = {"dirty": None, "staged": None, "deleted": None, "dirty-override": None,
                 "untracked-package": None, "untracked-other": None,
+                "nonempty-marker": None, "extra-with-marker": None,
                 "no-git": None, "override": head,
                 "archive-override": "b" * 40}.get(mode, head)
     assert _installed_identity(wheel, tmp_path) == {

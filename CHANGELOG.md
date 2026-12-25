@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.2.23 / Desktop 0.1.19 (2026-12-25)
+
+- Preserve build identity when uv adds an empty, untracked `.ok` marker to a Git
+  checkout. All other untracked inputs and all tracked changes still invalidate
+  the build identity. This also helps older automatic updaters validate the wheel.
+- Install independent tool files so uv cache hard links cannot invalidate the
+  previous package declaration during rollback preview.
+- Check the actual credential layout and verify retained enrollment receipts
+  against their deployment. A matching reader declaration is required.
+  Rollback preview remains read-only. An unknown format still reports unknown.
+- Update the desktop managed runtime and exercise the 0.2.22 upgrade baseline.
+
 ## 0.2.22 / Desktop 0.1.18 (2026-12-24)
 
 - The installer checks both entry point directories before it creates a release

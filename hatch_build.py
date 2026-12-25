@@ -46,7 +46,12 @@ def _build_commit(root):
         if checkout:
             # A candidate SHA must never label modified or untracked inputs, including
             # when supplied explicitly by the packaging environment.
-            if _git(root, "status", "--porcelain", "--untracked-files=normal"):
+            # uv writes an empty .ok file at the root of its Git checkouts.
+            # Accept only that untracked marker, never a staged or modified file.
+            status = _git(root, "status", "--porcelain", "--untracked-files=normal")
+            marker = root / ".ok"
+            if status and not (status == "?? .ok" and not marker.is_symlink()
+                               and marker.is_file() and marker.stat().st_size == 0):
                 return None
             return _matching_commit(_commit(_git(root, "rev-parse", "HEAD")), override)
     except (OSError, subprocess.CalledProcessError):

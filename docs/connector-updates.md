@@ -218,3 +218,22 @@ python3 install_connector.py --tag vX --repair-managed
 修復需要 Linux、私人且有效的更新器狀態，以及此 repository 的 uv tool Git 安裝。
 Dry run 只驗證狀態、安裝來源及發布中繼資料，不進行寫入。啟用時使用既有更新器
 交易，原本的目前版本仍可供回退。待處理的更新交易必須先完成；既有 sessions 不會重啟。
+
+## Checking a desktop Central before rollback
+
+Use the journal selected by the service. For the default Linux desktop run
+`batc-update rollback --preview --journal "$HOME/.local/share/io.betteragent.dashboard/managed-central/state/tasks.sqlite3"`.
+Connector 0.2.23 recognizes the original credential and receipt formats when
+the verified reader supports them. Unrecognized records still produce
+`unknown`. A preview never switches the embedded runtime. On a machine with
+an older updater stuck on `installed_identity_mismatch`, allow the next check
+to fetch 0.2.23. If the error persists, use the repair dry run above and check
+the source identity before making changes.
+
+## 檢查桌面 Central 的回滾相容性
+
+請用實際執行中的服務所選的日誌。Linux 預設桌面環境可用上方的
+`--journal` 指令。0.2.23 會驗證舊版讀取能力、憑證格式與部署收據。
+無法確認時仍顯示 `unknown`。預檢不切換內嵌執行環境。舊版更新器若出現
+`installed_identity_mismatch`，請先讓排程取得 0.2.23。若仍失敗，請先用上方
+`--repair-managed --dry-run` 檢查來源，再決定是否修復。
