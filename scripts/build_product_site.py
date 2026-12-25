@@ -438,8 +438,8 @@ for en, zh, d, dz in [
     (
         "Match the package",
         "核對套件",
-        "Stable: Connector 0.2.22 / desktop 0.1.18, source recorded in release-manifest.json. Prerelease: Connector 0.2.13 / desktop 0.1.9, source 437ee6a7143a82e32eae1d6a008203b2df072aaf (437ee6a7). Choose the matching desktop asset below and check release-manifest.json and SHA256SUMS. Each release has a wheel, sdist, Linux deb, two macOS DMGs, Windows installer and those two records: eight assets.",
-        "穩定版：Connector 0.2.22／desktop 0.1.18，完整來源見 release-manifest.json。預覽版（prerelease）：Connector 0.2.13／desktop 0.1.9，來源 437ee6a7143a82e32eae1d6a008203b2df072aaf（437ee6a7）。從下方選擇相符桌面套件，核對 release-manifest.json 與 SHA256SUMS。每版各有 wheel、sdist、Linux deb、兩個 macOS DMG、Windows 安裝器與這兩份紀錄，共八檔。",
+        "Stable: Connector 0.2.23 / desktop 0.1.19, source recorded in release-manifest.json. Prerelease: Connector 0.2.13 / desktop 0.1.9, source 437ee6a7143a82e32eae1d6a008203b2df072aaf (437ee6a7). Choose the matching desktop asset below and check release-manifest.json and SHA256SUMS. Each release has a wheel, sdist, Linux deb, two macOS DMGs, Windows installer and those two records: eight assets.",
+        "穩定版：Connector 0.2.23／desktop 0.1.19，完整來源見 release-manifest.json。預覽版（prerelease）：Connector 0.2.13／desktop 0.1.9，來源 437ee6a7143a82e32eae1d6a008203b2df072aaf（437ee6a7）。從下方選擇相符桌面套件，核對 release-manifest.json 與 SHA256SUMS。每版各有 wheel、sdist、Linux deb、兩個 macOS DMG、Windows 安裝器與這兩份紀錄，共八檔。",
     ),
     (
         "Connect your environment",
@@ -459,18 +459,18 @@ parts.append(
     '</ol><div class="install-current">'
     + bi("Validate the version you use", "驗證你實際使用的版本", "h3")
     + bi(
-        "Stable 0.2.22 was published at 2026-12-24 07:42:12 UTC; its exact source is recorded in release-manifest.json. Its backend and desktop CI passed, and the release contains eight assets. Source and validation details are linked below.",
-        "穩定版 0.2.22 於 2026-12-24 07:42:12 UTC 發布，完整來源記錄於 release-manifest.json。該來源的 backend 與 desktop CI 均通過，發布包含八個資產；來源與驗證詳情見下方連結。",
+        "Stable 0.2.23 was published at 2026-12-25 14:30:07 UTC; its exact source is recorded in release-manifest.json. Its backend and desktop CI passed, and the release contains eight assets. Source and validation details are linked below.",
+        "穩定版 0.2.23 於 2026-12-25 14:30:07 UTC 發布，完整來源記錄於 release-manifest.json。該來源的 backend 與 desktop CI 均通過，發布包含八個資產；來源與驗證詳情見下方連結。",
         "p",
     )
     + bi(
-        "Connector 0.2.22 / Desktop 0.1.18 adds local Git on Linux for hosts explicitly set to use this computer. The installer reports unsafe directories together before creating a version directory. MCP reports a missing configuration file in one line. Helper cleanup covers child processes on Windows.",
-        "Connector 0.2.22／Desktop 0.1.18 在 Linux 支援本機 Git，需明確指定主機在這台電腦執行 Git。安裝程式會在建立版本目錄前一次列出權限有問題的目錄。MCP 找不到設定檔時只顯示一行提示。Windows 也會一併清理輔助程式啟動的子行程。",
+        "Connector 0.2.23 / Desktop 0.1.19 fixes automatic updates from clean uv checkouts and isolates managed installs from the package cache. Rollback preview verifies credential and enrollment receipt formats against a compatible reader, including an authenticated 0.2.22 installation.",
+        "Connector 0.2.23／Desktop 0.1.19 修正 uv 乾淨工作區的自動更新問題，並隔離託管安裝與快取。回滾預檢會核對憑證與註冊收據格式，支援經過驗證的 0.2.22 安裝。",
         "p",
     )
     + bi(
-        "On Windows, quit Dashboard from its tray menu and install the 0.1.18 package while preserving application data. Existing unsigned test packages cannot use in-app signed updates. Current candidate upgrade fixtures use cores built from pinned published 0.2.12 and 0.2.22 sources; old-installer upgrades are separate. CI does not establish recovery on your computer or real BAT/model acceptance.",
-        "Windows 請從系統匣退出 Dashboard，再安裝 0.1.18 套件並保留應用程式資料。既有未簽章測試包不能使用內建簽章更新。目前候選版的升級 fixture 使用由 0.2.12 與 0.2.22 固定發布來源建出的核心，舊安裝器的完整升級另有範圍；CI 不代表已修復你的電腦或通過真 BAT／模型驗收。",
+        "On Windows, quit Dashboard from its tray menu and install the 0.1.19 package while preserving application data. Existing unsigned test packages cannot use in-app signed updates. Current candidate upgrade fixtures use cores built from pinned published 0.2.12 and 0.2.22 sources; old-installer upgrades are separate. CI does not establish recovery on your computer or real BAT/model acceptance.",
+        "Windows 請從系統匣退出 Dashboard，再安裝 0.1.19 套件並保留應用程式資料。既有未簽章測試包不能使用內建簽章更新。目前候選版的升級 fixture 使用由 0.2.12 與 0.2.22 固定發布來源建出的核心，舊安裝器的完整升級另有範圍；CI 不代表已修復你的電腦或通過真 BAT／模型驗收。",
         "p",
     )
     + bi(
@@ -484,7 +484,7 @@ parts.append(
         "p",
     )
     + bi("Stable", "穩定版", "p")
-    + '<pre class="install-command" tabindex="0" aria-label="Stable installer arguments / 穩定版安裝器參數"><code>--tag v0.2.22 --channel-check stable</code></pre>'
+    + '<pre class="install-command" tabindex="0" aria-label="Stable installer arguments / 穩定版安裝器參數"><code>--tag v0.2.23 --channel-check stable</code></pre>'
     + bi("Prerelease", "預覽版", "p")
     + '<pre class="install-command" tabindex="0" aria-label="Preview installer arguments / 預覽版安裝器參數"><code>--tag v0.2.13-preview.20261022 --channel-check preview</code></pre>'
     + bi(
@@ -501,9 +501,9 @@ parts.append(
         "button light lang-zh",
     )
     + link(
-        repo + "/releases/tag/v0.2.22",
-        "Download stable 0.2.22 →",
-        "下載穩定版 0.2.22 →",
+        repo + "/releases/tag/v0.2.23",
+        "Download stable 0.2.23 →",
+        "下載穩定版 0.2.23 →",
         "text-link",
     )
     + link(

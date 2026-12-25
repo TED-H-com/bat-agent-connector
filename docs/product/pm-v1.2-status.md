@@ -1,5 +1,13 @@
 # PM v1.2 開發狀態
 
+Connector 0.2.23／Desktop 0.1.19 已於 2026-12-25 14:30:07 UTC [發布](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.23)。
+#582 已合併。來源、CI 與各項驗收範圍見[交付紀錄](implementation-status.md#connector-0223desktop-0119-交付)。
+
+Connector 0.2.23 / Desktop 0.1.19 shipped after #582 merged. See the delivery record for the
+source, CI runs and separate installation and live acceptance requirements.
+
+## Connector 0.2.22／Desktop 0.1.18 交付（歷史 / historical）
+
 Connector 0.2.22／Desktop 0.1.18 已於 2026-12-24 07:42:12 UTC [發布](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.22)。
 #577 已合併。來源、CI 與各項驗收範圍見[交付紀錄](implementation-status.md#connector-0222desktop-0118-交付)。
 
