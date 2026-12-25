@@ -217,7 +217,7 @@ async def test_nothing_in_flight_needs_no_previous_support_declaration(produced)
 ])
 async def test_known_incompatibility_wins_over_other_unknowns(produced, parameters, fact, reason):
     service, state, journal, *_ = produced
-    declare_previous(service, state, **parameters)
+    declare_previous(service, state, reader_formats={}, **parameters)
     api_auth.issue(journal.db, "fixture-reader", ["observe"])
     preview = preview_unchanged(service, journal)
     assert preview["verdict"] == "incompatible"
@@ -262,9 +262,9 @@ async def test_in_flight_requires_that_builds_explicit_operation_support(produce
     assert sent == ["uncertain-original-key"]
 
 
-async def test_present_credentials_have_no_format_version_and_remain_unknown(produced):
+async def test_undeclared_reader_does_not_certify_current_credentials(produced):
     service, state, journal, *_ = produced
-    declare_previous(service, state)
+    declare_previous(service, state, reader_formats={})
     token = api_auth.issue(journal.db, "fixture-reader", ["observe"])
     preview = preview_unchanged(service, journal)
     assert preview["verdict"] == "unknown"
@@ -287,7 +287,8 @@ async def test_real_unversioned_deployment_receipt_remains_unknown(produced, ins
     assert preview["facts"]["enrollment"]["reason"] == "ENROLLMENT_RECEIPT_UNVERSIONED"
 
 
-def test_real_enrollment_with_current_credentials_and_receipt_stays_unknown(installation):
+@pytest.mark.parametrize("declared", [True, False])
+def test_real_enrollment_needs_verified_reader_support(installation, declared):
     home, installed_root, _, first, inspect, finalize = installation
     receipt = Path(finalize()["receipt"])
     proofs = {installed_root: inspect(installed_root, first, home=home)}
@@ -307,7 +308,7 @@ def test_real_enrollment_with_current_credentials_and_receipt_stays_unknown(inst
     assert service.apply()["installed"] == second
     state = service.read()
     assert state["previous"] == first["commit"]
-    declare_previous(service, state)
+    declare_previous(service, state, reader_formats=None if declared else {})
 
     with closing(Journal(home / "journal" / "tasks.sqlite3")) as journal:
         token = api_auth.issue(journal.db, "enrolled-reader", ["observe"])
@@ -316,11 +317,20 @@ def test_real_enrollment_with_current_credentials_and_receipt_stays_unknown(inst
         assert facts["journal"]["compatibility"] == "compatible"
         assert facts["newer_journal_fence"]["compatibility"] == "compatible"
         assert facts["in_flight"]["reason"] == "NO_IN_FLIGHT_WORK"
-        assert preview["verdict"] == "unknown"
-        assert facts["credentials"]["reason"] == "CREDENTIAL_FORMAT_UNVERSIONED"
-        assert facts["enrollment"]["reason"] == "ENROLLMENT_RECEIPT_UNVERSIONED"
         assert facts["credentials"]["value"]["records"]["api_principals"] == 1
-        assert facts["enrollment"]["value"]["unversioned_deployment_receipts"] == 1
+        if declared:
+            assert preview["verdict"] == "compatible"
+            assert facts["credentials"]["reason"] == "CREDENTIAL_FORMAT_SUPPORTED"
+            assert facts["enrollment"]["value"]["format_1_receipts"] == 1
+            doc = json.loads(receipt.read_bytes())
+            doc["build_identity"]["commit"] = "f" * 40
+            files.atomic_write(receipt, json.dumps(doc).encode())
+            assert preview_unchanged(service, journal)["verdict"] == "unknown"
+        else:
+            assert preview["verdict"] == "unknown"
+            assert facts["credentials"]["reason"] == "CREDENTIAL_FORMAT_UNVERSIONED"
+            assert facts["enrollment"]["reason"] == "ENROLLMENT_RECEIPT_UNVERSIONED"
+            assert facts["enrollment"]["value"]["unversioned_deployment_receipts"] == 1
         assert token not in json.dumps(preview)
 
 
@@ -441,3 +451,31 @@ def test_journal_argument_cannot_silently_invoke_plain_rollback(deployment, monk
         updater.main(["rollback", "--journal", "/fixture/journal.db"])
     assert refused.value.code == 2
     assert tree_snapshot(service.home) == before
+
+@pytest.mark.parametrize("bad", ["actor", "scopes", "hash", "token", "column"])
+async def test_bad_credential_shape_never_certified(produced, bad):
+    service, state, journal, *_ = produced
+    declare_previous(service, state)
+    api_auth.issue(journal.db, "reader", ["observe"])
+    admin = journal.path.parent / "task-admin.token"
+    files.atomic_write(admin, b"x" * 64)
+    assert preview_unchanged(service, journal)["verdict"] == "compatible"
+    if bad == "token":
+        files.atomic_write(admin, b"x" * 63)
+    else:
+        journal.db.execute({
+            "actor": "UPDATE api_principals SET actor='local-admin'",
+            "scopes": "UPDATE api_principals SET scopes='[123]'",
+            "hash": "UPDATE api_principals SET token_hash='x'",
+            "column": "ALTER TABLE api_principals ADD COLUMN future TEXT",
+        }[bad])
+    assert preview_unchanged(service, journal)["verdict"] == "unknown"
+
+
+def test_reader_supplement_requires_both_exact_identities():
+    from bat_agent_connector.rollback_formats import LEGACY_READER, reader_formats
+    commit, digest = LEGACY_READER
+    assert reader_formats({}, commit, digest) == {"credentials": [1], "receipts": [1]}
+    assert reader_formats({}, commit, "a" * 64) == {}
+    assert reader_formats({}, "b" * 40, digest) == {}
+    assert reader_formats({"reader_formats": {}}, commit, digest) == {}

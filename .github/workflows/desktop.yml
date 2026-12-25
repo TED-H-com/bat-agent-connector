@@ -668,17 +668,17 @@ jobs:
         working-directory: .
         timeout-minutes: 8
         run: uv run --locked --extra dev --extra desktop-build python desktop/tests/managed-upgrade-fixture.py --previous-resources .upgrade-baseline/desktop/managed-runtime --current-resources desktop/managed-runtime --previous-source .upgrade-baseline --receipt desktop/test-results/packaged-core-upgrade.json
-      - name: Check out the latest stable core upgrade baseline (0.2.21)
+      - name: Check out the latest stable core upgrade baseline (0.2.22)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: f3c33a7b489d39d9d885726a641e54612dd09323
+          ref: 617348b8f0841cdb5558942c006aaeaaa8ebd361
           path: .upgrade-current-stable
           persist-credentials: false
       - name: Build the latest stable core from its own locked environment
         working-directory: .upgrade-current-stable
         timeout-minutes: 8
         env:
-          BATC_BUILD_COMMIT: f3c33a7b489d39d9d885726a641e54612dd09323
+          BATC_BUILD_COMMIT: 617348b8f0841cdb5558942c006aaeaaa8ebd361
         run: uv run --python 3.13 --locked --extra desktop-build python desktop/scripts/build-managed-runtime.py
       - name: Latest stable packaged core upgrade retains identity, workspace and original intents
         working-directory: .

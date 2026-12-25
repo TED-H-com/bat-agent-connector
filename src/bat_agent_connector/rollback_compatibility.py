@@ -10,7 +10,7 @@ import tempfile
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-from . import platform_files
+from . import platform_files, rollback_formats
 from .build_identity import build_identity
 from .task_journal import LATEST_DATA_STEP
 from .update_install import digest_files, package_files
@@ -18,7 +18,8 @@ from .update_release import EPOCH, require
 
 
 def declaration(*, journal_max=LATEST_DATA_STEP, newer_journal_fence=True,
-                operation_support=(), enrollment_formats=(1,), enrollment_epochs=(EPOCH,)):
+                operation_support=(), enrollment_formats=(1,), enrollment_epochs=(EPOCH,),
+                reader_formats=None):
     """Producer for the shipped declaration; parameters also exercise future/older contracts.
 
     No in-flight action/step compatibility has been certified by this declaration.
@@ -26,7 +27,8 @@ def declaration(*, journal_max=LATEST_DATA_STEP, newer_journal_fence=True,
     """
     return {"format": 1, "journal_max": journal_max,
             "newer_journal_fence": newer_journal_fence, "operation_support": list(operation_support),
-            "enrollment_formats": list(enrollment_formats), "enrollment_epochs": list(enrollment_epochs)}
+            "enrollment_formats": list(enrollment_formats), "enrollment_epochs": list(enrollment_epochs),
+            "reader_formats": rollback_formats.FORMATS if reader_formats is None else reader_formats}
 
 
 def _valid(doc):
@@ -41,6 +43,9 @@ def _valid(doc):
             and 0 <= doc["journal_max"] <= 2147483647 and type(doc.get("newer_journal_fence")) is bool
             and integers(doc.get("enrollment_formats")) and integers(doc.get("enrollment_epochs"))
             and isinstance(doc.get("operation_support"), list)):
+        return False
+    readers = doc.get("reader_formats", {})
+    if not isinstance(readers, dict) or not all(integers(v) for v in readers.values()):
         return False
     kinds = set()
     for item in doc["operation_support"]:
@@ -93,6 +98,7 @@ def _previous(record):
         require(_valid(doc), "declaration_invalid")
     except (OSError, ValueError, TypeError, RecursionError):
         return identity, None, "PREVIOUS_DECLARATION_UNREADABLE_OR_INVALID"
+    doc["reader_formats"] = rollback_formats.reader_formats(doc, identity["commit"], record["proof"]["files"])
     return identity, doc, None
 
 
@@ -174,8 +180,12 @@ def _journal(path):
         require(len(counts) <= 1000 and len(steps) <= 1000, "journal_group_limit")
         credentials = {"api_principals": db.execute("SELECT COUNT(*) FROM api_principals").fetchone()[0],
                        "capabilities": db.execute("SELECT COUNT(*) FROM capabilities").fetchone()[0]}
-    credentials["admin_token_file"] = int(os.path.lexists(path.parent / "task-admin.token"))
-    return recorded, {"counts": counts, "steps": steps}, {"format": None, "records": credentials}
+        layout = rollback_formats.credential_layout(db, credentials)
+    admin = path.parent / "task-admin.token"
+    credentials["admin_token_file"] = int(os.path.lexists(admin))
+    if credentials["admin_token_file"]:
+        layout = layout and rollback_formats.valid_admin(admin)
+    return recorded, {"counts": counts, "steps": steps}, {"format": 1 if layout else None, "records": credentials}
 
 
 def preview(state, *, journal, observed_at):
@@ -219,15 +229,21 @@ def preview(state, *, journal, observed_at):
                                       for row in in_flight["steps"])
         fact("in_flight", in_flight, "compatible" if supported else "unknown",
              "IN_FLIGHT_SUPPORT_DECLARED" if supported else "IN_FLIGHT_SUPPORT_UNDECLARED")
+    readers = support["reader_formats"] if support else {}
+    if credentials is not None and not readers.get("credentials"):
+        credentials["format"] = None
     fact("credentials", credentials, "unknown", journal_reason if credentials is None else
          "CREDENTIAL_FORMAT_UNVERSIONED")
     if credentials is not None and not any(credentials["records"].values()):
         fact("credentials", credentials, "compatible", "NO_CREDENTIAL_RECORDS")
+    elif credentials is not None and credentials["format"] == 1:
+        fits = 1 in readers["credentials"]
+        fact("credentials", credentials, "compatible" if fits else "incompatible",
+             "CREDENTIAL_FORMAT_SUPPORTED" if fits else "CREDENTIAL_FORMAT_UNSUPPORTED")
     try:
-        receipts = sum((Path(item["root"]) / "rollout-receipt.json").exists()
-                       for item in state["versions"].values())
+        total, receipts = rollback_formats.receipts(state["versions"], readers.get("receipts", ()))
         enrollment = {"state_format": state["format"], "epoch": state["epoch"],
-                      "unversioned_deployment_receipts": receipts}
+                      "unversioned_deployment_receipts": receipts, "format_1_receipts": total - receipts}
         if receipts:
             fact("enrollment", enrollment, "unknown", "ENROLLMENT_RECEIPT_UNVERSIONED")
         elif state.get("pending") or state.get("enrollment"):

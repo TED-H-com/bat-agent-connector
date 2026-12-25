@@ -153,7 +153,7 @@ Temporary copies are removed when the read completes.
 Every fact has a value, compatibility classification, reason, evidence build,
 observer build and observation time. Journal data step, newer-journal fence,
 in-flight action/status and step counts, credential records and enrollment
-formats remain separate facts. The previous build's support comes only from
+formats remain separate facts. The previous build's journal, operation and enrollment support comes from
 its own `compatibility.json`, read without executing code and checked against
 its saved package digest. A missing, malformed, unreadable or changed declaration
 cannot establish support. Existing releases through 0.2.12 have no declaration;
@@ -167,23 +167,25 @@ and `__init__.py`; the declaration's digest already binds it to its build.
 declarations. `incompatible` means at least one known fact conflicts, even when
 other facts are unknown. Otherwise the verdict is `unknown`, never safe. An empty
 credential store is a known absence of records, not a known credential format.
-Present API-principal records, task capabilities and the local admin token have
-no independent format version and remain unknown. Updater state has format 1
-and an epoch; retained deployment receipts have no format version and remain
-unknown. External BAT/profile/keychain credentials are not inspected. The
-shipped declaration certifies no in-flight actions yet; their support remains
-unknown, including legacy task/command work. Parameterized test declarations
-exercise lower data-step maxima, missing fences and future support separately.
-An empty work set has reason `NO_IN_FLIGHT_WORK`; `IN_FLIGHT_SUPPORT_DECLARED`
-means existing rows and every recorded step are covered by the declaration.
+For credentials and receipts, the declaration contains the accepted reader
+formats. A narrowly scoped supplement for 0.2.22 requires both the published
+source commit and its exact 307-file package inventory digest, verified against
+the retained proof. This supplement applies only to that unmodified package
+with a valid declaration missing the reader field. An explicit declaration
+always takes priority.
 
-Today, every real enrolled installation previews `unknown` even when its journal
-and fence facts are compatible: it has unversioned credentials or a retained
-rollout receipt. A known incompatibility still takes precedence. Versioned
-credential and receipt formats, with declared reader support, are needed to make
-`compatible` reachable for these deployments. Versioning those formats is
-separate work. A rollback policy that refused `unknown` would refuse rollback
-on every current installation with these otherwise-compatible facts.
+Format 1 identifies the original on-disk representation by structure. Credential
+checks compare the principal and capability table shapes, hash encoding, actor
+and scope values, timestamps and the private admin file format. No credential
+values are emitted. The check does not authenticate to any outside service.
+Receipt format 1 requires the original complete document, exact deployment
+identity, package path and inventory, Python digest, canonical workflow and
+entry points. Each receipt is checked against its own installation. Recognition
+does not add fields to existing data or rewrite previous release declarations.
+Unknown readers, unexpected layouts and unverifiable receipts retain an unknown
+verdict. The updater's format and epoch checks still apply independently.
+No in-flight actions have been certified yet. Legacy tasks, commands and
+unsettled steps still require matching declarations.
 
 Even `compatible` does not prove every rollback effect will succeed: observation
 can become stale, external systems can change, and declarations do not execute

@@ -3,6 +3,18 @@
   "journal_max": 3,
   "newer_journal_fence": true,
   "operation_support": [],
-  "enrollment_formats": [1],
-  "enrollment_epochs": [1]
+  "enrollment_formats": [
+    1
+  ],
+  "enrollment_epochs": [
+    1
+  ],
+  "reader_formats": {
+    "credentials": [
+      1
+    ],
+    "receipts": [
+      1
+    ]
+  }
 }
