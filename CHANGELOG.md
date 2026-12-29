@@ -12,6 +12,7 @@
   service, transcript upload or required Git hook.
 - Add two read-only MCP tools and a scoped Dashboard entry for compatible BAT clients.
   Keep the previous Dashboard views and the upstream BAT protocol.
+- Keep Windows managed services in the background and retain the inherited control pipes.
 - Exercise the previous stable Connector 0.2.23 core in the Windows upgrade check.
 
 ## 0.2.23 / Desktop 0.1.19 (2026-12-25)
