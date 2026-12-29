@@ -40,9 +40,9 @@ def test_windows_spawn_flags_and_fixed_warning(monkeypatch, allowed):
     popen = Mock()
     monkeypatch.setattr(detached.hidden_process, "popen", popen)
     log = io.BytesIO()
-    child = detached.spawn(["fixed-runtime", "serve"], windows=True, creationflags=0x208, stderr=log)
+    child = detached.spawn(["fixed-runtime", "serve"], windows=True, creationflags=0x08000200, stderr=log)
     assert child is popen.return_value
-    assert popen.call_args.kwargs["creationflags"] == 0x208 | (detached.BREAKAWAY if allowed else 0)
+    assert popen.call_args.kwargs["creationflags"] == 0x08000200 | (detached.BREAKAWAY if allowed else 0)
     assert log.getvalue() == (b"" if allowed else detached.WARNING)
 
 
@@ -53,8 +53,8 @@ def test_access_denied_retries_once_without_breakaway(monkeypatch):
     popen = Mock(side_effect=[denied, object()])
     monkeypatch.setattr(detached.hidden_process, "popen", popen)
     log = io.BytesIO()
-    detached.spawn(["fixed-runtime"], windows=True, creationflags=0x208, stderr=log)
-    assert [call.kwargs["creationflags"] for call in popen.call_args_list] == [0x1000208, 0x208]
+    detached.spawn(["fixed-runtime"], windows=True, creationflags=0x08000200, stderr=log)
+    assert [call.kwargs["creationflags"] for call in popen.call_args_list] == [0x09000200, 0x08000200]
     assert log.getvalue() == detached.WARNING
 
 
@@ -63,7 +63,7 @@ def test_other_spawn_errors_are_not_retried(monkeypatch):
     popen = Mock(side_effect=OSError("launch failed"))
     monkeypatch.setattr(detached.hidden_process, "popen", popen)
     with pytest.raises(OSError):
-        detached.spawn(["fixed-runtime"], windows=True, creationflags=0x208, stderr=io.BytesIO())
+        detached.spawn(["fixed-runtime"], windows=True, creationflags=0x08000200, stderr=io.BytesIO())
     assert popen.call_count == 1
 
 

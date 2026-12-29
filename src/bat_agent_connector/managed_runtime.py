@@ -227,7 +227,9 @@ def _spawn(root):
     if getattr(sys, "frozen", False):
         options["env"] = {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}
     if os.name == "nt":
-        options["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+        # DETACHED_PROCESS would cause Windows to ignore CREATE_NO_WINDOW.
+        options["creationflags"] = (getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+                                    | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200))
     else:
         options["start_new_session"] = True
     with os.fdopen(open_private_file(root / "service.log", os.O_WRONLY | os.O_CREAT | os.O_TRUNC), "wb") as log:
@@ -562,7 +564,15 @@ def _failure_location(error):
     return result
 
 
+def ensure_standard_streams():
+    """Fill missing windowed streams while preserving inherited IPC pipes."""
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name) is None:
+            setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
+
+
 def main(argv=None, prog=None):
+    ensure_standard_streams()
     parser = argparse.ArgumentParser(prog=prog, description="Managed desktop central runtime")
     parser.add_argument("command", choices=("ensure", "serve", "browser", "stop", "resume", "status", "describe"))
     parser.add_argument("--data-dir")
