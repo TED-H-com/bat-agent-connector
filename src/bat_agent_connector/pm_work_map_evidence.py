@@ -358,12 +358,12 @@ def has_sources(db, wid, wi):
     if pm_source_lineage.roots(db, "work_item", wi):
         return True
     return db.execute("""SELECT
-        EXISTS(SELECT 1 FROM work_attempts WHERE workspace_id=:wid AND work_item_id=:wi)
-        OR EXISTS(SELECT 1 FROM work_item_links WHERE work_item_id=:wi
+        EXISTS(SELECT 1 FROM work_attempts WHERE workspace_id=? AND work_item_id=?)
+        OR EXISTS(SELECT 1 FROM work_item_links WHERE work_item_id=?
                   AND removed_at IS NULL AND kind IN ('session','checkpoint'))
-        OR EXISTS(SELECT 1 FROM pm_external_links WHERE workspace_id=:wid AND work_item_id=:wi AND state='active')
-        OR EXISTS(SELECT 1 FROM pm_evidence_captures WHERE workspace_id=:wid AND work_item_id=:wi)""",
-        {"wid": wid, "wi": wi}).fetchone()[0]
+        OR EXISTS(SELECT 1 FROM pm_external_links WHERE workspace_id=? AND work_item_id=? AND state='active')
+        OR EXISTS(SELECT 1 FROM pm_evidence_captures WHERE workspace_id=? AND work_item_id=?)""",
+        (wid, wi, wi, wid, wi, wid, wi)).fetchone()[0]
 
 
 @_snapshot_read
