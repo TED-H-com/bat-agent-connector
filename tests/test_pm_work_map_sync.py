@@ -262,7 +262,11 @@ async def test_new_head_keeps_first_verification_per_surviving_sha(daemon, local
     began = time.time() - 15 * day
     saved['rows'][0]['first_seen'] = {C1: began + day}
     db.execute('UPDATE board_github_sync SET work_map_metadata=?', (json.dumps(saved),))
-    local_git.update(head=C2, commits=[C1, C2])
+    local_git.update(head=C2, commits=[C1, C2], race=True)
+    await _scheduled(daemon)
+    deferred, = pm_work_map_sync.read(daemon.ops, PERSON, ws, pid)['deliveries']
+    assert not deferred['commits'] and not deferred['member_at'] and C1 not in str(deferred)
+    local_git.update(head=C2, race=False)
     await _scheduled(daemon)
     pr, = pm_work_map_sync.read(daemon.ops, PERSON, ws, pid)['deliveries']
     assert pr['member_at'][C1] == began + day < began + 14 * day < pr['member_at'][C2]

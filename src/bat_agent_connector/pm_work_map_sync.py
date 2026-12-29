@@ -172,6 +172,10 @@ def collect(request, identity, items, scope, origin, *, authenticated, deadline)
             row['deferred'] = True
             partial = True
         if not row.get('commits'):
+            # A missed poll cannot establish current membership or erase an
+            # earlier observation. Only a new complete list can reuse these
+            # private timestamps, intersected with its exact surviving SHAs.
+            row['first_seen'] = _first_seen(prior)
             partial = True
     return {'identity': identity, 'origin': origin, 'since': since, 'rows': rows, 'events': events, 'partial': partial}
 
