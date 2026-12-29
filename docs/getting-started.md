@@ -21,7 +21,7 @@ Use the platform asset on the release page. Separate GitHub Actions candidates m
 
 For Windows, download `better-agent-dashboard_0.1.19_windows_x64.exe`, quit Dashboard through its tray menu, then run the installer. Preserve the existing application data; do not delete the Connector journal or credentials. Existing unsigned test packages cannot use the in-app signed update path. Other platforms use their matching package above.
 
-Current candidate checks build older Connector cores from pinned published 0.2.12 and 0.2.22 sources, then exercise the upgrade to the candidate while checking retained identity, data and original operations. The candidate must have a higher Connector version; same-version comparisons are refused. The published 0.2.23 release used the 0.2.12 and 0.2.22 baselines. These core fixtures do not exercise an old desktop installer upgrading to a new installer or establish recovery on your machine. Final source and passed CI evidence are recorded in [delivery status](product/implementation-status.md).
+Current candidate checks build older Connector cores from pinned published 0.2.12 and 0.2.23 sources, then exercise the upgrade to the candidate while checking retained identity, data and original operations. The candidate must have a higher Connector version; same-version comparisons are refused. The published 0.2.23 release used the 0.2.12 and 0.2.23 baselines. These core fixtures do not exercise an old desktop installer upgrading to a new installer or establish recovery on your machine. Final source and passed CI evidence are recorded in [delivery status](product/implementation-status.md).
 
 ## First launch: your local Connector
 
@@ -91,6 +91,23 @@ operation before taking further action.
 Open **Projects**, associate the project with the configured repository, choose the bound host/workspace and review a fixed source commit before dispatching instructions, a model and optional attachment revisions. Same-host continuation can use a fixed local checkpoint; another host uses an explicitly published commit through the bound repository. Manual source work stays read-only.
 
 The adjustable left tree keeps the selected conversation, reply controls and result links together. A send receipt records that request's outcome; a historical queued receipt is not the current BAT queue position. Model preferences affect the offered selection, not provider authorization. Saved skill selections pin reviewed catalog sources and are not automatic activation in a running agent. **Create repair work** records fixed failure evidence; review its destination and source before starting the new work.
+
+### Check yesterday’s merges and pick up work
+
+**Source build, pending release.** A compatible Connector offers **Work map** after setup.
+Open it from a PM workspace for **Workspace map**. If the map is empty, check membership
+and the project and Work bindings. For PR updates, check the project's authorized GitHub sync.
+
+1. Select **Yesterday** under **Activity period**, then **PRs merged** in **Delivery activity**.
+   The list includes PRs opened before yesterday. The project list still shows current work.
+2. Under **Where to pick up**, choose **Blocked** or **Awaiting merge**. Expand a project and a topic.
+   Check the last verification time, **Session evidence**, **Acceptance** and **Deployment** separately.
+3. Under **Open the work in**, choose **Handoff preview** for the intended workspace.
+   Use **Copy summary** or **Copy prompt**. Review the text and recheck the target and HEAD
+   before acting. Previewing and copying leave the session and checkout untouched.
+
+The **Development funnel** waits 14 days for each coding session. Choose **Last 30 days**
+to include older starts. [See how verified delivery, missing records and time windows work](design/work-map.md#english).
 
 ### Background, browser and recovery
 

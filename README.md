@@ -8,6 +8,10 @@ Better Agent Dashboard keeps project state, PM discussions and decisions in one 
 Start with the live Overview, open a problem's original record, and discuss it with the PM without rebuilding the context.
 Review the proposed update and explicitly adopt it; requirements, work and delivery keep their own evidence.
 
+**Work map · source code, pending release.** Choose **Yesterday → PRs merged** to see what landed.
+Expand a topic to check acceptance, blockers and the next step across agents.
+[Preview a handoff and read the counting rules](docs/design/work-map.md#english).
+
 [Open the interactive Dashboard demo](https://ted-h-com.github.io/bat-agent-connector/demo/?lang=en).
 Explore the actual shared interface with synthetic, read-only project data: search work,
 expand requirements, inspect delivery evidence and browse sessions. The demo also links to
