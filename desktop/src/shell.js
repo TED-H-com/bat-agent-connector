@@ -107,7 +107,10 @@ export function dashboardShell({navigation, namespace, caps, api, guard, onEvent
     ['operations', 'nav_operations'], ['delivery', 'nav_delivery'], ['artifact-review', 'ar_nav'], ['cleanup', 'nav_cleanup'], ['sessions', 'nav_sessions'],
   ].map(([id, key]) => ({label: t(key), href: '#/' + id})).concat([{key: 'workbench', label: t(candidate ? 'wc_classic' : 'wc_candidate'), href: layoutUrl.href}]).concat(caps()?.features?.pm_workspaces ? [{key: 'create-workspace', label: t('ui_new_workspace'), href: '#/pm/new'}] : [])});
   tools.querySelector(':scope > button').append(icon('chevron-down'));
-  aside.querySelector('.workspace-nav-footer').replaceChildren(h('a', {href: '#/home', 'data-shell-pending': '', 'aria-label': t('ui_pending')}, icon('inbox'), h('span', {}, t('ui_pending')), pendingCounts[1]), tools,
+  aside.querySelector('.workspace-nav-footer').replaceChildren(
+    ...(caps()?.features?.pm_work_map?.version === 1 ? [h('a', {href: '#/work-map', 'data-shell-work-map': ''},
+      icon('network'), h('span', {}, t('wm_title')))] : []),
+    h('a', {href: '#/home', 'data-shell-pending': '', 'aria-label': t('ui_pending')}, icon('inbox'), h('span', {}, t('ui_pending')), pendingCounts[1]), tools,
     h('a', {href: '#/settings', 'data-shell-settings':''}, icon('settings'), h('span', {}, t('ui_settings'))));
   function switcher(label, className) {
     const trigger = button({variant: 'ghost', label: h('span', {class: 'shell-workspace-name'}, label), icon: 'chevron-down', iconPosition:'end',
@@ -160,7 +163,7 @@ export function dashboardShell({navigation, namespace, caps, api, guard, onEvent
     for (const link of aside.querySelectorAll('.workspace-nav-footer > a')) link.setAttribute('aria-current', link.getAttribute('href') === '#/' + currentRoute ? 'page' : 'false');
     tools.querySelector(':scope > button').setAttribute('aria-current', ['operations','op','delivery','artifact-review','cleanup','sessions'].includes(currentRoute) ? 'page' : 'false');
     pending.setAttribute('aria-current', currentRoute === 'home' ? 'page' : 'false');
-    const routeKey = {pm: 'ui_' + (currentView || 'discussions'), home: 'ui_pending', settings: 'ui_settings',
+    const routeKey = {'work-map': 'wm_title', pm: 'ui_' + (currentView || 'discussions'), home: 'ui_pending', settings: 'ui_settings',
       operations: 'nav_operations', delivery: 'nav_delivery', cleanup: 'nav_cleanup', 'artifact-review': 'ar_nav',
       projects: 'ui_all_projects', project: 'ui_project', sessions: 'nav_sessions', session: 'nav_sessions',
       item: 'ui_work_item', work: 'workspace_work_details', approvals: 'bulk_title', start: 'start_title_page',

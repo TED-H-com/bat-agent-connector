@@ -41,6 +41,7 @@ import {restoreBrowserSession, browserSessionToken, forgetBrowserSession, browse
 import {setupSidebarResizer, setupMobileSessionLayout} from "./workspace-layout.js";
 import {observeViewport} from './ui/viewport.js';
 import {attentionView} from "./attention.js";
+import {workMapView} from "./work-map.js";
 import {parsePullRequest} from "./delivery-input.js";
 import {sessionLabelsPanel, validLabels} from "./session-labels.js";
 import {readArtifactContent} from "./transport/artifact-content.ts";
@@ -1512,6 +1513,22 @@ function opRow(op, open) {
 }
 
 // ------------------------------------------------------------------ views
+function landingPage() {
+  return state.caps?.features?.pm_work_map?.version === 1 &&
+    !(state.caps.managed_installation && !state.caps.hosts?.length) ? 'work-map' : 'home';
+}
+function afterSignIn() {
+  // Preserve a pinned project through authentication, including invalid scopes.
+  if (!location.hash.startsWith('#/work-map/')) location.hash = '#/' + landingPage();
+}
+async function viewWorkMap(main, workspaceId, ...extra) {
+  const connection = {epoch: state.epoch, namespace: state.namespace, generation};
+  const bat = workspaceId === 'bat';
+  return workMapView({main, h, api, workspaceId: bat ? undefined : workspaceId, batScope: bat ? extra[0] : undefined,
+    available: state.caps?.features?.pm_work_map?.version === 1 && extra.length === (bat ? 1 : 0),
+    guard: () => assertView(connection), onEvents, debounceRefresh, online: () => state.online, onOnline});
+}
+
 async function viewHome(main) {
   const connection = {epoch: state.epoch, namespace: state.namespace, generation};
   return attentionView({main, h, t, api, onPending: value => shell?.pending(value), caps: state.caps, storageKey: `batc.attention.${connection.namespace}`,
@@ -3903,7 +3920,7 @@ function viewBrowserSignedOut(main) {
     try {
       await connectBrowserToken(token);
       if (!saved) saveToken(token, remember.checked);
-      location.hash = "#/home";
+      afterSignIn();
       await route();
     } catch (error) {
       if (error.code !== 'CONNECTION_CHANGED') {
@@ -4049,7 +4066,7 @@ async function nativeTransition(kind, config = null) {
         // reconnected managed account; a different backend/principal stays isolated.
         try { await activate(caps, status.endpoint, false, status.configuration_source); }
         catch (error) { if (attempt === state.nativeAttempt) { if (kind !== "recover") await nativeDisconnect(); disconnect(); } throw error; }
-        if (kind === "connect" && attempt === state.nativeAttempt) location.hash = "#/home";
+        if (kind === "connect" && attempt === state.nativeAttempt) afterSignIn();
       }
     }
   } catch (error) {
@@ -4688,7 +4705,18 @@ async function viewWorkItem(main, wid) {
   const kind = h("select", {}, ...["session", "checkpoint", "operation", "task", "pull_request", "github_source"].map(k =>
     h("option", { value: k }, t("link_" + k))));
   const ref = h("input", { placeholder: t("link_ref_hint"), "aria-label": t("link_ref_hint") });
-  kind.onchange = () => { ref.placeholder = t("link_ref_" + kind.value); };
+  const sessionKind = h("select", {"aria-label": t("wm_kind")},
+    ...["", "coding", "research"].map(value => h("option", {value}, t(value === "research" ? "wm_research_kind" : "wm_" + (value || "unclassified")))));
+  const sessionStart = h("input", {type: "datetime-local", "aria-label": t("wm_started")});
+  const classification = h("div", {class: "filters", "data-session-classification": ""}, sessionKind,
+    h("label", {hidden: true}, t("wm_started"), " ", sessionStart));
+  sessionKind.onchange = () => {sessionStart.parentElement.hidden = !sessionKind.value;};
+  const clearClassification = () => {sessionKind.value = sessionStart.value = ""; sessionKind.onchange();};
+  kind.onchange = () => {
+    ref.placeholder = t("link_ref_" + kind.value);
+    classification.hidden = kind.value !== "session" || state.caps?.features?.pm_work_map?.version !== 1;
+    clearClassification();
+  };
   kind.onchange();
   const results = state.caps?.features?.work_item_results?.version === 1 ? resultSourcesPanel({h, t, api,
     guard: () => assertView(connection), workItemId: wid, linkTarget, onEvents, errorBox}) : null;
@@ -4796,7 +4824,7 @@ async function viewWorkItem(main, wid) {
     const link = async (params, scope, typed) => {
       requireMutable();
       if (await change(notice, "work_item.link", { work_item_id: wid }, params, {}, scope)) {
-        if (typed) ref.value = "";
+        if (typed) {ref.value = ""; clearClassification();}
         render();
       }
     };
@@ -4825,8 +4853,18 @@ async function viewWorkItem(main, wid) {
       h("div", { class: "actions" }, h("a", { href: `#/cleanup/item/${wid}` }, t("nav_cleanup"))),
       h("h2", {}, t("links")), h("div", { class: "panel" },
         ...(linkRows.length ? linkRows : [h("p", { class: "muted" }, t("no_links"))]),
-        live && may("manage") ? h("div", { class: "filters" }, kind, ref, h("button", { class: "secondary", onclick: () => {
-          if (ref.value.trim()) link({ kind: kind.value, ref: ref.value.trim() }, `wi.link.${wid}`, true);
+        live && may("manage") ? h("div", { class: "filters" }, kind, ref, classification, h("button", { class: "secondary", onclick: () => {
+          if (!ref.value.trim()) return;
+          const params = {kind: kind.value, ref: ref.value.trim()};
+          if (!classification.hidden && kind.value === "session" && sessionKind.value) {
+            const start = Date.parse(sessionStart.value);
+            if (!Number.isFinite(start) || start <= 0 || start > Date.now()) {
+              fill(notice, h("p", {class: "error", role: "alert"}, t("wm_start_invalid"))); sessionStart.focus(); return;
+            }
+            params.session_kind = sessionKind.value;
+            params.started_at = Math.floor(start / 1000);
+          }
+          link(params, `wi.link.${wid}`, true);
         } }, t("link"))) : null),
       data.children.length ? [h("h2", {}, t("children")), h("div", { class: "panel" }, ...data.children.map(brief))] : null,
       data.derived.length ? [h("h2", {}, t("derived")), h("div", { class: "panel" }, ...data.derived.map(brief))] : null,
@@ -5403,7 +5441,7 @@ function mountWorkspace(name) {
   document.body.classList.toggle("pm-mode", Boolean(state.token) && name === "pm");
   document.getElementById("main").className = ["session", "work"].includes(name) ? "session-view" : name === "pm" ? "pm-view" : "";
   document.getElementById("workspace-menu").hidden = !state.token;
-  shell?.setRoute(name); workspaceNav?.select(location.hash || "#/home");
+  shell?.setRoute(name); workspaceNav?.select(name === "work-map" ? "#/work-map" : location.hash || "#/home");
   if (!state.token) document.getElementById('nav').replaceChildren(h('a', {href: '#/settings', class: 'on'}, t('ui_settings')));
 }
 let teardown = null;
@@ -5432,7 +5470,7 @@ async function route() {
   state.viewReady = false;
   if (teardown) { teardown(); teardown = null; }
   freshPage();
-  let [name, ...rest] = (location.hash.split("?")[0].replace(/^#\//, "") || "home").split("/").map(decodeURIComponent);
+  let [name, ...rest] = (location.hash.split("?")[0].replace(/^#\//, "") || landingPage()).split("/").map(decodeURIComponent);
   if (name === "home" && state.token && state.caps?.managed_installation && !state.caps.hosts?.length) name = "settings";
   if (lastAppRoute.name === "pm" && ["session", "item", "work"].includes(name) && PROJECT_VIEWS.has(lastAppRoute.view))
     sessionFromMemory = lastAppRoute.view;
@@ -5456,7 +5494,7 @@ async function route() {
     teardown = off || null;
     return;
   }
-  const views = { 'work-list': isWorkbench ? () => {} : viewSessions, pm: viewPmWorkspace, home: viewHome, projects: viewProjects, project: viewProject, item: viewLinkedWorkItem, sessions: viewSessions,
+  const views = { 'work-map': viewWorkMap, 'work-list': isWorkbench ? () => {} : viewSessions, pm: viewPmWorkspace, home: viewHome, projects: viewProjects, project: viewProject, item: viewLinkedWorkItem, sessions: viewSessions,
     cleanup: viewCleanup, approvals: viewApprovals, delivery: viewDelivery, operations: viewOperations, session: viewSession, start: viewStart, published: viewPublished, orchestrate: viewOrchestration, op: viewOperation, settings: viewSettings,
     "artifact-review": viewArtifactReview, work: viewProjectWork, dispatch: viewProjectDispatch,
     host: viewHostDiscovery, task: viewTask,

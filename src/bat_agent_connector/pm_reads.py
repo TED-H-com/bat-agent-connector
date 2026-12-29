@@ -11,6 +11,8 @@ FIELDS = {
     "pm_dependencies_get": ("workspace_id",),
     "pm_dependencies_revisions_list": ("workspace_id", "after", "limit"),
     "pm_dependencies_impact_get": ("workspace_id", "dependency"),
+    "pm_work_map": ("workspace_id", "project_id", "agent", "period", "timezone", "bat_scope"),
+    "pm_work_handoff_preview": ("workspace_id", "work_item_id", "locale", "bat_scope"),
     "pm_overview_get": ("workspace_id",),
     "pm_overview_assessments_list": ("workspace_id", "before", "limit"),
     "pm_overview_assessment_get": ("workspace_id", "assessment_id"),
@@ -136,6 +138,11 @@ def read(ops, principal, method, params):
         raise OperationError("FORBIDDEN", "PM reads need observe", 403)
     if method not in FIELDS or set(params) - set(FIELDS[method]):
         raise OperationError("INVALID_PARAMS", "Unknown PM read parameters", 422)
+    if method in {"pm_work_map", "pm_work_handoff_preview"}:
+        from . import pm_work_map
+        if method == "pm_work_map":
+            return pm_work_map.read(ops, principal, **params)
+        return pm_work_map.preview(ops, principal, **params)
     if method in pm_external_history_links.READS:
         return pm_external_history_links.read(ops, principal, method, params)
     workspace_id, thread_id = params.get("workspace_id"), params.get("thread_id")

@@ -1,8 +1,10 @@
+import {workMapStrings} from './work-map-strings.js';
 import {boardGitHubStrings} from './board-github-strings.js';
 // Global-screen copy. One block per locale; i18n merges these next to the shared UI strings.
 export const globalStrings = {
   en: {
     ...boardGitHubStrings.en,
+    ...workMapStrings.en,
     global_product: 'BAT Dashboard',
     global_first_sentence: 'Connect this dashboard to your Connector.',
     global_setup_guide: 'Setup guide',
@@ -216,6 +218,7 @@ export const globalStrings = {
   },
   'zh-TW': {
     ...boardGitHubStrings['zh-TW'],
+    ...workMapStrings['zh-TW'],
     global_product: 'BAT Dashboard',
     global_first_sentence: '將這個儀表板連到你的 Connector。',
     global_setup_guide: '設定說明',

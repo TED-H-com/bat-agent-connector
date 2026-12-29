@@ -170,6 +170,8 @@ class BoardGitHubProvider:
                     raise BoardGitHubError('rate_limited' if _rate_limited(response.headers, value) else 'auth_required')
                 return response.code, response.headers, value
 
+        from . import pm_work_map_sync
+        scope = cached.get('_work_map_request')
         try:
             previous_repository = cached.get('_repository', {})
             known = previous_repository.get('id') if repository == previous_repository.get('full_name') else None
@@ -193,6 +195,9 @@ class BoardGitHubProvider:
             pages['_repository'] = identity
             for page in range(1, MAX_PAGES + 1):
                 previous = cached.get(str(page), {})
+                if scope and any(item.get('kind') == 'pull_request' and 'times' not in item
+                                 for item in previous.get('items', ())):
+                    previous = {}
                 query = urlencode({'state': 'all', 'sort': 'created', 'direction': 'asc', 'per_page': 100, 'page': page})
                 code, response_headers, values = request(f'/repos/{repository}/issues?{query}', previous.get('etag'))
                 if code == 304:
@@ -207,6 +212,10 @@ class BoardGitHubProvider:
                         raise BoardGitHubError('unreachable')
                     saved = {'etag': etag, 'more': 'rel="next"' in response_headers.get('Link', ''),
                         'items': [normalize(repository, value) for value in values]}
+                    if scope:
+                        for item, value in zip(saved['items'], values, strict=True):
+                            if item['kind'] == 'pull_request':
+                                item['times'] = pm_work_map_sync.times(value)
                 pages[str(page)] = saved
                 for value in saved['items']:
                     old = items.get(value['number'])
@@ -215,8 +224,12 @@ class BoardGitHubProvider:
                     items[value['number']] = value
                 probe_successor = code == 304 and len(saved['items']) == 100
                 if not saved['more'] and not probe_successor:
-                    return {'pages': pages, 'items': list(items.values()), 'authenticated': bool(token),
+                    result = {'pages': pages, 'items': list(items.values()), 'authenticated': bool(token),
                         'repository': repository, 'repository_id': metadata['id']}
+                    if scope:
+                        result['work_map'] = pm_work_map_sync.collect(request, identity, result['items'], scope,
+                            config.api_url, authenticated=bool(token), deadline=deadline)
+                    return result
             raise BoardGitHubError('too_large')
         except (OSError, ValueError, TypeError, AttributeError, urllib.error.URLError, http.client.HTTPException):
             raise BoardGitHubError('unreachable') from None

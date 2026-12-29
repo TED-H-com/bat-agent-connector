@@ -171,6 +171,8 @@ function isForwarder(fn) {
 }
 
 function queryValue(pathname, key) {
+  if (pathname === '/pm/work-map' && key === 'bat_scope') return hex(64);
+  if (pathname === '/pm/work-map' && key === 'period') return 'last7';
   if (/\/quality-reviews\/[^/]+\/assessments\//.test(pathname)) {
     if (key === 'version') return '2';
     if (key === 'document_digest') return hex(64);
@@ -887,6 +889,7 @@ function representativeBody(method, fullPath) {
   if (method !== 'POST') return null;
   const pathname = fullPath.split('?')[0];
   if (pathname === '/operations' || pathname.endsWith('/cancel') || pathname.endsWith('/resume')) return {};
+  if (pathname === '/pm/work-map/handoff-preview') return {workspace_id: ID.ws, work_item_id: ID.wi, locale: 'en'};
   if (pathname === '/repository-previews') return {repository: 'octo/repo', host: 'fixture', workspace_id: 'folder', source_ref: 'refs/heads/main'};
   if (pathname === '/approval-previews') return {host: 'fixture'};
   if (pathname === '/cleanup-previews') return {target: {kind: 'host', host: 'fixture'}, choices: {}};

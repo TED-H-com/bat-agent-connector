@@ -2092,7 +2092,7 @@ pub fn validate_request(input: &ConnectorRequest) -> Result<(), String> {
     static POST: OnceLock<Regex> = OnceLock::new();
     let pattern = if input.method == "GET" {
         GET.get_or_init(|| Regex::new(concat!(r"^/(?:version|capabilities|bootstrap|hosts|hosts/deploy-status|workspaces|sessions|policy|operations|events|checkpoints|projects|work-items|integrations|integrations/candidates|managed/setup|",
-            r"pm/installation-capabilities|pm/profiles|pm/workspaces(?:/ws_[0-9a-f]{32}(?:/threads(?:/pmt_[0-9a-f]{32}(?:/context(?:-bundle)?)?)?|/runs(?:/pmr_[0-9a-f]{32})?|/lifecycle(?:/(?:transitions(?:/pmlt_[0-9a-f]{32})?|inflight))?|/plans(?:/(?:head|accepted|pmrev_[0-9a-f]{32}))?|/resources|/history(?:/[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}(?:/associations)?)?|/history-excerpts/hxe_[0-9a-f]{64}|/external-links/hxl_[0-9a-f]{32}|/overview|/schedule|/register(?:/(?:governance|finding|repair|follow_up|proposal|issue_mapping|meeting|plan_revision)\.[A-Za-z0-9._-]{1,180})?|/dependencies(?:/(?:revisions|impact))?|/projects|/wip|/kanban(?:/wi_[0-9a-f]{20})?|/governance(?:/pmgov_[0-9a-f]{32}(?:/history)?)?|/issue-mappings(?:/pmim_[0-9a-f]{32})?|/release-baseline-sources(?:/(?:github-releases|deployments))?|/release-baseline-preview|/release-baselines(?:/(?:current|pmrb_[0-9a-f]{32}))?|/maintenance-policies(?:/(?:current|pmmp_[0-9a-f]{32}))?|/workload-snapshots(?:/(?:current|pmwl_[0-9a-f]{32}))?|/maintenance-checks(?:/(?:current|pmck_[0-9a-f]{32}))?|/maintenance-reviews(?:/(?:current|pmrevw_[0-9a-f]{32}(?:/events)?))?|/maintenance-schedule|/ahp-adapters|/ahp-observations(?:/(?:current|pmah_[0-9a-f]{32}))?|/github-observations(?:/(?:current|pmgh_[0-9a-f]{32}))?|/maintenance-repairs(?:/(?:current|pmrp_[0-9a-f]{32}))?|/executions/op_[0-9a-f]{32}/verification-config|/execution-verifications/op_[0-9a-f]{32}|/pr-publications/op_[0-9a-f]{32}|/quality-reviews(?:/pmqr_[0-9a-f]{32}(?:/assessments/op_[0-9a-f]{32})?)?|/work-batches(?:/pmbt_[0-9a-f]{32})?|/maintenance-findings/current|/spec-materializations(?:/pmsp_[0-9a-f]{32})?|/work-profiles(?:/wpf_[0-9a-f]{32}(?:/readiness)?)?|/work-packages(?:/pmwp_[0-9a-f]{32}(?:/readiness)?)?|/conversation-proposals(?:/pmcp_[0-9a-f]{32})?|/overview-assessments(?:/pmoa_[0-9a-f]{32})?|/follow-up-assessments(?:/pmfa_[0-9a-f]{32})?|/follow-ups(?:/(?:latest|pmfu_[0-9a-f]{32}))?|/meetings(?:/pmmeet_[0-9a-f]{32}(?:/history/(?:contexts|notes|drafts|follow_ups))?)?|/sprint-artifacts(?:/(?:product_goal(?:/pmgoal_[0-9a-f]{32})?|dod(?:/pmdod_[0-9a-f]{32})?|backlog(?:/pmbkl_[0-9a-f]{32})?))?|/sprints(?:/pms_[0-9a-f]{32}(?:/history/(?:goals|selections|events))?)?|/spec-sources(?:/capabilities)?|/plan-comparison|/plan-impact|/roadmap(?:/revisions(?:/pmr[bfo]_[0-9a-f]{32})?)?|/snapshots(?:/(?:latest|pmsnap_[0-9a-f]{32}(?:/brief-export)?))?|/work(?:/wi_[0-9a-f]{20}/(?:capture|deliveries|quality|attempts|inputs|external-links(?:/cleanup)?))?|/work-attempts/att_[0-9a-f]{32}(?:/(?:result|changes|diff))?|/evidence(?:/pme_[0-9a-f]{32})?|/captures/pmcap_[0-9a-f]{32}|/capabilities)?)?|",
+            r"pm/installation-capabilities|pm/profiles|pm/work-map|pm/workspaces(?:/ws_[0-9a-f]{32}(?:/threads(?:/pmt_[0-9a-f]{32}(?:/context(?:-bundle)?)?)?|/runs(?:/pmr_[0-9a-f]{32})?|/lifecycle(?:/(?:transitions(?:/pmlt_[0-9a-f]{32})?|inflight))?|/plans(?:/(?:head|accepted|pmrev_[0-9a-f]{32}))?|/resources|/history(?:/[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}(?:/associations)?)?|/history-excerpts/hxe_[0-9a-f]{64}|/external-links/hxl_[0-9a-f]{32}|/overview|/schedule|/register(?:/(?:governance|finding|repair|follow_up|proposal|issue_mapping|meeting|plan_revision)\.[A-Za-z0-9._-]{1,180})?|/dependencies(?:/(?:revisions|impact))?|/projects|/wip|/kanban(?:/wi_[0-9a-f]{20})?|/governance(?:/pmgov_[0-9a-f]{32}(?:/history)?)?|/issue-mappings(?:/pmim_[0-9a-f]{32})?|/release-baseline-sources(?:/(?:github-releases|deployments))?|/release-baseline-preview|/release-baselines(?:/(?:current|pmrb_[0-9a-f]{32}))?|/maintenance-policies(?:/(?:current|pmmp_[0-9a-f]{32}))?|/workload-snapshots(?:/(?:current|pmwl_[0-9a-f]{32}))?|/maintenance-checks(?:/(?:current|pmck_[0-9a-f]{32}))?|/maintenance-reviews(?:/(?:current|pmrevw_[0-9a-f]{32}(?:/events)?))?|/maintenance-schedule|/ahp-adapters|/ahp-observations(?:/(?:current|pmah_[0-9a-f]{32}))?|/github-observations(?:/(?:current|pmgh_[0-9a-f]{32}))?|/maintenance-repairs(?:/(?:current|pmrp_[0-9a-f]{32}))?|/executions/op_[0-9a-f]{32}/verification-config|/execution-verifications/op_[0-9a-f]{32}|/pr-publications/op_[0-9a-f]{32}|/quality-reviews(?:/pmqr_[0-9a-f]{32}(?:/assessments/op_[0-9a-f]{32})?)?|/work-batches(?:/pmbt_[0-9a-f]{32})?|/maintenance-findings/current|/spec-materializations(?:/pmsp_[0-9a-f]{32})?|/work-profiles(?:/wpf_[0-9a-f]{32}(?:/readiness)?)?|/work-packages(?:/pmwp_[0-9a-f]{32}(?:/readiness)?)?|/conversation-proposals(?:/pmcp_[0-9a-f]{32})?|/overview-assessments(?:/pmoa_[0-9a-f]{32})?|/follow-up-assessments(?:/pmfa_[0-9a-f]{32})?|/follow-ups(?:/(?:latest|pmfu_[0-9a-f]{32}))?|/meetings(?:/pmmeet_[0-9a-f]{32}(?:/history/(?:contexts|notes|drafts|follow_ups))?)?|/sprint-artifacts(?:/(?:product_goal(?:/pmgoal_[0-9a-f]{32})?|dod(?:/pmdod_[0-9a-f]{32})?|backlog(?:/pmbkl_[0-9a-f]{32})?))?|/sprints(?:/pms_[0-9a-f]{32}(?:/history/(?:goals|selections|events))?)?|/spec-sources(?:/capabilities)?|/plan-comparison|/plan-impact|/roadmap(?:/revisions(?:/pmr[bfo]_[0-9a-f]{32})?)?|/snapshots(?:/(?:latest|pmsnap_[0-9a-f]{32}(?:/brief-export)?))?|/work(?:/wi_[0-9a-f]{20}/(?:capture|deliveries|quality|attempts|inputs|external-links(?:/cleanup)?))?|/work-attempts/att_[0-9a-f]{32}(?:/(?:result|changes|diff))?|/evidence(?:/pme_[0-9a-f]{32})?|/captures/pmcap_[0-9a-f]{32}|/capabilities)?)?|",
             r"cleanup-retained|cleanup-tombstones(?:/(?:cr|wt)_[0-9a-f]{32})?|artifacts(?:/art_[0-9a-f]{32}/revisions/[1-9][0-9]{0,8})?|",
             r"sessions/[A-Za-z0-9_.-]+/[A-Za-z0-9_.:-]+(?:/(?:messages|checkpoint-preview|history|relations|instructions))?|",
             r"operations/op_[0-9a-f]{32}|tasks/[0-9a-f-]{8,64}(?:/(?:history|sessions))?|checkpoints/cp_[0-9a-f]{32}|",
@@ -2102,7 +2102,7 @@ pub fn validate_request(input: &ConnectorRequest) -> Result<(), String> {
             r"delivery/previews/mpv_[0-9a-f]{32}|integrations/previews/ipv_[0-9a-f]{32}|integrations/op_[0-9a-f]{32})$")).unwrap())
     } else if input.method == "POST" {
         POST.get_or_init(|| {
-            Regex::new(r"^/(?:managed/setup/(?:secrets|preview|discover)|repository-previews|approval-previews|artifact-capture-previews|artifact-managed-capture-previews|cleanup-previews|operations(?:/op_[0-9a-f]{32}/(?:cancel|resume))?|pm/workspaces/ws_[0-9a-f]{32}/(?:history-continuation-preview|history-excerpt-preview|work/wi_[0-9a-f]{20}/start-preview|threads/pmt_[0-9a-f]{32}/adopt-and-start-preview))$")
+            Regex::new(r"^/(?:pm/work-map/handoff-preview|managed/setup/(?:secrets|preview|discover)|repository-previews|approval-previews|artifact-capture-previews|artifact-managed-capture-previews|cleanup-previews|operations(?:/op_[0-9a-f]{32}/(?:cancel|resume))?|pm/workspaces/ws_[0-9a-f]{32}/(?:history-continuation-preview|history-excerpt-preview|work/wi_[0-9a-f]{20}/start-preview|threads/pmt_[0-9a-f]{32}/adopt-and-start-preview))$")
                 .unwrap()
         })
     } else {
@@ -2161,6 +2161,42 @@ pub fn validate_request(input: &ConnectorRequest) -> Result<(), String> {
             return Err("Adopt-and-start preview accepts no query or operation key".into());
         }
         validate_adopt_start_preview(input.body.as_ref())?;
+    }
+    if path == "/pm/work-map" && input.body.is_some() {
+        return Err("Work Map accepts no request body".into());
+    }
+    if path == "/pm/work-map/handoff-preview" {
+        let body = input
+            .body
+            .as_ref()
+            .and_then(Value::as_object)
+            .ok_or("Missing Work selectors")?;
+        let valid_id = |key: &str, prefix: &str, n: usize| {
+            body.get(key)
+                .and_then(Value::as_str)
+                .and_then(|v| v.strip_prefix(prefix))
+                .is_some_and(|v| {
+                    v.len() == n
+                        && v.bytes()
+                            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                })
+        };
+        if input.path != path
+            || !valid_id("workspace_id", "ws_", 32)
+            || !valid_id("work_item_id", "wi_", 20)
+            || (body.contains_key("bat_scope") && !valid_id("bat_scope", "", 64))
+            || body.keys().any(|k| {
+                !matches!(
+                    k.as_str(),
+                    "workspace_id" | "work_item_id" | "locale" | "bat_scope"
+                )
+            })
+            || body
+                .get("locale")
+                .is_some_and(|v| !matches!(v.as_str(), Some("en" | "zh-TW")))
+        {
+            return Err("Invalid Work preview selectors".into());
+        }
     }
     if input.method == "POST" && path.ends_with("/history-continuation-preview") {
         if input.path != path || input.idempotency_key.is_some() {
@@ -2386,6 +2422,41 @@ pub fn validate_request(input: &ConnectorRequest) -> Result<(), String> {
             let attempt_changes = path.contains("/work-attempts/") && path.ends_with("/changes");
             let attempt_diff = path.contains("/work-attempts/") && path.ends_with("/diff");
             let valid = match key.as_ref() {
+                "bat_scope" if path == "/pm/work-map" => {
+                    value.len() == 64
+                        && value
+                            .bytes()
+                            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                }
+                "workspace_id" if path == "/pm/work-map" => {
+                    value.len() == 35
+                        && value.starts_with("ws_")
+                        && value[3..]
+                            .bytes()
+                            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                }
+                "agent" if path == "/pm/work-map" => {
+                    !value.is_empty()
+                        && value.len() <= 64
+                        && value
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+                }
+                "period" if path == "/pm/work-map" => matches!(
+                    value.as_ref(),
+                    "all" | "week" | "last7" | "last30" | "yesterday"
+                ),
+                "timezone" if path == "/pm/work-map" => {
+                    !value.is_empty()
+                        && value.len() <= 96
+                        && value.split('/').all(|part| {
+                            !part.is_empty()
+                                && part
+                                    .bytes()
+                                    .all(|b| b.is_ascii_alphanumeric() || b"_+-".contains(&b))
+                        })
+                }
+
                 "policy_revision" if workspace_wip => {
                     !value.is_empty()
                         && value.len() <= 19
@@ -2728,7 +2799,7 @@ pub fn validate_request(input: &ConnectorRequest) -> Result<(), String> {
                             .bytes()
                             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
                 }
-                "project_id" if work_list || kanban_list => {
+                "project_id" if work_list || kanban_list || path == "/pm/work-map" => {
                     value.len() == 24
                         && value.starts_with("prj_")
                         && value[4..]
@@ -3464,6 +3535,31 @@ mod tests {
             assert!(validate_request(&get(&format!("{root}{suffix}"))).is_err());
         }
         assert!(validate_request(&get("/sessions?projection=navigation")).is_err());
+    }
+
+    #[test]
+    fn work_map_refuses_mixed_selectors_and_execution_fields() {
+        let path = "/pm/work-map";
+        assert!(
+            validate_request(&get("/pm/work-map?timezone=America%2FNew_York&period=week")).is_ok()
+        );
+        for suffix in [
+            "?period=week&period=all",
+            "?agent=",
+            "?command=run",
+            "?workspace_id=other",
+        ] {
+            assert!(validate_request(&get(&format!("{path}{suffix}"))).is_err());
+        }
+        let mut preview = get("/pm/work-map/handoff-preview");
+        preview.method = "POST".into();
+        preview.body = Some(
+            serde_json::json!({"workspace_id":"ws_11111111111111111111111111111111",
+            "work_item_id":"wi_22222222222222222222","locale":"zh-TW"}),
+        );
+        assert!(validate_request(&preview).is_ok());
+        preview.body.as_mut().unwrap()["send"] = Value::Bool(true);
+        assert!(validate_request(&preview).is_err());
     }
 
     #[test]

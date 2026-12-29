@@ -1027,6 +1027,11 @@
         "unproven_legacy": "read_only",
         "admin_takeover": false
       },
+      "pm_work_map": {
+        "version": 1,
+        "read_only": true,
+        "window_days": 14
+      },
       "pm_overview": {
         "version": 1,
         "read_only": true

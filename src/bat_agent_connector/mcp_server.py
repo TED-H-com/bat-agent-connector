@@ -123,6 +123,7 @@ READ_TOOLS = [
     "pm_maintenance_reviews_list", "pm_maintenance_review_current_get", "pm_maintenance_review_get", "pm_maintenance_review_events_list",
     "pm_maintenance_checks_list", "pm_maintenance_check_current_get", "pm_maintenance_check_get", "pm_maintenance_schedule_get",
     "pm_history_continuation_preview", "pm_history_excerpt_preview", "pm_history_excerpt_get", "pm_history_links_list", "pm_history_link_get", "pm_history_associations_list", "pm_history_cleanup_list",
+    "pm_work_map", "pm_work_handoff_preview",
     "pm_overview_get", "pm_dependencies_get", "pm_dependencies_revisions_list", "pm_dependencies_impact_get", "pm_resources_get", "pm_history_sources_list", "pm_history_get", "pm_register_list", "pm_register_get", "pm_schedule_get", "pm_ahp_adapters_list", "pm_ahp_observations_list", "pm_ahp_observation_current_get", "pm_ahp_observation_get",
     "pm_github_observations_list", "pm_github_observation_current_get", "pm_github_observation_get",
     "pm_workload_snapshots_list", "pm_workload_snapshot_current_get", "pm_workload_snapshot_get",
@@ -861,6 +862,18 @@ def build_server(config: Config, *, read_only: bool = False, principal_only: boo
         """Read due time, policy limits and current blockers; this never starts work."""
         return await pm_daemon("pm_maintenance_schedule_get", workspace_id=workspace_id)
 
+    async def pm_work_map(workspace_id: str | None = None, project_id: str | None = None,
+                          agent: str | None = None, period: str = "last7",
+                          timezone: str = "America/New_York") -> dict[str, Any]:
+        """Read authorized topics, current evidence and 14-day session cohorts. Period: yesterday/week/last7/last30/all."""
+        return await pm_daemon("pm_work_map", **{key: value for key, value in {
+            "workspace_id": workspace_id, "project_id": project_id, "agent": agent,
+            "period": period, "timezone": timezone}.items() if value is not None})
+
+    async def pm_work_handoff_preview(workspace_id: str, work_item_id: str, locale: str = "en") -> dict[str, Any]:
+        """Preview a Work handoff from authorized evidence. Does not send input or start a session."""
+        return await pm_daemon("pm_work_handoff_preview", workspace_id=workspace_id, work_item_id=work_item_id, locale=locale)
+
     async def pm_overview_get(workspace_id: str) -> dict[str, Any]:
         """Read live visible project status: confirmed adopted goal (governance.goal before goal/value/problem), progress with stable blocker impacts across plan revisions, pending attention and up to five recent decided plan/governance items with register refs. Incomplete decision totals stay null; inspect coverage. Separate from fixed saved reports; never collects or dispatches."""
         return await pm_daemon("pm_overview_get", workspace_id=workspace_id)
@@ -1374,6 +1387,7 @@ def build_server(config: Config, *, read_only: bool = False, principal_only: boo
                pm_roadmap_report_materializations_list, pm_roadmap_report_materialization_get,
                pm_maintenance_reviews_list, pm_maintenance_review_current_get, pm_maintenance_review_get, pm_maintenance_review_events_list,
                pm_maintenance_checks_list, pm_maintenance_check_current_get, pm_maintenance_check_get, pm_maintenance_schedule_get,
+               pm_work_map, pm_work_handoff_preview,
                pm_overview_get, pm_dependencies_get, pm_dependencies_revisions_list, pm_dependencies_impact_get,
                pm_history_continuation_preview, pm_history_excerpt_preview, pm_history_excerpt_get, pm_history_links_list, pm_history_link_get, pm_history_associations_list,
                pm_resources_get, pm_history_sources_list, pm_history_get, pm_register_list, pm_register_get, pm_schedule_get, pm_ahp_adapters_list, pm_ahp_observations_list, pm_ahp_observation_current_get, pm_ahp_observation_get,
