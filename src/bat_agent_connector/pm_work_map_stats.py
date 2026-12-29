@@ -35,18 +35,38 @@ def pr_key(row):
 
 
 def latest(rows):
-    unique = {}
+    unique, fixed = {}, {}
     for row in rows:
         key = pr_key(row)
         if not key[0] or not key[1] or not key[2]:
             continue
+        if (row.get("verified") and row["state"] == "merged" and row.get("merge_sha")
+                and row.get("commits") and not row.get("opened_at")):
+            fixed[key] = row
         # A receipt check can be newer than an observation without establishing
         # the provider's event time. Never replace a dated PR with an undated one.
         def rank(value):
             return bool(value.get("opened_at")), value.get("checked_at") or 0
         if key not in unique or rank(row) > rank(unique[key]):
             unique[key] = row
+    # A verified Connector merge can supply exact pre-squash membership
+    # when the provider returned calendar dates but no commit details.
+    for key, receipt in fixed.items():
+        event = unique[key]
+        if (event["state"] == "merged" and event.get("merged_at") and event.get("verified")
+                and not event.get("commits") and event.get("merge_sha") in (None, receipt["merge_sha"])):
+            unique[key] = dict(event, commits=receipt["commits"], merge_sha=receipt["merge_sha"],
+                               member_at=dict.fromkeys(receipt["commits"], event["merged_at"]),
+                               membership_source=receipt["source_ref"], membership_checked_at=receipt["checked_at"],
+                               membership_confidence="confirmed")
     return list(unique.values())
+
+
+def agent_deliveries(sessions, deliveries):
+    """Keep shared-topic context in cards, but only count attributable PRs."""
+    confirmed = {(*repo(s), sha) for s in sessions if s["confidence"] == "confirmed"
+                 and s["kind"] == "coding" and all(repo(s)) for sha in s["commits"]}
+    return [pr for pr in latest(deliveries) if any((*repo(pr), sha) in confirmed for sha in pr["commits"])]
 
 
 def calculate(sessions, deliveries, start, end, as_of):
@@ -57,6 +77,8 @@ def calculate(sessions, deliveries, start, end, as_of):
     """
     stages = {s: set() for s in (
         "sessions", "commit", "pr", "merge", "observing", "research", "unattributed", "unknown")}
+    provisional = {k: set() for k in ("sessions", "commit", "pr", "merge")}
+    end = min(as_of, end)
     commits, opened, merged = set(), [], []
     by_commit = defaultdict(list)
     for delivery in latest(deliveries):
@@ -89,10 +111,11 @@ def calculate(sessions, deliveries, start, end, as_of):
             stages["research" if kinds == {"research"} else "unknown"].add(sid)
             continue
         cutoff = began + WINDOW
+        counts = stages
         if cutoff > as_of:
             stages["observing"].add(sid)
-            continue
-        stages["sessions"].add(sid)
+            counts, cutoff = provisional, as_of
+        counts["sessions"].add(sid)
         for row in rows:
             if row.get("confidence") != "confirmed" or not all(repo(row)):
                 continue
@@ -100,7 +123,7 @@ def calculate(sessions, deliveries, start, end, as_of):
                 when = row.get("commit_at", {}).get(sha)
                 if not when or not began <= when <= cutoff:
                     continue
-                stages["commit"].add(sid)
+                counts["commit"].add(sid)
                 for pr in by_commit[(*repo(row), sha)]:
                     created = pr.get("opened_at")
                     if not created or created > cutoff:
@@ -110,11 +133,13 @@ def calculate(sessions, deliveries, start, end, as_of):
                     member_at = pr.get("member_at", {}).get(sha) or landed or pr.get("checked_at")
                     if not member_at or not max(when, created) <= member_at <= cutoff:
                         continue
-                    stages["pr"].add(sid)
+                    counts["pr"].add(sid)
                     if pr["state"] == "merged" and landed and member_at <= landed <= cutoff:
-                        stages["merge"].add(sid)
+                        counts["merge"].add(sid)
     stages["unattributed"] = stages["sessions"] - stages["commit"]
     cohort = {key: len(value) for key, value in stages.items()}
     cohort.update(window_days=DAYS, drilldown={k: sorted(v) for k, v in stages.items()})
+    cohort["provisional"] = {k: len(v) for k, v in provisional.items()}
+    cohort["provisional"]["drilldown"] = {k: sorted(v) for k, v in provisional.items()}
     return cohort, {"prs_opened": len(opened), "prs_merged": len(merged), "opened": opened, "merged": merged,
                     "distinct_commits": len(commits), "commits": [key[2] for key in sorted(commits)]}

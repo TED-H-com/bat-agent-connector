@@ -56,6 +56,12 @@ def _frame(payload, repo_id, repo, item):
     return rev, count, payload['merge_commit_sha'] if merged else None
 
 
+def _first_seen(item):
+    seen = item.get('first_seen', {})
+    # Earlier snapshots recorded one check time for the complete commit set.
+    return seen if isinstance(seen, dict) else dict.fromkeys(item.get('commits', []), seen)
+
+
 def _membership(request, repo_id, repo, item, previous):
     path = f"/repos/{repo}/pulls/{item['number']}"
     code, _, details = request(path)
@@ -73,7 +79,7 @@ def _membership(request, repo_id, repo, item, previous):
     result['base_sha'] = base_sha
     if (previous.get('head_sha') == sha and previous.get('base_sha') == base_sha
             and len(previous.get('commits', ())) == count):
-        return {**result, 'commits': previous['commits'], 'first_seen': previous['first_seen']}
+        return {**result, 'commits': previous['commits'], 'first_seen': _first_seen(previous)}
     commits = []
     for start in range(0, count, 100):
         code, _, values = request(f'{path}/commits?per_page=100&page={start // 100 + 1}')
@@ -89,7 +95,8 @@ def _membership(request, repo_id, repo, item, previous):
     if (code != 200 or _frame(final, repo_id, repo, item) != frame
             or final['base'].get('sha') != base_sha):
         return {}
-    return {**result, 'commits': commits, 'first_seen': time.time()}
+    seen, now = _first_seen(previous), time.time()
+    return {**result, 'commits': commits, 'first_seen': {c: seen.get(c, now) for c in commits}}
 
 
 def collect(request, identity, items, scope, origin, *, authenticated, deadline):
@@ -102,12 +109,27 @@ def collect(request, identity, items, scope, origin, *, authenticated, deadline)
     # backfilling closures predating the user's polling authorization.
     since = previous.get('since', scope['started_at'])
     candidates = [v for v in items if v['kind'] == 'pull_request']
-    pulls = [v for v in candidates if v['state'] == 'open' or scope['include_closed']
-        or v['node_id'] in known or v['node_id'] in scope['tracked']
-        or (v.get('times', {}).get('opened_at') or 0) >= since]
-    pulls.sort(key=lambda v: (v.get('times', {}).get('updated_at') or 0, v['number']), reverse=True)
-    partial, rows, pending = len(pulls) < len(candidates) or len(pulls) > _MAX_PULLS, [], []
-    for item in pulls[:_MAX_PULLS]:
+    # The authorized Board traversal already includes closed PR timestamps.
+    # Retain a bounded calendar, even on first opening the map. Closed history
+    # never causes an import, a detail request or a new Work association.
+    cutoff = scope['started_at'] - 31 * 86400
+    pulls, calendar = [], []
+    for item in candidates:
+        dates = item.get('times', {})
+        if (item['state'] == 'open' or scope['include_closed']
+                or item['node_id'] in known or item['node_id'] in scope['tracked']
+                or (dates.get('opened_at') or 0) >= since):
+            pulls.append(item)
+        elif (dates.get('closed_at') or 0) >= cutoff:
+            calendar.append(item)
+    def recent(value):
+        return value.get('times', {}).get('updated_at') or 0, value['number']
+    pulls.sort(key=recent, reverse=True)
+    calendar.sort(key=recent, reverse=True)
+    eligible = len(pulls)
+    pulls.extend(calendar)
+    partial, rows, pending, events = len(pulls) < len(candidates) or len(pulls) > _MAX_PULLS, [], [], []
+    for pos, item in enumerate(pulls[:_MAX_PULLS]):
         dates = item.get('times', {})
         opened, closed, merged = (dates.get(key) for key in ('opened_at', 'closed_at', 'merged_at'))
         if (not opened or not dates.get('updated_at') or dates['updated_at'] < opened
@@ -118,6 +140,9 @@ def collect(request, identity, items, scope, origin, *, authenticated, deadline)
             continue
         prior = known.get(item['node_id'], {})
         row = {key: item[key] for key in ('node_id', 'number', 'state', 'draft', 'times')}
+        if pos >= eligible:
+            events.append(row)
+            continue
         rows.append(row)
         if (item['state'] != 'open' and prior.get('commits')
                 and all(prior.get(key) == value for key, value in row.items())):
@@ -148,7 +173,7 @@ def collect(request, identity, items, scope, origin, *, authenticated, deadline)
             partial = True
         if not row.get('commits'):
             partial = True
-    return {'identity': identity, 'origin': origin, 'since': since, 'rows': rows, 'partial': partial}
+    return {'identity': identity, 'origin': origin, 'since': since, 'rows': rows, 'events': events, 'partial': partial}
 
 
 def bound(db, wid, pid):
@@ -208,20 +233,20 @@ def read(ops, principal, workspace_id, project_id):
         return unavailable
     stale = time.time() - checked > 2 * INTERVAL + 60 or row['status'] not in ('synced', 'empty', 'no_open')
     deliveries = []
-    for item in snapshot['rows']:
+    for item in [*snapshot['rows'], *snapshot.get('events', [])]:
         commits = item.get('commits', [])
         state = 'draft' if item['state'] == 'open' and item['draft'] else item['state']
         # Merged results describe the PR's final commit set. Unlike open
         # observations, this fixed set can be established retrospectively.
         observed = item['attempted_at'] if item.get('deferred') else checked
-        member_at = item.get('first_seen')
-        if member_at and item['times']['merged_at']:
-            member_at = min(member_at, item['times']['merged_at'])
+        first, landed = _first_seen(item), item['times']['merged_at']
+        member_at = {sha: min(first[sha], landed) if landed else first[sha] for sha in commits}
         deliveries.append({'provider_origin': snapshot['origin'], 'repository_id': identity['id'],
             'repository': row['repository'], 'number': item['number'],
             'url': f"https://github.com/{row['repository']}/pull/{item['number']}", 'state': state,
             'verified': True, 'checked_at': observed, 'commits': commits,
-            'member_at': dict.fromkeys(commits, member_at), 'stale': bool(item.get('deferred')) or stale,
+            'member_at': member_at, 'stale': bool(item.get('deferred')) or stale,
+            'membership_confidence': 'confirmed' if commits else 'unknown',
             'membership_complete': bool(commits), 'head_sha': item.get('head_sha'), 'merge_sha': item.get('merge_sha'),
             'source_ref': row['operation_id'], **item['times']})
     return {'partial': bool(snapshot['partial']) or stale, 'stale': stale, 'deliveries': deliveries}

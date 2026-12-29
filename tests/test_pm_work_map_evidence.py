@@ -8,7 +8,8 @@ from bat_agent_connector import pm_work_map_evidence as evidence
 from bat_agent_connector.api_auth import Principal
 from bat_agent_connector.operations import OperationError
 from tests import pm_joined_lifecycle_helpers as story
-from tests.test_checkpoints import MANUAL
+from tests.test_checkpoints import MANUAL, OPERATOR, human, make_checkpoint  # noqa: F401
+from tests.test_checkpoints import daemon as checkpoint_service  # noqa: F401
 from tests.test_pm_joined_lifecycle import bat_world, daemon, joined, world  # noqa: F401
 from tests.test_pm_work_attempt_result import (  # noqa: F401
     STARTER_OWNER,
@@ -87,3 +88,24 @@ async def test_observed_head_is_only_a_hint_and_model_selection_is_not_actual_us
     assert session["observed_head"] and not session["commits"]
     assert session["model_id"] is None and session["turn_count"] is None
     assert att["worktree_path"] not in json.dumps(result)
+
+
+async def test_checkpoint_requires_original_host_to_support_managed_continuation(checkpoint_service):  # noqa: F811
+    d = checkpoint_service
+    cp = await make_checkpoint(d)
+
+    def preview():
+        out = evidence.empty()
+        evidence._checkpoint(d.ops, OPERATOR, {"ref": cp["checkpoint_id"]}, out)
+        return out["checkpoint"]
+
+    before = d.ops.db.total_changes
+    assert preview()["available"]
+    host = d.fleet.config.host("h1")
+    host.orchestrate = False
+    assert not preview()["available"]
+    host.orchestrate, host.writes = True, False
+    assert not preview()["available"]
+    host.writes, host.managed_roots = True, []
+    assert not preview()["available"]
+    assert d.ops.db.total_changes == before

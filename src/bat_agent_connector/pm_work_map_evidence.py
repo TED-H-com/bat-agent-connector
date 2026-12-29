@@ -72,7 +72,7 @@ def _session(identity, agent, source, started_at, checked_at, kind, reason):
             "repository_id": None, "provider_origin": None,
             # A selected model or an agent-side numTurns counter cannot support a comparison.
             "model_id": None, "model_version": None, "client_version": None, "turn_count": None,
-            "human_takeover": None, "contributing_models": [], "diff_stats": None}
+            "task_type": None, "ended_at": None, "human_takeover": None, "contributing_models": [], "diff_stats": None}
 
 
 def _delivery(target, source, checked, commits, state):
@@ -83,7 +83,7 @@ def _delivery(target, source, checked, commits, state):
         return None
     return {"provider_origin": provider, "repository_id": rid, "repository": repo, "number": number,
             "url": f"https://github.com/{repo}/pull/{number}" if provider == "https://api.github.com" else None,
-            "state": state,
+            "state": state, "stale": state == "open", "membership_confidence": "confirmed" if commits else "unknown",
             "verified": True, "checked_at": checked, "commits": sorted(set(commits)),
             # Historical receipts do not preserve the provider's event times.
             "opened_at": None, "merged_at": None, "source_ref": source}
@@ -305,6 +305,12 @@ def _checkpoint(ops, principal, row, out):
     fleet = ops.context.get("fleet")
     if not fleet or cp["host"] not in fleet.config.hosts or not cp["workspace_id"]:
         return
+    host, runner = cp["host"], ops.context.get("git_runner")
+    if not (fleet.writes_enabled(host) and fleet.orchestrate_enabled(host)
+            and fleet.config.host(host).managed_roots and runner and runner.available(host)):
+        if not out["checkpoint"]["available"]:
+            out["checkpoint"] = {"available": False, "reason": "checkpoint_unavailable"}
+        return
     if cp["captured_at"] >= out["checkpoint"].get("checked_at", 0):
         out["checkpoint"] = {"available": True, "checkpoint_id": ref, "checked_at": cp["captured_at"],
                              "commit": cp["commit_sha"], "reason": "revalidate_before_start"}
@@ -330,10 +336,34 @@ def _links(ops, principal, wid, wi, out):
     rows = ops.db.execute("""SELECT link_id, creation_operation_id FROM pm_external_links
         WHERE workspace_id=? AND work_item_id=? AND state='active' ORDER BY sequence DESC LIMIT ?""",
         (wid, wi, _LIMIT + 1)).fetchall()
+    out["partial"] |= len(rows) > _LIMIT
     for row in rows[:_LIMIT]:
         if pm_external_history_links.operation_visible(
                 ops.db, principal, {"operation_id": row["creation_operation_id"]}):
             out["history_links"].append(row["link_id"])
+
+
+def empty():
+    return {"sessions": [], "deliveries": [], "deployment": "unknown", "partial": False,
+           "history_links": [], "native": {"available": False, "reason": "session_unverified"},
+           "checkpoint": {"available": False, "reason": "no_verified_checkpoint"}}
+
+
+def has_sources(db, wid, wi):
+    """Cheap absence check after the binding and Work visibility checks.
+
+    Only skip empty evidence readers in the same SQLite snapshot. Never
+    project a positive match directly, since each source has its own grant.
+    """
+    if pm_source_lineage.roots(db, "work_item", wi):
+        return True
+    return db.execute("""SELECT
+        EXISTS(SELECT 1 FROM work_attempts WHERE workspace_id=:wid AND work_item_id=:wi)
+        OR EXISTS(SELECT 1 FROM work_item_links WHERE work_item_id=:wi
+                  AND removed_at IS NULL AND kind IN ('session','checkpoint'))
+        OR EXISTS(SELECT 1 FROM pm_external_links WHERE workspace_id=:wid AND work_item_id=:wi AND state='active')
+        OR EXISTS(SELECT 1 FROM pm_evidence_captures WHERE workspace_id=:wid AND work_item_id=:wi)""",
+        {"wid": wid, "wi": wi}).fetchone()[0]
 
 
 @_snapshot_read
@@ -348,9 +378,7 @@ def collect(ops, principal, workspace_id, work_item_id):
     binding = pm_evidence._binding(ops.db, wid, wi)
     if not binding or item["project_id"] != binding["project_id"]:
         raise OperationError("NOT_FOUND", "Work evidence unavailable", 404)
-    out = {"sessions": [], "deliveries": [], "deployment": "unknown", "partial": False,
-           "history_links": [], "native": {"available": False, "reason": "session_unverified"},
-           "checkpoint": {"available": False, "reason": "no_verified_checkpoint"}}
+    out = empty()
     _links(ops, principal, wid, wi, out)
     attempts = pm_work_start.list_attempts(ops, principal, wid, wi, limit=_LIMIT)
     pages = pm_delivery_lineage.for_work(ops, principal, wid, wi, limit=_LIMIT)

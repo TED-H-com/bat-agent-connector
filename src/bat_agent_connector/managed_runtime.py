@@ -39,7 +39,7 @@ MANIFEST = "installation.json"
 # Fixed words a host program requires before it relies on a behaviour; never a version comparison.
 # embedded_dashboard: the served Dashboard signs in through the browser session in any webview,
 # including one that defines Tauri globals.
-FEATURES: tuple[str, ...] = ("embedded_dashboard",)
+FEATURES: tuple[str, ...] = ("embedded_dashboard", "pm_work_map_v1")
 # Connector Desktop keeps its managed installation here, below its local application data.
 DESKTOP_IDENTIFIER = "io.betteragent.dashboard"
 INSTALLATION_DIRECTORY = "managed-central"

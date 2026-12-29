@@ -29,6 +29,11 @@ def test_same_cohort_squash_and_weekly_traffic_are_distinct():
     old = dict(pr, number=7, commits=[], opened_at=monday - day)
     def run(*pulls, now=cutoff):
         return pm_work_map_stats.calculate([s1, s1, s2, s3, s4], pulls, monday, monday + 7 * day, now)
+    first = dict(old, commits=[c1])
+    second = dict(pr, commits=[c2])
+    assert pm_work_map_stats.agent_deliveries([s1], [first, second]) == [first]
+    assert pm_work_map_stats.agent_deliveries([s2], [first, second]) == [second]
+    assert not pm_work_map_stats.agent_deliveries([s3], [first, second])
     cohort, flow = run(pr, pr, old)
     assert [cohort[k] for k in ("sessions", "commit", "pr", "merge")] == [3, 2, 2, 2]
     assert cohort["drilldown"]["unattributed"] == ["S3"]
@@ -38,8 +43,22 @@ def test_same_cohort_squash_and_weekly_traffic_are_distinct():
     assert run(dict(pr, repository_id=13))[0]["pr"] == 0
     assert run(dict(pr, state="closed", merged_at=None, checked_at=monday + 600000))[0]["merge"] == 0
     assert run(dict(pr, merged_at=cutoff))[0]["merge"] == 0
-    assert run(pr, now=monday + day)[0]["observing"] == 3
+    early, traffic = run(pr, now=monday + day)
+    assert early["observing"] == 3 and early["sessions"] == 0
+    assert early["provisional"]["commit"] == 2 and early["provisional"]["merge"] == 0
+    assert traffic["prs_merged"] == 0
+    recent = run(pr, pr, old, now=monday + 3 * day)[0]["provisional"]
+    assert [recent[k] for k in ("sessions", "commit", "pr", "merge")] == [3, 2, 2, 2]
+    assert recent["drilldown"]["merge"] == ["S1", "S2"]
+    assert not cohort["provisional"]["sessions"]
     assert run(dict(pr, commits=[]))[0]["pr"] == 0
+    receipt = dict(pr, opened_at=None, merged_at=None, source_ref="merge-receipt")
+    dates = dict(pr, commits=[], merge_sha=None)
+    for sources in ((receipt, dates), (dates, receipt)):
+        assert run(*sources)[0]["merge"] == 2
+    assert run(receipt, dict(dates, merge_sha="d" * 40))[0]["merge"] == 0
+    assert run(dict(receipt, state="open"), dates)[0]["merge"] == 0
+    assert run(receipt, dict(dates, state="closed", merged_at=None))[0]["merge"] == 0
 
 
 def test_midnight_crossing_dst_and_invalid_selectors():
@@ -135,6 +154,18 @@ async def test_suite_scope_must_match_one_authorized_binding_and_survive_recheck
         pm_work_map.read(ops, READER, bat_scope="0" * 64)
     with pytest.raises(OperationError):
         pm_work_map.read(ops, OUTSIDER, bat_scope=digest)
+    from bat_agent_connector import board_github
+    board_github.install(ops)
+    pid = selected["projects"][0]["project_id"]
+    ops.db.execute("""INSERT INTO board_github_sync
+        (project_id, workspace_id, repository, revision, enabled, principal) VALUES (?,?,?,1,0,'{}')""",
+        (pid, wid, "other/rebound"))
+    with pytest.raises(OperationError):
+        pm_work_map.read(ops, READER, bat_scope=digest)
+    with pytest.raises(OperationError):
+        pm_work_map.preview(ops, READER, bat_scope=digest, **target)
+    ops.db.execute("UPDATE board_github_sync SET repository=?", (repo,))
+    assert pm_work_map.read(ops, READER, bat_scope=digest)["workspace_id"] == wid
     await bind_project(ops, wid, await project(ops, "Second possible match"))
     with pytest.raises(OperationError):
         pm_work_map.preview(ops, READER, bat_scope=digest, **target)

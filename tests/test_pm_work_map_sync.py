@@ -9,7 +9,14 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from bat_agent_connector import api_auth, board_github, board_github_provider, pm_work_map, pm_work_map_sync
+from bat_agent_connector import (
+    api_auth,
+    board_github,
+    board_github_provider,
+    pm_work_map,
+    pm_work_map_stats,
+    pm_work_map_sync,
+)
 from bat_agent_connector.config import GitHubConfig
 from bat_agent_connector.operations import OperationError
 from tests.operation_helpers import settle_operations
@@ -130,7 +137,9 @@ async def test_scheduled_revalidate_merge_rewrite_and_authorized_read(daemon, lo
     assert set(merged['member_at'].values()) == {merged['merged_at']}
     summary = pm_work_map.read(d.ops, PERSON, period='all')
     assert summary['flow']['prs_merged'] == summary['flow']['prs_opened'] == 1
-    assert summary['projects'][0]['topics'][0]['deliveries'][0]['merge_sha'] == MERGED
+    topic = summary['projects'][0]['topics'][0]
+    assert topic['deliveries'][0]['merge_sha'] == MERGED
+    assert topic['state'] == 'github_done' and topic['work_state'] == 'doing' and not topic['work_approved']
     state['calls'].clear()
     await _scheduled(d)
     assert not any('/pulls/' in path for path in state['calls'])
@@ -225,3 +234,52 @@ def test_poll_gap_and_bounded_membership_rotation():
     second = poll()
     assert not second['partial'] and len(calls) == 6
     assert all(row['commits'] == [C2] for row in second['rows'])
+
+
+def test_first_poll_has_yesterdays_traffic_without_backfilling_closed_details():
+    identity = {'id': 123, 'full_name': REPO}
+    scope = {'previous': {}, 'include_closed': False, 'tracked': set(), 'started_at': 1767225600 + 86400}
+    item = board_github_provider.normalize(REPO, issue(8, pr=True, state='closed', merged=True))
+    item['times'] = {'opened_at': 1767223800, 'updated_at': 1767225600,
+                     'closed_at': 1767225600, 'merged_at': 1767225600}
+    for _ in range(2):
+        result = pm_work_map_sync.collect(lambda path: pytest.fail(path), identity, [item], scope,
+            'fixture', authenticated=True, deadline=time.monotonic() + 10)
+        assert result['rows'] == [] and not result['partial']
+        event, = result['events']
+        assert event['number'] == 8 and event['state'] == 'merged'
+        assert not {'title', 'commits', 'body'}.intersection(event)
+        scope['previous'] = result
+
+
+async def test_new_head_keeps_first_verification_per_surviving_sha(daemon, local_git):
+    local_git.update(head=C1, commits=[C1])
+    ws, pid = await _import(daemon)
+    day = 86400
+    # Restore an observation of A on day two. Today's head adds B on day 15.
+    db = daemon.ops.db
+    saved = json.loads(db.execute('SELECT work_map_metadata FROM board_github_sync').fetchone()[0])
+    began = time.time() - 15 * day
+    saved['rows'][0]['first_seen'] = {C1: began + day}
+    db.execute('UPDATE board_github_sync SET work_map_metadata=?', (json.dumps(saved),))
+    local_git.update(head=C2, commits=[C1, C2])
+    await _scheduled(daemon)
+    pr, = pm_work_map_sync.read(daemon.ops, PERSON, ws, pid)['deliveries']
+    assert pr['member_at'][C1] == began + day < began + 14 * day < pr['member_at'][C2]
+    sessions = [dict(id=sha, repository_id=123, provider_origin=pr['provider_origin'], kind='coding',
+                     confidence='confirmed', started_at=began, commits=[sha], commit_at={sha: began + 1})
+                for sha in (C1, C2)]
+    cohort, _ = pm_work_map_stats.calculate(sessions, [pr], began, time.time(), time.time())
+    assert cohort['drilldown']['pr'] == [C1]
+    local_git.update(commits=[C2])
+    await _scheduled(daemon)
+    revised, = pm_work_map_sync.read(daemon.ops, PERSON, ws, pid)['deliveries']
+    assert revised['member_at'] == {C2: pr['member_at'][C2]}
+
+
+async def test_closed_history_is_neither_unfinished_nor_locally_approved(daemon, local_git):
+    local_git.update(closed=True)
+    await _import(daemon, include_closed=True)
+    topic, = pm_work_map.read(daemon.ops, PERSON)['projects'][0]['topics']
+    assert topic['state'] == 'github_done' and topic['work_state'] == 'todo'
+    assert not topic['blocked'] and not topic['work_approved']

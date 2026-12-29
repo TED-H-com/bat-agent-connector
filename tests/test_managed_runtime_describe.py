@@ -43,7 +43,7 @@ def test_describe_prints_one_line_and_leaves_the_file_system_untouched(tmp_path)
     assert list(reply) == ["protocol", "runtime_version", "features", "data_dir"]
     assert reply["protocol"] == 1 and reply["runtime_version"] == __version__
     # The served Dashboard signs in through the browser session in any webview.
-    assert reply["features"] == ["embedded_dashboard"]
+    assert reply["features"] == ["embedded_dashboard", "pm_work_map_v1"]
     environment = {"LOCALAPPDATA": str(home / "AppData" / "Local")}
     assert reply["data_dir"] == runtime.standard_data_dir(sys.platform, environment, str(home))
     assert Path(reply["data_dir"]).is_absolute()

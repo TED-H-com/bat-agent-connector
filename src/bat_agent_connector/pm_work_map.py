@@ -59,9 +59,9 @@ def _visible(ops, principal, wid, binding):
     return item
 
 
-def _quality(ops, principal, wid, binding):
+def _quality(ops, principal, wid, binding, version):
     capture = pm_evidence.latest_capture(ops, principal, wid, binding["work_item_id"])["capture"]
-    if not capture or capture["binding_id"] != binding["binding_id"]:
+    if not capture or capture["binding_id"] != binding["binding_id"] or capture.get("source_work_version") != version:
         return "unknown"
     quality = pm_quality_projections.card_quality(ops, principal, wid, binding, capture)
     if "qualified" not in quality:
@@ -83,14 +83,24 @@ def _linked(item, facts, pulls):
     return stats.latest(deliveries)
 
 
-def _topic(ops, principal, ws, binding, pulls, stopped):
+def _topic(ops, principal, ws, binding, pulls, stopped, *, check_empty=False):
     wid, wi = ws["workspace_id"], binding["work_item_id"]
     item = _visible(ops, principal, wid, binding)
-    facts = pm_work_map_evidence.collect(ops, principal, wid, wi)
+    if check_empty and not pm_work_map_evidence.has_sources(ops.db, wid, wi):
+        facts, acceptance = pm_work_map_evidence.empty(), "unknown"
+    else:
+        facts = pm_work_map_evidence.collect(ops, principal, wid, wi)
+        acceptance = _quality(ops, principal, wid, binding, item["version"])
     deliveries = _linked(item, facts, pulls)
-    acceptance = _quality(ops, principal, wid, binding)
     completion = work_items.completion(item)
     state = stopped or completion["display_state"]
+    external = item.get("external") or {}
+    lane = work_items.source_lane(item)
+    # Imported cards keep their original local claim. A provider closing an
+    # untouched import neither approves it nor creates a new local to-do.
+    if (not stopped and not external.get("manual") and not item["steps"] and not item["acceptance"]
+            and not facts.get("blocker") and acceptance != "pending" and lane):
+        state = lane if external.get("availability") == "current" else "unknown"
     blocker = facts.get("blocker")
     blocked = not stopped and (state == "waiting" or bool(blocker) or acceptance == "pending")
     next_step = next((s["text"] for s in item["steps"] if not s["done"]), None)
@@ -99,10 +109,10 @@ def _topic(ops, principal, ws, binding, pulls, stopped):
         next_step, source = item["acceptance"], "work.acceptance"
     if not next_step:
         next_step, source = facts.get("next_step"), facts.get("next_step_source")
-    updates = [item["updated_at"], *(d.get("merged_at") or d.get("opened_at") or 0 for d in deliveries),
-               *(s.get("started_at") or 0 for s in facts["sessions"])]
+    updates = [item["updated_at"], *(d.get("updated_at") or d.get("merged_at") or d.get("opened_at") or 0 for d in deliveries),
+               *(s.get("ended_at") or s.get("started_at") or 0 for s in facts["sessions"])]
     checks = [d.get("checked_at") or 0 for d in deliveries] + [s.get("checked_at") or 0 for s in facts["sessions"]]
-    return {"work_item_id": wi, "title": item["title"], "state": state,
+    return {"work_item_id": wi, "title": item["title"], "state": state, "work_state": completion["display_state"],
             "locations": [{"workspace_id": wid, "name": ws["name"]}],
             "sessions": facts["sessions"], "deliveries": deliveries, "partial": facts["partial"],
             "blocked": bool(blocked), "blocker": blocker or ("acceptance" if acceptance == "pending" else
@@ -110,13 +120,18 @@ def _topic(ops, principal, ws, binding, pulls, stopped):
             "next_step": next_step[:500] if next_step and not stopped else None,
             "next_step_source": source, "updated_at": max(updates), "checked_at": max(checks or [0]) or item["updated_at"],
             "acceptance": acceptance, "deployment": facts["deployment"],
-            "work_approved": completion["approved"]}, facts
+            "post_merge_churn_14d": None, "work_approved": completion["approved"]}, facts
 
 
 def _combine(previous, current):
     if previous is None:
         return current
-    if previous["state"] in pm_lifecycle_gates.STOPPED:
+    # Keep the most relevant location first so its blocker, next step and
+    # preview all refer to the same workspace.
+    def priority(row):
+        return (row["state"] not in pm_lifecycle_gates.STOPPED, row["blocked"],
+                row["acceptance"] == "pending", row["checked_at"])
+    if priority(current) > priority(previous):
         previous, current = current, previous
     previous["locations"].extend(current["locations"])
     previous["sessions"].extend(current["sessions"])
@@ -126,16 +141,16 @@ def _combine(previous, current):
     for key in ("checked_at", "updated_at"):
         previous[key] = max(previous[key], current[key])
     for key in ("acceptance", "deployment"):
-        if previous[key] == "unknown" or current[key] == "pending":
+        if current["state"] not in pm_lifecycle_gates.STOPPED and (previous[key] == "unknown" or current[key] == "pending"):
             previous[key] = current[key]
-    if current["blocked"]:
-        previous.update(blocked=True, blocker=current["blocker"])
     return previous
 
 
 def _rank(topic):
-    inactive = topic["state"] in {"paused", "closed", "done", "unknown", "superseded"}
-    pending = any(d["state"] == "open" for d in topic["deliveries"])
+    inactive = (topic["state"] not in {"todo", "doing", "waiting", "awaiting_approval"}
+                and not (topic["state"] == "done" and topic["acceptance"] == "pending"))
+    pending = any(d["state"] == "open" and d["verified"] and not d.get("stale", topic["stale"])
+                  for d in topic["deliveries"])
     return (4 if inactive else 0 if topic["blocked"] else 1 if pending else 2, topic["updated_at"])
 
 
@@ -166,13 +181,28 @@ def _resolve_bat(ops, principal, digest):
                     matches.add((wid, project["project_id"]))
     if len(matches) != 1:
         raise OperationError("NOT_FOUND", "No unique authorized workspace binding", 404)
-    return matches.pop()
+    wid, pid = matches.pop()
+    if pm_source_lineage._table(ops.db, "board_github_sync"):
+        # The Board can be rebound independently of the project. A scoped
+        # route cannot silently switch repositories or inherit retained cards.
+        repo, = repos
+        mismatch = ops.db.execute("""SELECT
+            EXISTS(SELECT 1 FROM board_github_sync WHERE project_id=? AND lower(repository)<>?)
+            OR EXISTS(SELECT 1 FROM work_items WHERE project_id=? AND archived_at IS NULL
+                      AND github_external IS NOT NULL
+                      AND lower(json_extract(github_external, '$.repository')) IS NOT ?)""",
+            (pid, repo, pid, repo)).fetchone()[0]
+        if mismatch:
+            raise OperationError("NOT_FOUND", "Workspace repository binding changed", 404)
+    return wid, pid
 
 
 def _projects(ops, principal, workspaces, selected, scoped=False):
     projects, partial, count = {}, False, 0
     if not pm_source_lineage._table(ops.db, "pm_project_bindings"):
         return projects, True
+    check_empty = all(pm_source_lineage._table(ops.db, table) for table in
+                      ("work_attempts", "work_item_links", "pm_external_links", "pm_evidence_captures"))
     for ws in workspaces:
         wid = ws["workspace_id"]
         stage = pm_lifecycle_gates.head(ops.db, wid)["stage"]
@@ -202,7 +232,8 @@ def _projects(ops, principal, workspaces, selected, scoped=False):
                     break
                 try:
                     row, _ = _topic(ops, principal, ws, binding, remote["deliveries"],
-                                    stage if stage in pm_lifecycle_gates.STOPPED else None)
+                                    stage if stage in pm_lifecycle_gates.STOPPED else None,
+                                    check_empty=check_empty)
                 except OperationError as exc:
                     if exc.status not in (403, 404, 409, 413):
                         raise
@@ -252,6 +283,8 @@ def read(ops, principal, *, workspace_id=None, project_id=None, agent=None, bat_
             projects.append(group)
     projects.sort(key=lambda p: _rank(p["topics"][0]) if p["topics"] else (5, 0))
     filters["agents"] = sorted(agents)
+    if agent:
+        deliveries = stats.agent_deliveries(sessions, deliveries)
     cohort, flow = stats.calculate(sessions, deliveries, start, end, now)
     data = {"version": 1, "workspace_id": workspace_id, "bat_scope": bat_scope, "rules_version": RULES, "timezone": timezone, "period": period,
             "as_of": now, "from": start, "until": end, "projects": projects, "filters": filters,
@@ -266,6 +299,8 @@ _REASONS = {
     "observation_stale": ("Session observation expired", "工作階段觀測資料已過期"),
     "session_changed": ("Session identity has changed", "原始工作階段已輪替"),
     "session_unverified": ("Original session unavailable or unverified", "原始工作階段已失效或無法核對"),
+    "checkpoint_unavailable": ("Managed continuation is unavailable on the original host",
+                               "原主機目前不支援從檢查點建立託管工作"),
     "no_verified_checkpoint": ("No verified checkpoint", "沒有已驗證的檢查點"),
     "revalidate_before_resume": ("Recheck the session before resuming", "續談前須核對原始工作階段"),
     "revalidate_before_start": ("Recheck the fixed commit and HEAD before starting", "開工前須核對固定版本和目前 HEAD"),
