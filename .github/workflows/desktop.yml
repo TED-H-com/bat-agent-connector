@@ -439,6 +439,8 @@ jobs:
         run: bash scripts/ci-central-ui.sh test:two-service-isolation
       - name: test:managed-recovery-reset
         run: bash scripts/ci-central-ui.sh test:managed-recovery-reset
+      - name: test:work-map
+        run: bash scripts/ci-central-ui.sh test:work-map
       - name: test:pm
         run: bash scripts/ci-central-ui.sh test:pm
       - name: test:cleanup

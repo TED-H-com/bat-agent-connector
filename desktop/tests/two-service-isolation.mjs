@@ -224,7 +224,8 @@ async function pass(services, locale, native) {
     await route(page, '#/settings');
     if (!native) await page.locator('input[type=password]').fill(service.token);
     await page.getByRole('button', {name:labels.connect, exact:true}).click();
-    await expect(page).toHaveURL(/#\/home$/);
+    await expect(page).toHaveURL(/#\/work-map$/);
+    await expect(page.locator('[data-work-map="all"]')).toBeVisible();
     await expect(page.locator('#live')).toHaveAttribute('data-connection', 'connected');
     await route(page, session);
     await expect(composer(page)).toBeVisible();
