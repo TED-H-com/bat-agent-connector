@@ -195,3 +195,149 @@ test('legacy Connector stays on Pending and declines work map deep links', async
   await expect(page.getByText(STRINGS.en.wm_unavailable)).toBeVisible();
   expect(fixture.state.requests.some(row => row.path.startsWith('/pm/work-map'))).toBe(false);
 });
+
+test('recent sessions show confirmed progress without adding provisional rates to a mature funnel', async ({page}) => {
+  const fixture = mapFixture();
+  await mountConversation(page, false, async input => {
+    const result = await fixture.dispatch(input);
+    if (!input.path.startsWith('/pm/work-map?')) return result;
+    const data = result.data;
+    const ids = {sessions: ['S1', 'S2', 'S3'], commit: ['S1', 'S2'], pr: ['S1', 'S2'], merge: ['S1', 'S2']};
+    data.cohort = {window_days: 14, sessions: 0, commit: 0, pr: 0, merge: 0, observing: 3,
+      provisional: {sessions: 3, commit: 2, pr: 2, merge: 2, drilldown: ids},
+      drilldown: {sessions: [], commit: [], pr: [], merge: [], observing: ids.sessions, research: [], unknown: [], unattributed: []}};
+    const [inactive, active] = data.projects[0].topics;
+    Object.assign(active, {state: 'done', stale: true, blocked: false, work_approved: true, acceptance: 'pending'});
+    Object.assign(inactive, {state: 'closed', acceptance: 'pending'});
+    data.coverage = {partial: true, research: 0, unattributed: 0, unknown: 0};
+    return result;
+  });
+  await page.goto('/dashboard/');
+  const map = page.locator('[data-work-map]');
+  await expect(map.locator('[data-wm-state=blocked]')).toContainText('1');
+  await expect(map.locator('[data-wm-topic]').first()).toContainText('Fix clean install');
+  await expect(map.locator('.wm-funnel').first()).toContainText(STRINGS.en.wm_provisional);
+  await expect(map.locator('[data-wm-metric=provisional_merge]')).toContainText('2');
+  await expect(map.locator('.wm-funnel progress')).toHaveCount(0);
+  await expect(map.locator('[data-wm-metric=merge]')).toContainText('0');
+  await map.locator('[data-wm-metric=provisional_merge]').click();
+  await expect(map.locator('.wm-drill li')).toHaveCount(2);
+  await expect(map.locator('.wm-drill')).not.toContainText('S3');
+  await map.locator('[data-wm-metric=merge]').click();
+  await expect(map.locator('.wm-drill')).toContainText(STRINGS.en.wm_no_records);
+  const inactive = await map.locator('.wm-topic').last().elementHandle();
+  await map.locator('.wm-topic summary').first().click();
+  await map.locator('[data-wm-preview]').first().click();
+  await expect(map).toContainText('Verify AC-03.');
+  await map.locator('[data-wm-state=blocked]').click();
+  await expect(map.locator('.wm-topic[open]')).toHaveCount(1);
+  await expect(map.locator('.wm-detail')).toContainText(STRINGS.en.wm_work_ok);
+  await expect(map).not.toContainText('Verify AC-03.');
+  await map.locator('[data-wm-state=any]').click();
+  expect(await inactive!.evaluate(row => row.isConnected)).toBe(true);
+  await map.locator('[data-wm-filter=period]').selectOption('week');
+  await expect.poll(() => inactive!.evaluate(row => row.isConnected)).toBe(false);
+});
+
+test('PR contributors and cohort drilldowns focus exact evidence in the pinned BAT project, including a rotated session', async ({page}) => {
+  const fixture = mapFixture();
+  let rotated = false, removed = false;
+  await mountConversation(page, false, async input => {
+    const result = await fixture.dispatch(input);
+    if (input.path.startsWith('/pm/work-map?')) {
+      const topic = result.data.projects[0].topics[1];
+      if (rotated) Object.assign(topic.sessions[1], {reason: 'session_changed', confidence: 'unknown', commits: []});
+      if (removed) topic.sessions = topic.sessions.slice(0, 1);
+    }
+    return result;
+  });
+  const token = 'd'.repeat(64), hash = '#/work-map/bat/' + token;
+  await page.goto('/dashboard/' + hash);
+  const map = page.locator('[data-work-map]');
+  await map.locator('[data-wm-state=idle]').click();
+  await map.locator('[data-wm-metric=prs_merged]').click();
+  await map.locator('.wm-drill [data-wm-contributor=S2]').click();
+  await expect(map.locator('[data-wm-session=S2]')).toBeFocused();
+  await expect(map.locator('[data-wm-topic][open]')).toHaveCount(1);
+  await expect(map.locator('a[href^="#/item/"]')).toHaveCount(0);
+  await map.locator('[data-wm-metric=merge]').click();
+  rotated = true;
+  await map.locator('.wm-drill [data-wm-contributor=S2]').click();
+  await expect(map.locator('[data-wm-session=S2]')).toContainText(STRINGS.en.wm_session_changed);
+  await expect(map.locator('[data-wm-session=S2]')).toBeFocused();
+  await map.locator('[data-wm-metric=sessions]').click();
+  removed = true;
+  await map.locator('.wm-drill [data-wm-contributor=S2]').click();
+  await expect(map).toContainText(STRINGS.en.wm_changed);
+  await expect(map.locator('[data-wm-session=S2]')).toHaveCount(0);
+  expect(await page.evaluate(() => location.hash)).toBe(hash);
+  const reads = fixture.state.requests.filter(r => r.path.startsWith('/pm/work-map?'));
+  expect(reads.length).toBeGreaterThanOrEqual(4);
+  expect(reads.every(r => r.path.includes('bat_scope=' + token))).toBe(true);
+  expect(fixture.state.requests.filter(r => r.method !== 'GET' || /^\/(sessions|work-items)\//.test(r.path))).toEqual([]);
+});
+
+test('an unchanged map refresh retires displayed and in-flight previews, and copy rechecks the checkpoint', async ({page}) => {
+  const {state, central, dispatch} = mapFixture();
+  let removed = false;
+  await mountConversation(page, false, async input => {
+    const result = await dispatch(input);
+    if (removed && input.path.endsWith('handoff-preview')) result.data.checkpoint = {available: false};
+    return result;
+  });
+  let copied = false;
+  await page.exposeFunction('attemptedCopy', () => {copied = true;});
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {
+    value: {writeText: () => (window as any).attemptedCopy()},
+  }));
+  await page.goto('/dashboard/#/work-map');
+  const map = page.locator('[data-work-map]');
+  const show = map.locator('[data-wm-preview]').first();
+  const copy = map.getByRole('button', {name: STRINGS.en.wm_copy_prompt});
+  await map.locator('.wm-topic summary').first().click();
+  await show.click();
+  await expect(copy).toBeVisible();
+  central.data.cursor++;
+  await expect(show).toHaveAttribute('aria-expanded', 'false');
+  await expect(copy).toHaveCount(0);
+  let release!: () => void;
+  state.hold = new Promise(resolve => {release = resolve;});
+  await show.click();
+  await expect.poll(() => state.requests.filter(row => row.method === 'POST').length).toBe(2);
+  central.data.cursor++;
+  await expect(show).toHaveAttribute('aria-expanded', 'false');
+  release();
+  await expect(map.locator('.wm-content')).not.toHaveAttribute('aria-busy', 'true');
+  await show.click();
+  await expect(copy).toBeVisible();
+  removed = true;
+  await copy.click();
+  await expect(map.locator('.wm-preview:visible')).toContainText(STRINGS.en.wm_changed);
+  await expect(map).not.toContainText('Verify AC-03.');
+  expect(state.requests.filter(row => row.method === 'POST')).toHaveLength(4);
+  expect(copied).toBe(false);
+});
+
+test('closed GitHub imports retain Work evidence and stay out of unfinished and blocked counts', async ({page}) => {
+  const fixture = mapFixture();
+  await mountConversation(page, false, async input => {
+    const result = await fixture.dispatch(input);
+    if (input.path.startsWith('/pm/work-map?')) {
+      const project = result.data.projects[0];
+      const item = project.topics[0];
+      project.topics = ['github_closed', 'github_done', 'github_completed'].map((state, index) =>
+        ({...item, work_item_id: workId(index + 1), state, work_state: 'todo', acceptance: 'pending'}));
+    }
+    return result;
+  });
+  await page.goto('/dashboard/#/work-map');
+  const map = page.locator('[data-work-map]');
+  await expect(map.locator('[data-wm-state=unfinished]')).toContainText('0');
+  await expect(map.locator('[data-wm-state=blocked]')).toContainText('0');
+  for (const key of ['wi_state_github_closed', 'wi_state_github_done', 'wi_state_github_completed'])
+    await expect(map).toContainText(STRINGS.en[key]);
+  await map.locator('.wm-topic summary').first().click();
+  await expect(map.locator('.wm-topic[open]')).toContainText(STRINGS.en.wi_state_todo);
+  await map.locator('[data-wm-state=unfinished]').click();
+  await expect(map.locator('.wm-topic')).toHaveCount(0);
+});

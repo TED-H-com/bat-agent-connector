@@ -3431,6 +3431,7 @@ var init_work_map_strings = __esmMin((() => {
 			wm_confirmed: "Confirmed",
 			wm_inferred: "Inferred",
 			wm_unconfirmed: "Needs review",
+			wm_changed: "The evidence has changed. Review the current record before continuing.",
 			wm_handoff: "Handoff preview",
 			wm_handoff_note: "Read only. No message is sent and no work is started.",
 			wm_native: "Resume original session",
@@ -3443,15 +3444,18 @@ var init_work_map_strings = __esmMin((() => {
 			wm_copy_failed: "Select and copy the text below.",
 			wm_copied: "Copied",
 			wm_flow: "Delivery activity",
-			wm_flow_hint: "Counts events in this period, including PRs started earlier.",
-			wm_distinct_commits: "Distinct commits",
+			wm_flow_hint: "Distinct commits and PR activity in this period, including earlier PRs.",
+			wm_distinct_commits: "Commits",
 			wm_prs_opened: "PRs opened",
 			wm_prs_merged: "PRs merged",
 			wm_funnel: "Development funnel",
-			wm_funnel_hint: "Coding sessions started in this period with a full {n} days of observation. Each counts once per confirmed stage.",
+			wm_funnel_hint: "Sessions started in this period, observed for {n} days. Once per confirmed stage.",
+			wm_provisional: "Progress so far",
+			wm_provisional_hint: "New coding sessions in this period, still within {n} days. Counts may change.",
+			wm_maturing: "No coding sessions in this period have reached {n} days yet.",
 			wm_sessions: "Sessions",
 			wm_commit: "Commit",
-			wm_pr: "Pull request",
+			wm_pr: "PR",
 			wm_merge: "Merge",
 			wm_observing: "Still observing",
 			wm_unattributed: "Unattributed",
@@ -3539,6 +3543,7 @@ var init_work_map_strings = __esmMin((() => {
 			wm_confirmed: "已確認",
 			wm_inferred: "推測",
 			wm_unconfirmed: "待確認",
+			wm_changed: "證據已變更，接續前請重新核對目前的紀錄。",
 			wm_handoff: "接續預覽",
 			wm_handoff_note: "僅供閱讀與複製。不會送出訊息或啟動工作。",
 			wm_native: "原生續談",
@@ -3551,12 +3556,15 @@ var init_work_map_strings = __esmMin((() => {
 			wm_copy_failed: "請選取下方文字後複製。",
 			wm_copied: "已複製",
 			wm_flow: "交付流量",
-			wm_flow_hint: "按選定期間內發生的事件計算，包含先前開立的 PR。",
-			wm_distinct_commits: "不重複的 Commit",
+			wm_flow_hint: "期間內的不重複 Commit 與 PR 活動，包含先前開立的 PR。",
+			wm_distinct_commits: "Commit",
 			wm_prs_opened: "新開 PR",
 			wm_prs_merged: "已合併 PR",
 			wm_funnel: "開發漏斗",
-			wm_funnel_hint: "統計期間內開始且已觀察滿 {n} 天的開發工作階段。每個起點在各確證階段最多計一次。",
+			wm_funnel_hint: "期間內開始且已觀察滿 {n} 天的開發工作階段。每個起點在各確證階段最多計一次。",
+			wm_provisional: "目前進度",
+			wm_provisional_hint: "期間內開始但未滿 {n} 天的開發工作階段，數字仍會變動。",
+			wm_maturing: "目前選定期間內沒有已觀察滿 {n} 天的開發工作階段。",
 			wm_sessions: "工作階段",
 			wm_commit: "Commit",
 			wm_pr: "PR",
@@ -66313,7 +66321,12 @@ var stage = (row) => t("wm_" + ([
 	"closed",
 	"draft"
 ].includes(row.state) ? row.state : "unknown"));
-var stateLabel = (value) => statuses.includes(value) || value === "done" ? t("wi_state_" + value) : [
+var stateLabel = (value) => statuses.includes(value) || [
+	"done",
+	"github_done",
+	"github_completed",
+	"github_closed"
+].includes(value) ? t("wi_state_" + value) : [
 	"superseded",
 	"paused",
 	"archived"
@@ -66339,9 +66352,9 @@ var commitKey = (record, sha) => JSON.stringify([
 	sha
 ]);
 function flags(topic, asOf) {
-	const unfinished = statuses.includes(topic.state);
-	const blocked = unfinished && topic.blocked === true;
-	const ready = unfinished && !topic.stale && topic.deliveries.some((row) => row.state === "open" && !row.stale);
+	const unfinished = statuses.includes(topic.state) || topic.state === "done" && topic.acceptance === "pending";
+	const blocked = unfinished && (topic.blocked === true || topic.acceptance === "pending");
+	const ready = unfinished && topic.deliveries.some((row) => row.state === "open" && row.verified && (row.stale === false || !topic.stale && !row.stale));
 	const idle = unfinished && Number.isFinite(topic.updated_at) && asOf - topic.updated_at >= 259200;
 	return {
 		unfinished,
@@ -66446,9 +66459,24 @@ function workMapView({ main, h, api, workspaceId, batScope, available, guard, on
 	}
 	const proof = (record) => /^op_[0-9a-f]{32}$/.test(record.source_ref) ? anchor("#/op/" + record.source_ref, t("wm_proof")) : null;
 	const code = (id) => h("code", { title: id }, id.slice(0, 12));
+	function contributor({ projectId, topic, session }, label) {
+		const target = {
+			projectId,
+			workId: topic.work_item_id,
+			sessionId: session.id
+		};
+		return button({
+			label: agentLabel(session.agent) + " · " + label,
+			size: "sm",
+			variant: "ghost",
+			title: topic.title + " · " + session.id,
+			"data-wm-contributor": session.id,
+			onClick: () => refresh(target)
+		});
+	}
 	function delivery(row, byCommit) {
 		const matching = new Map();
-		if (row.verified && row.provider_origin && row.repository_id) for (const sha of row.commits || []) for (const entry of byCommit.get(commitKey(row, sha)) || []) matching.set(entry.session.id, entry);
+		if (row.verified && row.provider_origin && row.repository_id) for (const sha of row.commits || []) for (const entry of byCommit.get(commitKey(row, sha)) || []) matching.set(JSON.stringify([entry.topic.work_item_id, entry.session.id]), entry);
 		const link = boardGitHubLink({
 			...row,
 			kind: "pull_request"
@@ -66457,47 +66485,64 @@ function workMapView({ main, h, api, workspaceId, batScope, available, guard, on
 		return h("li", { class: "wm-line" }, link ? anchor(link.url, label, {
 			target: "_blank",
 			rel: "noopener noreferrer"
-		}) : h("span", {}, label), tag(stage(row), row.state === "merged" && row.verified ? "review" : "neutral"), row.verified ? meta(t("wm_verified")) : meta(t("wm_unconfirmed")), meta(checked(row.checked_at)), proof(row), row.stale ? tag(t("wm_stale"), "warn") : null, [...matching.values()].map(({ session, topic }) => anchor("#/item/" + topic.work_item_id, agentLabel(session.agent) + " · " + session.id.slice(0, 12), {
-			title: session.id,
-			"data-wm-contributor": ""
-		})));
+		}) : h("span", {}, label), tag(stage(row), row.state === "merged" && row.verified ? "review" : "neutral"), row.verified ? meta(t("wm_verified")) : meta(t("wm_unconfirmed")), meta(checked(row.checked_at)), proof(row), row.stale ? tag(t("wm_stale"), "warn") : null, [...matching.values()].map((entry) => contributor(entry, entry.session.id.slice(0, 12))));
 	}
+	const dismiss = new WeakMap();
 	function preview(work, location) {
 		const panel = h("section", {
 			class: "wm-preview",
 			hidden: true
 		});
 		let ticket = 0;
+		const close = () => {
+			ticket++;
+			panel.hidden = true;
+			panel.replaceChildren();
+			show.textContent = t("wm_handoff");
+			show.setAttribute("aria-expanded", "false");
+		};
+		const read = () => api("POST", "/pm/work-map/handoff-preview", {
+			workspace_id: location.workspace_id,
+			work_item_id: work.work_item_id,
+			locale,
+			...bat ? { bat_scope: batScope } : {}
+		});
+		const matches = (result) => (!bat || result.bat_scope === batScope) && result.workspace_id === location.workspace_id && result.work_item_id === work.work_item_id;
+		const revision = (result) => JSON.stringify([
+			result.summary,
+			result.prompt,
+			result.native,
+			result.checkpoint,
+			result.handoff
+		]);
 		const show = button({
 			label: t("wm_handoff"),
 			size: "sm",
 			"data-wm-preview": location.workspace_id,
 			"aria-expanded": "false",
 			onClick: async () => {
-				const request = ++ticket;
-				show.setAttribute("aria-expanded", String(panel.hidden));
-				if (!panel.hidden) {
-					panel.hidden = true;
-					panel.replaceChildren();
-					show.textContent = t("wm_handoff");
-					return;
-				}
+				if (!panel.hidden) return close();
+				if (reload.disabled) return;
+				const request = ++ticket, version = generation;
+				show.setAttribute("aria-expanded", "true");
 				panel.hidden = false;
 				show.textContent = t("wm_close");
 				panel.replaceChildren(skeleton(2));
-				const active = () => request === ticket && panel.isConnected && valid(generation);
-				try {
-					const result = await api("POST", "/pm/work-map/handoff-preview", {
-						workspace_id: location.workspace_id,
-						work_item_id: work.work_item_id,
-						locale,
-						...bat ? { bat_scope: batScope } : {}
-					});
+				const active = () => request === ticket && panel.isConnected && valid(version);
+				const failure = (error) => {
 					if (!active()) return;
-					if (bat && result.bat_scope !== batScope || result.workspace_id !== location.workspace_id || result.work_item_id !== work.work_item_id) {
-						withdraw("wm_unavailable");
-						return;
-					}
+					ticket++;
+					if ([
+						401,
+						403,
+						404
+					].includes(error.status)) withdraw("wm_unavailable");
+					else panel.replaceChildren(h("p", { role: "alert" }, t("wm_unavailable")));
+				};
+				try {
+					const result = await read();
+					if (!active()) return;
+					if (!matches(result)) return withdraw("wm_unavailable");
 					const outcome = h("span", {
 						role: "status",
 						class: "ui-meta"
@@ -66508,6 +66553,19 @@ function workMapView({ main, h, api, workspaceId, batScope, available, guard, on
 						disabled: !text,
 						onClick: async () => {
 							if (!active()) return;
+							try {
+								const current = await read();
+								if (!active()) return;
+								if (!matches(current)) return withdraw("wm_unavailable");
+								if (revision(current) !== revision(result)) {
+									ticket++;
+									panel.replaceChildren(h("p", { role: "alert" }, t("wm_changed")));
+									return;
+								}
+							} catch (error) {
+								failure(error);
+								return;
+							}
 							try {
 								await navigator.clipboard.writeText(text);
 								outcome.textContent = t("wm_copied");
@@ -66525,26 +66583,25 @@ function workMapView({ main, h, api, workspaceId, batScope, available, guard, on
 						return h("div", { class: "wm-line" }, h("strong", {}, t("wm_" + label)), mode?.available ? tag(t("wm_available"), "ok") : tag(t("wm_unavailable_mode")), meta(mode?.reason));
 					}), h("div", { class: "wm-line" }, copy("summary", result.summary), copy("prompt", result.prompt), outcome), h("p", {}, result.summary), h("pre", {}, result.prompt));
 				} catch (error) {
-					if (!active()) return;
-					if ([
-						401,
-						403,
-						404
-					].includes(error.status)) withdraw("wm_unavailable");
-					else panel.replaceChildren(h("p", { role: "alert" }, t("wm_unavailable")));
+					failure(error);
 				}
 			}
 		});
+		dismiss.set(show, close);
 		return h("div", { class: "wm-target" }, h("div", { class: "wm-line" }, anchor(`#/pm/${location.workspace_id}/board?select=${work.work_item_id}`, location.name || location.workspace_id), show), panel);
 	}
 	function evidence(session) {
 		const confirmed = session.confidence === "confirmed";
 		const confidence = confirmed ? "confirmed" : session.confidence === "inferred" ? "inferred" : "unconfirmed";
-		return h("li", { class: "wm-line" }, h("strong", {}, agentLabel(session.agent) || t("wm_unknown")), code(session.id), tag(t("wm_" + confidence), confirmed ? "ok" : "warn"), (session.commits || []).map(code), meta(reason(session.reason)), meta(checked(session.checked_at)), proof(session));
+		return h("li", {
+			class: "wm-line",
+			"data-wm-session": session.id,
+			tabindex: -1
+		}, h("strong", {}, agentLabel(session.agent) || t("wm_unknown")), code(session.id), tag(t("wm_" + confidence), confirmed ? "ok" : "warn"), (session.commits || []).map(code), meta(reason(session.reason)), meta(checked(session.checked_at)), proof(session));
 	}
 	function topicRow({ topic, flags: f }, open, byCommit) {
 		const id = topic.work_item_id, pr = topic.deliveries;
-		const heading = h("summary", { class: "wm-heading" }, icon("chevron-right"), h("span", { class: "wm-subject" }, h("strong", {}, topic.title), meta(topic.agents.map((id) => agentLabel(id)).join(" · "))), h("span", { class: "wm-progress" }, tag(stateLabel(topic.state), topic.state === "done" ? "ok" : "neutral"), topic.stale ? tag(t("wm_stale"), "warn") : null, f.blocked ? tag(t("wm_blocked"), "bad") : f.ready ? tag(t("wm_ready"), "review") : f.idle ? tag(t("wm_idle"), "warn") : null, pr.slice(0, 2).map((row) => tag("#" + row.number + " · " + stage(row), row.state === "merged" ? "review" : "neutral")), pr.length > 2 ? meta("+" + (pr.length - 2)) : null), h("span", { class: "wm-dates" }, meta(Number.isFinite(topic.updated_at) ? timeLabel(t, "wm_updated", { date: timeStamp(topic.updated_at) }) : t("age_unknown")), meta(checked(topic.checked_at))), h("span", { class: "wm-next" }, f.blocked && topic.blocker ? h("span", { class: "wm-blocker" }, h("strong", {}, t("wm_blocker"), " "), reason(topic.blocker)) : null, f.unfinished ? h("span", {}, h("strong", {}, t("wm_next"), " "), topic.next_step || t("wm_no_step")) : null, f.unfinished && topic.next_step && topic.next_step_source ? meta(t("wm_sources"), " · ", reason(topic.next_step_source)) : null));
+		const heading = h("summary", { class: "wm-heading" }, icon("chevron-right"), h("span", { class: "wm-subject" }, h("strong", {}, topic.title), meta(topic.agents.map((id) => agentLabel(id)).join(" · "))), h("span", { class: "wm-progress" }, tag(stateLabel(topic.state), topic.state === "done" ? "ok" : "neutral"), topic.stale ? tag(t("wm_stale"), "warn") : null, f.blocked ? tag(t("wm_blocked"), "bad") : f.ready ? tag(t("wm_ready"), "review") : f.idle ? tag(t("wm_idle"), "warn") : null, pr.slice(0, 2).map((row) => tag("#" + row.number + " · " + stage(row), row.state === "merged" ? "review" : "neutral")), pr.length > 2 ? meta("+" + (pr.length - 2)) : null), h("span", { class: "wm-dates" }, meta(Number.isFinite(topic.updated_at) ? timeLabel(t, "wm_updated", { date: timeStamp(topic.updated_at) }) : t("age_unknown")), meta(checked(topic.checked_at))), h("span", { class: "wm-next" }, f.blocked ? h("span", { class: "wm-blocker" }, h("strong", {}, t("wm_blocker"), " "), reason(topic.blocker) || t(topic.acceptance === "pending" ? "wm_pending" : "wm_unknown")) : null, f.unfinished ? h("span", {}, h("strong", {}, t("wm_next"), " "), topic.next_step || t("wm_no_step")) : null, f.unfinished && topic.next_step && topic.next_step_source ? meta(t("wm_sources"), " · ", reason(topic.next_step_source)) : null));
 		const detail = h("div", { class: "wm-detail" });
 		const row = h("details", {
 			class: "wm-topic",
@@ -66563,7 +66620,7 @@ function workMapView({ main, h, api, workspaceId, batScope, available, guard, on
 				"verified"
 			].includes(value) ? t("wm_" + value) : t("wm_unknown");
 			const locations = topic.locations.filter((item) => workspacePattern.test(item.workspace_id));
-			detail.append(h("div", { class: "wm-line" }, h("strong", {}, t("wm_approval")), status(topic.acceptance), h("strong", {}, t("wm_deployment")), status(topic.deployment), topic.work_approved === true ? tag(t("wm_work_ok"), "ok") : null, anchor("#/item/" + id, t("wv_work_details"))));
+			detail.append(h("div", { class: "wm-line" }, h("strong", {}, t("wm_approval")), status(topic.acceptance), h("strong", {}, t("wm_deployment")), status(topic.deployment), topic.work_state && topic.work_state !== topic.state ? [h("strong", {}, t("wm_progress")), stateLabel(topic.work_state)] : null, topic.work_approved === true ? tag(t("wm_work_ok"), "ok") : null));
 			if (topic.sessions.length) detail.append(h("h3", {}, t("wm_evidence")), h("ul", {}, topic.sessions.map(evidence)));
 			if (pr.length) detail.append(h("h3", {}, t("wm_prs")), h("ul", {}, pr.map((row) => delivery(row, byCommit))));
 			if (locations.length) detail.append(h("h3", {}, t("wm_locations")), ...locations.map((loc) => preview(topic, loc)));
@@ -66576,15 +66633,16 @@ function workMapView({ main, h, api, workspaceId, batScope, available, guard, on
 		const { flow, cohort, coverage } = data;
 		const drill = h("section", {
 			class: "wm-drill",
-			hidden: true
+			hidden: true,
+			"aria-live": "polite"
 		});
 		let chosen = null;
-		const metric = (key, number, rows, row, percentage) => {
+		const metric = (key, number, rows, row, percentage, provisional = false) => {
 			const label = t("wm_" + key);
 			const chip = h("button", {
 				type: "button",
 				class: "wm-metric",
-				"data-wm-metric": key,
+				"data-wm-metric": provisional ? "provisional_" + key : key,
 				disabled: !Array.isArray(rows),
 				"aria-expanded": "false",
 				onclick: () => {
@@ -66594,7 +66652,9 @@ function workMapView({ main, h, api, workspaceId, batScope, available, guard, on
 					drill.replaceChildren();
 					if (!chosen) return;
 					chosen.setAttribute("aria-expanded", "true");
-					drill.append(h("h3", {}, label), rows.length ? h("ul", {}, rows.map(row)) : meta(t("wm_no_records")));
+					drill.append(h("h3", {}, provisional ? t("wm_provisional") + " · " + label : label), rows.length ? h("ul", {}, rows.map(row)) : meta(t("wm_no_records")));
+					drill.scrollTop = 0;
+					drill.scrollIntoView({ block: "nearest" });
 				}
 			}, h("span", {}, label), h("strong", {}, number ?? "—"));
 			if (percentage != null) chip.append(meta(percentage.toLocaleString(locale, {
@@ -66612,28 +66672,39 @@ function workMapView({ main, h, api, workspaceId, batScope, available, guard, on
 			if (!sessions.has(session.id)) sessions.set(session.id, []);
 			sessions.get(session.id).push({
 				session,
-				topic
+				topic,
+				projectId: project.project_id
 			});
 		}
-		const source = (id) => h("li", { class: "wm-line" }, code(id), (sessions.get(id) || []).map(({ topic, session }) => [
-			anchor("#/item/" + topic.work_item_id, agentLabel(session.agent) + " · " + topic.title),
-			meta(reason(session.reason)),
-			proof(session)
-		]).flat());
+		const source = (id) => h("li", { class: "wm-line" }, code(id), (sessions.get(id) || []).flatMap((entry) => [
+			contributor(entry, entry.topic.title),
+			meta(reason(entry.session.reason)),
+			proof(entry.session)
+		]));
 		const ids = cohort.drilldown || {};
-		return h("section", { class: "wm-activity" }, h("div", { class: "wm-flow" }, h("h2", {}, t("wm_flow")), meta(t("wm_flow_hint")), h("div", { class: "wm-stats" }, metric("distinct_commits", flow.distinct_commits, flow.commits, (sha) => h("li", {}, h("code", {}, sha))), metric("prs_opened", flow.prs_opened, flow.opened, (row) => delivery(row, byCommit)), metric("prs_merged", flow.prs_merged, flow.merged, (row) => delivery(row, byCommit)))), h("div", { class: "wm-funnel" }, h("h2", {}, t("wm_funnel")), meta(t("wm_funnel_hint", { n: cohort.window_days })), h("div", { class: "wm-stats" }, [
-			"sessions",
-			"commit",
-			"pr",
-			"merge"
-		].map((key) => metric(key, cohort[key], ids[key], source, cohort.sessions > 0 ? cohort[key] / cohort.sessions : null)))), h("div", { class: "wm-coverage" }, [
+		const funnel = (counts, provisional) => {
+			const title = t(provisional ? "wm_provisional" : "wm_funnel");
+			const hint = provisional ? "wm_provisional_hint" : counts.sessions ? "wm_funnel_hint" : "wm_maturing";
+			return h("section", {
+				class: provisional ? "wm-funnel wm-provisional" : "wm-funnel",
+				"aria-label": title
+			}, h("h2", {}, title, provisional ? tag(t("wm_observing"), "warn") : null), meta(t(hint, { n: cohort.window_days })), h("div", { class: "wm-stats" }, [
+				"sessions",
+				"commit",
+				"pr",
+				"merge"
+			].map((key) => metric(key, counts[key], counts.drilldown?.[key], source, !provisional && counts.sessions > 0 ? counts[key] / counts.sessions : null, provisional))));
+		};
+		const early = cohort.observing > 0 && cohort.provisional ? funnel(cohort.provisional, true) : null;
+		const mature = funnel(cohort, false);
+		return h("section", { class: "wm-activity" }, h("div", { class: "wm-flow" }, h("h2", {}, t("wm_flow")), meta(t("wm_flow_hint")), h("div", { class: "wm-stats" }, metric("distinct_commits", flow.distinct_commits, flow.commits, (sha) => h("li", {}, h("code", {}, sha))), metric("prs_opened", flow.prs_opened, flow.opened, (row) => delivery(row, byCommit)), metric("prs_merged", flow.prs_merged, flow.merged, (row) => delivery(row, byCommit)))), ...cohort.sessions ? [mature, early] : [early, mature], h("div", { class: "wm-coverage" }, [
 			["observing", cohort.observing],
 			["unattributed", coverage.unattributed],
 			["research", coverage.research],
 			["unknown", coverage.unknown]
 		].map(([key, n]) => metric(key === "unknown" ? "missing" : key, n, ids[key], source))), drill);
 	}
-	function render(data) {
+	function render(data, target) {
 		const open = new Set([...content.querySelectorAll("[data-wm-topic][open]")].map((row) => row.dataset.wmTopic));
 		const closed = new Set([...content.querySelectorAll("[data-wm-project]:not([open])")].map((row) => row.dataset.wmProject));
 		const groups = data.projects.map((group) => {
@@ -66641,20 +66712,28 @@ function workMapView({ main, h, api, workspaceId, batScope, available, guard, on
 				group,
 				rows: group.topics.map((topic) => ({
 					topic,
+					projectId: group.project_id,
 					flags: flags(topic, data.as_of)
 				}))
 			};
 		});
 		const allRows = groups.flatMap(({ rows }) => rows);
+		const selected = target && allRows.find(({ topic, projectId }) => projectId === target.projectId && topic.work_item_id === target.workId && topic.sessions.some((item) => item.id === target.sessionId));
+		if (selected) {
+			closed.delete(target.projectId);
+			open.add(target.workId);
+			if (!selected.flags[filter]) filter = "any";
+		}
 		const byCommit = new Map();
-		for (const { topic } of allRows) for (const session of topic.sessions) {
+		for (const { topic, projectId } of allRows) for (const session of topic.sessions) {
 			if (session.confidence !== "confirmed" || !session.provider_origin || !session.repository_id) continue;
 			for (const sha of session.commits) {
 				const key = commitKey(session, sha);
 				if (!byCommit.has(key)) byCommit.set(key, []);
 				byCommit.get(key).push({
 					session,
-					topic
+					topic,
+					projectId
 				});
 			}
 		}
@@ -66665,7 +66744,20 @@ function workMapView({ main, h, api, workspaceId, batScope, available, guard, on
 		});
 		const projectList = h("div", { class: "wm-projects" });
 		const order = (a, b) => a.flags.rank - b.flags.rank || (a.topic.updated_at ?? Infinity) - (b.topic.updated_at ?? Infinity);
+		const collapsed = new Map();
 		const showProjects = () => {
+			for (const row of projectList.querySelectorAll("[data-wm-project]")) if (row.open) closed.delete(row.dataset.wmProject);
+			else closed.add(row.dataset.wmProject);
+			for (const row of projectList.querySelectorAll("[data-wm-topic]")) {
+				const id = row.dataset.wmTopic;
+				if (row.open) {
+					open.add(id);
+					collapsed.delete(id);
+				} else {
+					open.delete(id);
+					collapsed.set(id, row);
+				}
+			}
 			for (const control of radar.children) control.setAttribute("aria-pressed", String(control.dataset.wmState === filter));
 			const visible = groups.map(({ group, rows }) => ({
 				group,
@@ -66675,7 +66767,7 @@ function workMapView({ main, h, api, workspaceId, batScope, available, guard, on
 				class: "wm-project",
 				open: !closed.has(group.project_id),
 				"data-wm-project": group.project_id
-			}, h("summary", {}, icon("chevron-right"), h("h2", {}, group.name), group.stale ? tag(t("wm_stale"), "warn") : null, meta(t("wm_topics", { n: rows.length }))), rows.length ? rows.map((row) => topicRow(row, open.has(row.topic.work_item_id), byCommit)) : h("p", { class: "ui-meta" }, t("wm_no_topics")))));
+			}, h("summary", {}, icon("chevron-right"), h("h2", {}, group.name), group.stale ? tag(t("wm_stale"), "warn") : null, meta(t("wm_topics", { n: rows.length }))), rows.length ? rows.map((row) => collapsed.get(row.topic.work_item_id) || topicRow(row, open.has(row.topic.work_item_id), byCommit)) : h("p", { class: "ui-meta" }, t("wm_no_topics")))));
 			if (!visible.length) projectList.append(emptyState({
 				title: t("wm_none"),
 				action: button({
@@ -66713,9 +66805,20 @@ function workMapView({ main, h, api, workspaceId, batScope, available, guard, on
 			text: t("wm_setup"),
 			action: anchor("#/projects", t("nav_projects"))
 		}));
+		if (target) {
+			const evidence = selected && [...projectList.querySelectorAll("[data-wm-session]")].find((node) => node.dataset.wmSession === target.sessionId && node.closest("[data-wm-topic]").dataset.wmTopic === target.workId);
+			if (evidence) {
+				evidence.focus({ preventScroll: true });
+				evidence.scrollIntoView({ block: "center" });
+			} else content.prepend(h("p", {
+				class: "note warn",
+				role: "status"
+			}, t("wm_changed")));
+		}
 	}
-	async function refresh() {
+	async function refresh(target) {
 		const ticket = ++generation;
+		for (const control of content.querySelectorAll("[data-wm-preview][aria-expanded=true]")) dismiss.get(control)?.();
 		const query = new URLSearchParams({
 			period: period.value,
 			timezone: "America/New_York",
@@ -66750,8 +66853,8 @@ function workMapView({ main, h, api, workspaceId, batScope, available, guard, on
 				data.cohort,
 				data.projects.map((p) => p.topics.map((w) => flags(w, data.as_of).idle))
 			]);
-			if (signature !== snapshot) {
-				render(data);
+			if (target || signature !== snapshot) {
+				render(data, target);
 				snapshot = signature;
 			}
 		} catch {

@@ -108,7 +108,9 @@ for (const locale of ['en-US', 'zh-TW']) {
     expect(await page.evaluate(() => (window as any).__storage.connects)).toBe(1);
     await expect(page.locator('[data-connection-access]')).toHaveCount(0);
     await connect.click();
-    await expect(page).toHaveURL(/#\/home$/);
+    // This external fixture uses the current bootstrap, including Work Map.
+    await expect(page).toHaveURL(/#\/work-map$/);
+    await expect(page.locator('[data-work-map="all"]')).toBeVisible();
     await page.evaluate(() => {location.hash = '#/session/demo/session-1';});
     await expect(page.locator('textarea').first()).toHaveValue('');
     expect(await page.evaluate(() => (window as any).__storage.writes)).toBe(0);
