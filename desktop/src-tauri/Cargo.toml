@@ -1,6 +1,6 @@
 [package]
 name = "better-agent-dashboard"
-version = "0.1.19"
+version = "0.1.20"
 description = "Better Agent Dashboard desktop client"
 authors = ["Better Agent Dashboard contributors"]
 edition = "2021"

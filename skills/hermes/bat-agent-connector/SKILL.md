@@ -1,7 +1,7 @@
 ---
 name: bat-agent-connector
 description: Use this when you need to check on, read, wait for, or (only when explicitly enabled and asked) nudge Claude Code, Codex, Antigravity or Grok sessions running in Better Agent Terminal (BAT), or fan a project plan out into parallel BAT worktree sessions.
-version: 0.2.23
+version: 0.2.24
 license: MIT
 metadata:
   workflow_version: "2026-10-18.2"
@@ -11,7 +11,7 @@ metadata:
   generator_version: "1"
   adapter: "hermes"
   canonical_source: "skills/bat-agent-connector/SKILL.md"
-  canonical_sha256: "b23273abda268acb8e2bbb3ee3c6d6d7bcd6baf973040433ec2a88cb2345c0f3"
+  canonical_sha256: "34a2aebe55ff22212cf404369d9baeb75da8e52415255fba3890b3425c6b55a0"
   hermes:
     tags: [bat, better-agent-terminal, claude-code, codex, antigravity, grok, mcp, supervision, worktree, orchestration]
     category: autonomous-ai-agents
@@ -2162,6 +2162,18 @@ object is on current finding attention items and on available discussion chips;
 the chip label stays the provider number. A withdrawn source removes the row,
 attention item or chip contents together with `finding`.
 See `docs/design/pm-register.md` for the record mapping.
+
+### Work map and handoff preview
+
+Use `pm_work_map(period="yesterday")` for delivery activity and current blockers
+across authorized projects. Filter with `workspace_id` or `project_id` when needed.
+Count distinct confirmed starts only. Keep calendar traffic, the mature 14-day
+cohort and its provisional counts separate. Check coverage and stale flags.
+A merge cannot establish acceptance or deployment. A selected excerpt, branch
+name or author cannot establish a session's contribution. Use the original Work
+ID and one of its current workspace locations in `pm_work_handoff_preview`.
+This is a read-only summary. Revalidate host, checkout, HEAD, session generation
+and permissions before any separate continuation action. Never auto-send a preview.
 
 ### Live overview and discussion origins
 
