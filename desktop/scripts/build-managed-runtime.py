@@ -89,6 +89,55 @@ def write_manifest(output, source, payload, *, runtime_version, build_commit,
     return document
 
 
+def pyinstaller_command(build_info, *, platform_name=None):
+    """Keep windowed bootloaders exclusive to Windows."""
+    platform_name = sys.platform if platform_name is None else platform_name
+    command = [
+        sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile",
+        "--noupx", "--name", "batc-managed-runtime", "--distpath", str(BUILD / "dist"),
+        "--workpath", str(BUILD / "work"), "--specpath", str(BUILD),
+        "--paths", str(ROOT / "src"),
+        "--collect-all", "bat_agent_connector",
+        # Windows has no system IANA database; policy schedules use the same zones.
+        "--collect-data", "tzdata",
+        "--add-data", f"{build_info}:bat_agent_connector",
+        # Host helpers are transmitted as source, not imported on the central host.
+        "--add-data", f"{ROOT / 'src' / 'bat_agent_connector'}:bat_agent_connector",
+        str(ROOT / "desktop" / "scripts" / "managed-runtime-entry.py"),
+    ]
+    if platform_name == "win32":
+        command.insert(6, "--noconsole")
+    return command
+
+
+def pe_subsystem(path):
+    """Read a validated PE32/PE32+ optional header's subsystem."""
+    with Path(path).open("rb") as stream:
+        def read_at(offset, size):
+            stream.seek(offset)
+            value = stream.read(size)
+            if len(value) != size:
+                raise ValueError("Invalid PE executable: truncated header")
+            return value
+
+        if read_at(0, 2) != b"MZ":
+            raise ValueError("Invalid PE executable: missing MZ signature")
+        offset = int.from_bytes(read_at(0x3C, 4), "little")
+        if offset < 64 or read_at(offset, 4) != b"PE\0\0":
+            raise ValueError("Invalid PE executable: missing PE signature")
+        if int.from_bytes(read_at(offset + 20, 2), "little") < 70:
+            raise ValueError("Invalid PE executable: optional header too short")
+        if int.from_bytes(read_at(offset + 24, 2), "little") not in (0x10B, 0x20B):
+            raise ValueError("Invalid PE executable: expected PE32 or PE32+ magic")
+        return int.from_bytes(read_at(offset + 24 + 68, 2), "little")
+
+
+def verify_windows_subsystem(path):
+    subsystem = pe_subsystem(path)
+    if subsystem != 2:
+        raise ValueError(f"Managed runtime must use Windows GUI subsystem 2; found {subsystem}")
+
+
 def main() -> None:
     if importlib.metadata.version("pyinstaller") != "6.22.3":
         raise SystemExit("Use the locked desktop-build extra (PyInstaller 6.22.3)")
@@ -102,23 +151,13 @@ def main() -> None:
     build_info = BUILD / "build-info.json"
     build_info.write_text(json.dumps({"commit": commit}) + "\n", encoding="utf-8")
     subprocess.run(  # noqa: S603 - fixed locked build tool and repository-owned entry point
-        [
-            sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile",
-            "--noupx", "--name", "batc-managed-runtime", "--distpath", str(BUILD / "dist"),
-            "--workpath", str(BUILD / "work"), "--specpath", str(BUILD),
-            "--paths", str(ROOT / "src"),
-            "--collect-all", "bat_agent_connector",
-            # Windows has no system IANA database; policy schedules use the same zones.
-            "--collect-data", "tzdata",
-            "--add-data", f"{build_info}:bat_agent_connector",
-            # Host helpers are transmitted as source, not imported on the central host.
-            "--add-data", f"{ROOT / 'src' / 'bat_agent_connector'}:bat_agent_connector",
-            str(ROOT / "desktop" / "scripts" / "managed-runtime-entry.py"),
-        ],
+        pyinstaller_command(build_info),
         cwd=ROOT,
         check=True,
     )
     source = BUILD / "dist" / executable
+    if sys.platform == "win32":
+        verify_windows_subsystem(source)
     payload = OUTPUT / "runtime.gz"
     write_payload(source, payload)
     architecture = {"AMD64": "x86_64", "arm64": "aarch64"}.get(platform.machine(), platform.machine())
