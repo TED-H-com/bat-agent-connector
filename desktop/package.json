@@ -1,7 +1,7 @@
 {
   "name": "better-agent-dashboard",
   "private": true,
-  "version": "0.1.19",
+  "version": "0.1.20",
   "type": "module",
   "engines": {
     "node": ">=22.12"
@@ -42,7 +42,8 @@
     "test:start": "node tests/session-start-integration.mjs",
     "test:artifact-review": "node tests/artifact-review-integration.mjs",
     "test:orchestration": "node tests/orchestration-integration.mjs",
-    "test:labels": "node tests/session-labels-integration.mjs"
+    "test:labels": "node tests/session-labels-integration.mjs",
+    "test:work-map": "node tests/work-map-integration.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "2.12.1"

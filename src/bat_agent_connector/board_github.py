@@ -9,7 +9,7 @@ import random
 import re
 import time
 
-from . import api_auth, pm_evidence, pm_workspace, work_items
+from . import api_auth, pm_evidence, pm_work_map_sync, pm_workspace, work_items
 from .board_github_provider import INTERVAL, BoardGitHubError, BoardGitHubProvider
 from .operations import ActionDef, OperationError
 
@@ -58,7 +58,7 @@ def install(ops):
     with ops.journal.tx():
         columns = {r[1] for r in ops.db.execute('PRAGMA table_info(board_github_sync)')}
         for name, ddl in (('include_closed', 'INTEGER NOT NULL DEFAULT 0'),
-                ('sync_generation', 'INTEGER NOT NULL DEFAULT 0'), ('last_error', 'TEXT')):
+                ('sync_generation', 'INTEGER NOT NULL DEFAULT 0'), ('last_error', 'TEXT'), ('work_map_metadata', 'TEXT')):
             if name not in columns:
                 ops.db.execute(f'ALTER TABLE board_github_sync ADD COLUMN {name} {ddl}')
     ops.context['board_github_provider'] = BoardGitHubProvider(lambda: ops.context['github_config'])
@@ -172,7 +172,7 @@ def _save(ctx, principal, pid, repo, current, wid, *, imported=False):
         revision=excluded.revision,enabled=excluded.enabled,principal=excluded.principal,credential_id=excluded.credential_id,
         status=CASE WHEN ? THEN 'not_synced' ELSE status END,
         last_sync=CASE WHEN ? THEN NULL ELSE last_sync END,
-        pages=CASE WHEN ? THEN '{}' ELSE pages END,operation_id=excluded.operation_id,include_closed=excluded.include_closed''',
+        work_map_metadata=NULL,pages=CASE WHEN ? THEN '{}' ELSE pages END,operation_id=excluded.operation_id,include_closed=excluded.include_closed''',
         (pid, repo, wid, current['revision'] + int(changed), int(enabled), json.dumps(pm_workspace.principal_binding(principal)),
         credential, ctx.operation_id, int(include_closed), changed_repo, changed_repo, changed_repo))
     if ctx.op['entry'] != 'scheduler':
@@ -329,6 +329,13 @@ async def sync(ctx):
         if row and row['repository'] == repo and row['next_sync'] > time.time() and row['status'] in ('rate_limited', 'unreachable', 'auth_required', 'too_large', 'invalid_source', 'apply_failed', 'sync_failed', 'identity_conflict'):
             return {'project_id': pid, 'status': row['status'], 'next_sync': row['next_sync'], 'deferred': True}
         cached = json.loads(row['pages']) if row and row['repository'] == repo else {}
+        wid = workspace['workspace_id'] if workspace else current.get('workspace_id')
+        pm_work_map_sync.require_authority(ctx, principal, wid, pid)
+        scope = pm_work_map_sync.request_scope(ops.db, row, wid, repo,
+            ctx.params.get('enabled', current.get('enabled', False) or current['revision'] == 0),
+            ctx.params.get('include_closed', current.get('include_closed', False)))
+        if scope is not None:
+            cached['_work_map_request'] = scope
         collected, failure = None, None
         try:
             collected = await ops.context['board_github_provider'].collect(repo, cached)
@@ -339,6 +346,7 @@ async def sync(ctx):
             # Membership, revision and lifecycle are checked again after the read.
             _, _, fresh, fresh_workspace = _check(ops, principal, ctx.op['action'], ctx.target, ctx.params, ctx.preconditions)
             wid = fresh_workspace['workspace_id'] if fresh_workspace else fresh['workspace_id']
+            pm_work_map_sync.require_authority(ctx, principal, wid, pid)
             if failure:
                 # Only an already authorized binding gets durable backoff. A
                 # failed import cannot create a binding or enable/reassign it.
@@ -356,11 +364,16 @@ async def sync(ctx):
             counts = await _apply(ctx, principal, pid, source_repo, wid, collected['items'], now,
                 include_closed=ctx.params.get('include_closed', fresh.get('include_closed', False)),
                 repository_id=collected['repository_id'])
+            metadata = collected.get('work_map') if scope is not None and not counts['conflicts'] else None
+            if metadata and (metadata['origin'] != ops.context['github_config'].api_url
+                    or not pm_work_map_sync.bound(db, wid, pid)):
+                raise OperationError('VERSION_CONFLICT', 'GitHub Work Map binding changed', 409)
             status = ('conflicts' if counts['conflicts'] else 'missing' if counts['missing'] else 'empty' if not collected['items'] else
                 'no_open' if all(v['state'] in ('closed', 'merged') for v in collected['items']) else 'synced')
             db.execute('''UPDATE board_github_sync SET status=?,last_sync=?,next_sync=?,failures=0,
-                pages=?,authenticated=?,repository=?,sync_generation=sync_generation+1,last_error=NULL WHERE project_id=?''',
-                (status, now, now + INTERVAL + random.uniform(0, 30), json.dumps(collected['pages']), int(collected['authenticated']), source_repo, pid))
+                pages=?,authenticated=?,repository=?,work_map_metadata=?,sync_generation=sync_generation+1,last_error=NULL WHERE project_id=?''',
+                (status, now, now + INTERVAL + random.uniform(0, 30), json.dumps(collected['pages']), int(collected['authenticated']), source_repo,
+                    json.dumps(metadata) if metadata else None, pid))
             result = {'project_id': pid, 'status': status, **counts}
             work_items._event(ctx, 'project', pid, 'project.github.synced', result)
             if wid:
@@ -417,6 +430,8 @@ def _failure(ops, pid, status, code, *, now=None, delay=None, disable=False):
     ops.db.execute("""UPDATE board_github_sync SET status=?,last_error=?,failures=?,next_sync=?,
         sync_generation=sync_generation+1,enabled=CASE WHEN ? THEN 0 ELSE enabled END WHERE project_id=?""",
         (status, code, failures, max(now + delay + random.uniform(0, 30), row['next_sync'] + 1), int(disable), pid))
+    if disable or status in ('auth_required', 'identity_conflict'):
+        ops.db.execute('UPDATE board_github_sync SET work_map_metadata=NULL WHERE project_id=?', (pid,))
 
 
 def _scheduled_failure(ops, pid, exc):

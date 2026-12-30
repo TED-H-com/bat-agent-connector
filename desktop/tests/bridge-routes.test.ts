@@ -14,6 +14,9 @@ test('shared frontend central routes are on the desktop bridge allow-list', () =
   assert.deepEqual(found.unresolved, [], 'an api() or central forwarder did not resolve to a path');
   const discovered = found.calls.map(call => `${call.method} ${call.path} ${call.file}`);
   for (const needle of [
+    'GET /pm/work-map?period=last7&timezone=America%2FNew_York&workspace_id=ws_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&project_id=prj_aaaaaaaaaaaaaaaaaaaa&agent=claude work-map.js',
+    'GET /pm/work-map?period=last7&timezone=America%2FNew_York&bat_scope=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa work-map.js',
+    'POST /pm/work-map/handoff-preview work-map.js',
     'GET /pm/workspaces/ws_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/quality-reviews/pmqr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/assessments/op_dddddddddddddddddddddddddddddddd?version=2&document_digest=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa pm-original-assessment.js',
     'GET /pm/workspaces/ws_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/work/wi_bbbbbbbbbbbbbbbbbbbb/attempts?limit=100 pm-work-start.js',
     'GET /pm/workspaces/ws_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/work/wi_bbbbbbbbbbbbbbbbbbbb/attempts?after=1&limit=20 pm-history-attempt-picker.js',

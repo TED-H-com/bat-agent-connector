@@ -1,5 +1,17 @@
 # Better Agent Dashboard／Connector 實作狀態
 
+## 工作地圖 v1 · 原始碼待發布 / Work map v1 · source pending release
+
+[工作地圖](../design/work-map.md#繁體中文)沿用 Connector 的 PM 成員資格、專案與 Work 綁定及交付證據。
+共用 Dashboard 提供跨專案與單一工作區檢視、交付流量、14 天開發漏斗與唯讀接續預覽。
+本機整合測試以合成專案連接 Python TaskDaemon、磁碟 SQLite 和 Chromium，涵蓋工作去重、跨工作區存取限制與接續預覽。
+測試範圍限於開發環境。安裝包、正式主機、真實模型及實體裝置仍需分別驗收。
+
+[Work map](../design/work-map.md#english) reuses Connector PM membership, project and Work bindings, and delivery evidence.
+The shared Dashboard offers global and workspace views, delivery activity, a 14-day funnel and read-only handoff previews.
+Local integration with synthetic projects, Python TaskDaemon, disk SQLite and Chromium covers Work deduplication,
+workspace isolation and previews. Package, production, live model and physical device acceptance are separate.
+
 ## Connector 0.2.23／Desktop 0.1.19 交付
 
 Connector 0.2.23／Desktop 0.1.19 修正 uv 乾淨工作區的自動更新問題，並隔離託管安裝與快取。回滾預檢會核對憑證與註冊收據格式，支援經過驗證的 0.2.22 安裝。

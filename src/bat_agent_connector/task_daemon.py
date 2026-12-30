@@ -82,6 +82,7 @@ API_RPC = {"worktree_merge": "integrate", "session_record_verification": "operat
            "checkpoints_list": "observe",
            "checkpoint_get": "observe", "checkpoint_preview": "observe", "integration_candidates": "observe",
            "integration_preview_get": "observe", "integration_get": "observe", "integrations_list": "observe",
+           "pm_work_map": "observe", "pm_work_handoff_preview": "observe",
            "pm_overview_get": "observe", "pm_dependencies_get": "observe", "pm_dependencies_revisions_list": "observe", "pm_dependencies_impact_get": "observe",
            "pm_history_continuation_preview": "observe",
            "pm_history_excerpt_preview": "observe", "pm_history_excerpt_get": "observe",

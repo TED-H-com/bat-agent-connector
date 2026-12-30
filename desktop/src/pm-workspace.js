@@ -690,7 +690,9 @@ export async function mountPmWorkspace({main, h, t, api, serverId, caps, guard, 
   const management = isWorkbench ? h('select', {'aria-label': t('wc_management'), 'data-workbench-management': '', hidden: true, onchange: event => {
     location.hash = `#/pm/${encodeURIComponent(workspaceId)}/${event.target.value}`;
   }}) : null;
-  const heading = pageHeader({title, pill: phasePill, meta: viewMeta, actions: [management, refresh].filter(Boolean)});
+  const map = workspaceId && caps()?.features?.pm_work_map?.version === 1
+    ? h('a', {class: 'ui-button ghost', href: `#/work-map/${encodeURIComponent(workspaceId)}`, 'data-workspace-map': ''}, t('wm_title')) : null;
+  const heading = pageHeader({title, pill: phasePill, meta: viewMeta, actions: [management, map, refresh].filter(Boolean)});
   viewMeta.hidden = true;
   const headerMeta = h('p', {class: 'ui-meta', 'data-dependencies-meta': '', hidden: true});
   const headerPills = h('span', {class: 'dep-header-pills', hidden: true});

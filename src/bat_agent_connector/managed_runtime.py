@@ -39,7 +39,7 @@ MANIFEST = "installation.json"
 # Fixed words a host program requires before it relies on a behaviour; never a version comparison.
 # embedded_dashboard: the served Dashboard signs in through the browser session in any webview,
 # including one that defines Tauri globals.
-FEATURES: tuple[str, ...] = ("embedded_dashboard",)
+FEATURES: tuple[str, ...] = ("embedded_dashboard", "pm_work_map_v1")
 # Connector Desktop keeps its managed installation here, below its local application data.
 DESKTOP_IDENTIFIER = "io.betteragent.dashboard"
 INSTALLATION_DIRECTORY = "managed-central"
@@ -227,7 +227,9 @@ def _spawn(root):
     if getattr(sys, "frozen", False):
         options["env"] = {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}
     if os.name == "nt":
-        options["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+        # DETACHED_PROCESS would cause Windows to ignore CREATE_NO_WINDOW.
+        options["creationflags"] = (getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+                                    | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200))
     else:
         options["start_new_session"] = True
     with os.fdopen(open_private_file(root / "service.log", os.O_WRONLY | os.O_CREAT | os.O_TRUNC), "wb") as log:
@@ -562,7 +564,15 @@ def _failure_location(error):
     return result
 
 
+def ensure_standard_streams():
+    """Fill missing windowed streams while preserving inherited IPC pipes."""
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name) is None:
+            setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
+
+
 def main(argv=None, prog=None):
+    ensure_standard_streams()
     parser = argparse.ArgumentParser(prog=prog, description="Managed desktop central runtime")
     parser.add_argument("command", choices=("ensure", "serve", "browser", "stop", "resume", "status", "describe"))
     parser.add_argument("--data-dir")

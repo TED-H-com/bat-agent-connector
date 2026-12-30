@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 0.2.24 / Desktop 0.1.20 (2026-12-29)
+
+- Open the authorized Work map in Dashboard. See current blockers and stale sources,
+  inspect PR outcomes and preview a handoff without starting work or changing a checkout.
+- Track a 14-day coding cohort and provisional progress separately from PR traffic.
+  Preserve exact surviving commits across head changes and verified squash merges.
+- Extend enabled Board synchronization with bounded PR metadata. No new background
+  service, transcript upload or required Git hook.
+- Add two read-only MCP tools and a scoped Dashboard entry for compatible BAT clients.
+  Keep the previous Dashboard views and the upstream BAT protocol.
+- Keep Windows managed services in the background and retain the inherited control pipes.
+- Exercise the previous stable Connector 0.2.23 core in the Windows upgrade check.
+
 ## 0.2.23 / Desktop 0.1.19 (2026-12-25)
 
 - Preserve build identity when uv adds an empty, untracked `.ok` marker to a Git

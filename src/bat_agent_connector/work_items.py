@@ -984,7 +984,13 @@ async def _run_continue(ctx: OpContext) -> dict:
 
 
 def _check_link(ops: OperationService, target: dict, params: dict) -> tuple[dict, str, str, bool, str]:
-    _only(params, ("kind", "ref", "note", "remove"))
+    _only(params, ("kind", "ref", "note", "remove", "session_kind", "started_at"))
+    if "session_kind" in params or "started_at" in params:
+        start = params.get("started_at")
+        if (params.get("kind") != "session" or params.get("remove")
+                or params.get("session_kind") not in ("coding", "research")
+                or type(start) not in (int, float) or not 0 < start <= _now()):
+            raise _bad("INVALID_PARAMS", "Classify a new session link with its kind and original start time")
     item = _get_item(ops.db, _target_id(target, "work_item_id", WORK_ITEM_ID), active=True)
     _get_project(ops.db, item["project_id"], active=True)
     remove = params.get("remove", False)
@@ -1000,10 +1006,19 @@ def _check_link(ops: OperationService, target: dict, params: dict) -> tuple[dict
     return item, kind, ref, remove, note
 
 
-def _admit_link(ops, principal, target, params, pre) -> None:
+def _admit_link(ops, principal, target, params, pre) -> dict | None:
     item, kind, ref, remove, _ = _check_link(ops, target, params)
     if remove and not _active_link(ops.db, item["work_item_id"], kind, ref):
         raise _bad("NOT_LINKED", "this work item has no such link", 409)
+    if "session_kind" in params:
+        from .pm_work_map_evidence import session_identity
+        if not principal.allows("observe"):
+            raise _bad("FORBIDDEN", "Classifying observed sessions requires observe", 403)
+        identity = session_identity(ops.db, ref)
+        if not identity or _active_link(ops.db, item["work_item_id"], kind, ref):
+            raise _bad("SESSION_LINK_UNAVAILABLE", "Use a new link to a verified manual session", 409)
+        return {"session_identity": identity}
+    return None
 
 
 def _active_link(db, wid: str, kind: str, ref: str):
@@ -1025,12 +1040,19 @@ async def _run_link(ctx: OpContext) -> dict:
                 WHERE link_id=?""", (now, actor, ctx.operation_id, existing["link_id"]))
             _event(ctx, "work_item", wid, "work_item.unlinked", {"kind": kind, "ref": ref, "link_id": existing["link_id"]})
             return {"work_item_id": wid, "kind": kind, "ref": ref, "linked": False}
+        extra = {}
+        if "session_kind" in ctx.params:
+            from .pm_work_map_evidence import session_identity
+            identity = session_identity(db, ref)
+            if existing or not identity or identity != (ctx.admission_binding or {}).get("session_identity"):
+                raise _bad("SESSION_LINK_UNAVAILABLE", "The original session changed", 409)
+            extra["session_identity"] = identity
         if existing is not None:
             return {"work_item_id": wid, "kind": kind, "ref": ref, "linked": True, "already": True}
         db.execute("""INSERT INTO work_item_links(work_item_id,kind,ref,note,linked_by,linked_at,link_operation)
             VALUES(?,?,?,?,?,?,?)""", (wid, kind, ref, note or None, actor, now, ctx.operation_id))
         _event(ctx, "work_item", wid, "work_item.linked", {"kind": kind, "ref": ref, "link_id": _active_link(db, wid, kind, ref)["link_id"]})
-        return {"work_item_id": wid, "kind": kind, "ref": ref, "linked": True}
+        return {"work_item_id": wid, "kind": kind, "ref": ref, "linked": True, **extra}
     return _once(ctx, change)
 
 

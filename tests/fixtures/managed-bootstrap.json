@@ -13,7 +13,7 @@
   "capabilities": {
     "managed_installation": {
       "installation_id": "fixture-installation",
-      "runtime_version": "0.2.23",
+      "runtime_version": "0.2.24",
       "background": true
     },
     "desktop_identity": {
@@ -27,9 +27,9 @@
     ],
     "api_version": 1,
     "contract_version": "2026-10-08",
-    "connector": "0.2.23",
+    "connector": "0.2.24",
     "build": {
-      "version": "0.2.23",
+      "version": "0.2.24",
       "commit": null,
       "source": "package"
     },
@@ -1026,6 +1026,11 @@
         "identity": "server_actor",
         "unproven_legacy": "read_only",
         "admin_takeover": false
+      },
+      "pm_work_map": {
+        "version": 1,
+        "read_only": true,
+        "window_days": 14
       },
       "pm_overview": {
         "version": 1,

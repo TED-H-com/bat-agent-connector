@@ -11,6 +11,7 @@ import gzip
 import hashlib
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import tempfile
@@ -52,6 +53,9 @@ def main() -> None:
     runtime = directory / manifest["executable"]
     runtime.write_bytes(binary)
     runtime.chmod(0o700)
+    if os.name == "nt":
+        builder = runpy.run_path(str(resources.parent / "scripts" / "build-managed-runtime.py"))
+        builder["verify_windows_subsystem"](runtime)
     data = directory / "owned-installation"
     env = os.environ.copy()
     for key in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "BATC_DESKTOP_TOKEN"):
