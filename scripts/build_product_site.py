@@ -66,6 +66,7 @@ parts += [
     '<div class="actions">'
     + '<a href="demo/?lang=en" class="button primary lang-en">Open interactive demo</a>'
     + '<a href="demo/?lang=zh-TW" class="button primary lang-zh">開啟互動展示</a>'
+    + link("#work-map", "Try the work map", "操作工作地圖範例", "text-link")
     + link("#start", "Install and start", "安裝與開始使用", "text-link")
     + "</div>",
     bi("Explore the current Dashboard with sample data. The v1.3 workflow preview simulates start, follow-up and decision. The real Start work panel is on main and needs a configured BAT host and a bound repository.",
@@ -166,6 +167,54 @@ for en, zh, d, dz in [
 ]:
     parts.append("<div>" + bi(en, zh, "h3") + bi(d, dz, "p") + "</div>")
 parts.append("</div></section>")
+
+# Standalone teaching example. Native disclosures also work with scripts disabled.
+parts.append(
+    '<section class="section" id="work-map">'
+    + heading(
+        "Work map · Sample data",
+        "工作地圖 · 合成資料",
+        "What merged, and what still needs you?",
+        "哪些已合併，哪一件還要你接手？",
+        "A sample project, two agents and one week in review. Expand a row to see the evidence. This example runs in your browser without connecting to a project or an agent.",
+        "用一個範例專案，回看兩個代理接力的一週。展開各列查看證據。此示範只在瀏覽器運作，不連線到專案或代理。",
+    )
+    + '<div class="map-example">'
+    + '<article>'
+    + bi("Delivery activity", "交付流量", "h3")
+    + bi("1 PR opened · 2 merged", "新開 1 個 PR · 合併 2 個", "p", "map-value")
+    + bi("Count events during the selected week.", "依選定週內發生的事件計算。", "p")
+    + '<details id="map-eight"><summary>'
+    + bi("#8 · Repair CSV export", "#8 · 修正 CSV 匯出")
+    + "</summary>"
+    + bi("Opened and squash-merged that week. Two confirmed revisions came from Claude and Codex sessions. The merge counts once. A reviewer still needs to check the exported file.",
+         "當週開立並以 squash 合併。Claude 與 Codex 的工作階段各交付一個已確認版本，合併只算一次。匯出檔仍待驗收。", "p")
+    + '</details><details id="map-seven"><summary>'
+    + bi("#7 · Rename the download button", "#7 · 更改下載按鈕名稱")
+    + "</summary>"
+    + bi("Opened the week before and merged in the selected week. It adds one merge and zero openings to this report.",
+         "前一週開立，在選定週內合併。這份報表多一次合併，新開數不變。", "p")
+    + '</details></article><article>'
+    + bi("Development funnel", "開發漏斗", "h3")
+    + bi("3 → 2 → 2 → 2", "3 → 2 → 2 → 2", "p", "map-value")
+    + bi("Sessions → Commit → PR → Merge", "工作階段 → Commit → PR → 合併", "p")
+    + '<details id="map-cohort"><summary>'
+    + bi("Why did two sessions reach merge?", "為什麼合併階段有兩個工作階段？")
+    + "</summary>"
+    + bi("Follow each coding session started that week for 14 days. All observation windows have closed. S1 and S2 each delivered a verified commit in #8. S3 only shared the branch. S4 was research and is excluded.",
+         "追蹤當週開始的開發工作階段，各自觀察滿 14 天。S1、S2 各有一個已核對的 commit 進入 #8。S3 只有共用分支的線索。S4 為純研究，已排除。", "p")
+    + '</details><details id="map-preview"><summary>'
+    + bi("Preview the next step for #8", "預覽 #8 的接續提示")
+    + "</summary>"
+    + bi("The original session is unavailable. Share this summary manually after reviewing it.", "原工作階段已無法使用。檢閱後可手動交接這段摘要。", "p")
+    + bi("“PR #8 merged. Acceptance is open. Check the workspace and HEAD first. Compare the exported CSV with the approved sample and report any missing rows.”",
+         "「PR #8 已合併，匯出結果仍待驗收。請先核對工作區與 HEAD，再比對匯出 CSV 和核准的範例，回報缺漏的資料列。」", "p", "map-prompt")
+    + '</details></article></div>'
+    + '<p class="section-note">'
+    + doc("docs/design/work-map.md#english", "Read the counting rules", "統計口徑", "lang-en")
+    + doc("docs/design/work-map.md#繁體中文", "Read the counting rules", "查看統計口徑", "lang-zh")
+    + "</p></section>"
+)
 
 parts.append(
     '<section class="section" id="workflow">'
@@ -438,8 +487,8 @@ for en, zh, d, dz in [
     (
         "Match the package",
         "核對套件",
-        "Stable: Connector 0.2.23 / desktop 0.1.19, source recorded in release-manifest.json. Prerelease: Connector 0.2.13 / desktop 0.1.9, source 437ee6a7143a82e32eae1d6a008203b2df072aaf (437ee6a7). Choose the matching desktop asset below and check release-manifest.json and SHA256SUMS. Each release has a wheel, sdist, Linux deb, two macOS DMGs, Windows installer and those two records: eight assets.",
-        "穩定版：Connector 0.2.23／desktop 0.1.19，完整來源見 release-manifest.json。預覽版（prerelease）：Connector 0.2.13／desktop 0.1.9，來源 437ee6a7143a82e32eae1d6a008203b2df072aaf（437ee6a7）。從下方選擇相符桌面套件，核對 release-manifest.json 與 SHA256SUMS。每版各有 wheel、sdist、Linux deb、兩個 macOS DMG、Windows 安裝器與這兩份紀錄，共八檔。",
+        "Stable: Connector 0.2.24 / desktop 0.1.20, source recorded in release-manifest.json. Prerelease: Connector 0.2.13 / desktop 0.1.9, source 437ee6a7143a82e32eae1d6a008203b2df072aaf (437ee6a7). Choose the matching desktop asset below and check release-manifest.json and SHA256SUMS. Each release has a wheel, sdist, Linux deb, two macOS DMGs, Windows installer and those two records: eight assets.",
+        "穩定版：Connector 0.2.24／desktop 0.1.20，完整來源見 release-manifest.json。預覽版（prerelease）：Connector 0.2.13／desktop 0.1.9，來源 437ee6a7143a82e32eae1d6a008203b2df072aaf（437ee6a7）。從下方選擇相符桌面套件，核對 release-manifest.json 與 SHA256SUMS。每版各有 wheel、sdist、Linux deb、兩個 macOS DMG、Windows 安裝器與這兩份紀錄，共八檔。",
     ),
     (
         "Connect your environment",
@@ -459,23 +508,23 @@ parts.append(
     '</ol><div class="install-current">'
     + bi("Validate the version you use", "驗證你實際使用的版本", "h3")
     + bi(
-        "Stable 0.2.23 was published at 2026-12-25 14:30:07 UTC; its exact source is recorded in release-manifest.json. Its backend and desktop CI passed, and the release contains eight assets. Source and validation details are linked below.",
-        "穩定版 0.2.23 於 2026-12-25 14:30:07 UTC 發布，完整來源記錄於 release-manifest.json。該來源的 backend 與 desktop CI 均通過，發布包含八個資產；來源與驗證詳情見下方連結。",
+        "Stable 0.2.24 was published at 2026-12-30 01:26:00 UTC; its exact source is recorded in release-manifest.json. Its backend and desktop CI passed, and the release contains eight assets. Source and validation details are linked below.",
+        "穩定版 0.2.24 於 2026-12-30 01:26:00 UTC 發布，完整來源記錄於 release-manifest.json。該來源的 backend 與 desktop CI 均通過，發布包含八個資產；來源與驗證詳情見下方連結。",
         "p",
     )
     + bi(
-        "Connector 0.2.23 / Desktop 0.1.19 fixes automatic updates from clean uv checkouts and isolates managed installs from the package cache. Rollback preview verifies credential and enrollment receipt formats against a compatible reader, including an authenticated 0.2.22 installation.",
-        "Connector 0.2.23／Desktop 0.1.19 修正 uv 乾淨工作區的自動更新問題，並隔離託管安裝與快取。回滾預檢會核對憑證與註冊收據格式，支援經過驗證的 0.2.22 安裝。",
+        "Connector 0.2.24 / Desktop 0.1.20 adds the Work map. Find yesterday’s merges, check blockers and preview a handoff across agents. The 14-day development funnel counts each coding session once per confirmed stage.",
+        "Connector 0.2.24／Desktop 0.1.20 新增工作地圖，可查昨天合併的 PR、目前卡點和跨代理接續預覽。14 天開發漏斗中，每個開發工作階段在各確證階段最多計一次。",
         "p",
     )
     + bi(
-        "On Windows, quit Dashboard from its tray menu and install the 0.1.19 package while preserving application data. Existing unsigned test packages cannot use in-app signed updates. Current candidate upgrade fixtures use cores built from pinned published 0.2.12 and 0.2.23 sources; old-installer upgrades are separate. CI does not establish recovery on your computer or real BAT/model acceptance.",
-        "Windows 請從系統匣退出 Dashboard，再安裝 0.1.19 套件並保留應用程式資料。既有未簽章測試包不能使用內建簽章更新。目前候選版的升級 fixture 使用由 0.2.12 與 0.2.23 固定發布來源建出的核心，舊安裝器的完整升級另有範圍；CI 不代表已修復你的電腦或通過真 BAT／模型驗收。",
+        "On Windows, quit Dashboard from its tray menu and install the 0.1.20 package while preserving application data. Existing unsigned test packages cannot use in-app signed updates. Windows upgrade tests used cores built from the 0.2.12 and 0.2.23 release sources. Upgrading an old desktop installer and testing recovery on your computer are separate checks.",
+        "Windows 請從系統匣退出 Dashboard，再安裝 0.1.20 套件並保留應用程式資料。既有未簽章測試包不能使用內建簽章更新。Windows 升級測試使用由 0.2.12 與 0.2.23 發布來源建出的核心。舊安裝器的完整升級與個別電腦的復原仍需另行驗證。",
         "p",
     )
     + bi(
-        "Advanced users can explicitly join an existing central. The published release includes fixed source and checksum records. Linux and Windows packages are unsigned; macOS uses ad-hoc signing without notarization. There is no signed updater feed. This release adds no owner installation, physical-device or real BAT/model acceptance evidence. Closing the UI leaves central work running.",
-        "進階使用者可明確加入既有中央。已發布版本附有固定來源與校驗紀錄。Linux 與 Windows 套件未簽章；macOS 採 ad-hoc 簽章，未公證。沒有 signed updater feed。本版不新增 owner 安裝、實體裝置或真 BAT／模型驗收證據。關閉 UI 仍保留中央工作。",
+        "Advanced users can explicitly join an existing central. The published release includes fixed source and checksum records. Linux and Windows packages are unsigned; macOS uses ad-hoc signing without notarization. There is no signed updater feed. See the delivery record for the scope of package checks and development tests. Closing the UI leaves central work running.",
+        "進階使用者可明確加入既有中央。已發布版本附有固定來源與校驗紀錄。Linux 與 Windows 套件未簽章；macOS 採 ad-hoc 簽章，未公證。沒有 signed updater feed。套件驗證與開發測試的範圍見交付紀錄。關閉 UI 仍保留中央工作。",
         "p",
     )
     + bi(
@@ -484,7 +533,7 @@ parts.append(
         "p",
     )
     + bi("Stable", "穩定版", "p")
-    + '<pre class="install-command" tabindex="0" aria-label="Stable installer arguments / 穩定版安裝器參數"><code>--tag v0.2.23 --channel-check stable</code></pre>'
+    + '<pre class="install-command" tabindex="0" aria-label="Stable installer arguments / 穩定版安裝器參數"><code>--tag v0.2.24 --channel-check stable</code></pre>'
     + bi("Prerelease", "預覽版", "p")
     + '<pre class="install-command" tabindex="0" aria-label="Preview installer arguments / 預覽版安裝器參數"><code>--tag v0.2.13-preview.20261022 --channel-check preview</code></pre>'
     + bi(
@@ -501,9 +550,9 @@ parts.append(
         "button light lang-zh",
     )
     + link(
-        repo + "/releases/tag/v0.2.23",
-        "Download stable 0.2.23 →",
-        "下載穩定版 0.2.23 →",
+        repo + "/releases/tag/v0.2.24",
+        "Download stable 0.2.24 →",
+        "下載穩定版 0.2.24 →",
         "text-link",
     )
     + link(

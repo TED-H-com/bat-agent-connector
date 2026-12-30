@@ -1,16 +1,27 @@
 # Better Agent Dashboard／Connector 實作狀態
 
-## 工作地圖 v1 · 原始碼待發布 / Work map v1 · source pending release
+## Connector 0.2.24／Desktop 0.1.20 交付
 
-[工作地圖](../design/work-map.md#繁體中文)沿用 Connector 的 PM 成員資格、專案與 Work 綁定及交付證據。
-共用 Dashboard 提供跨專案與單一工作區檢視、交付流量、14 天開發漏斗與唯讀接續預覽。
-本機整合測試以合成專案連接 Python TaskDaemon、磁碟 SQLite 和 Chromium，涵蓋工作去重、跨工作區存取限制與接續預覽。
-測試範圍限於開發環境。安裝包、正式主機、真實模型及實體裝置仍需分別驗收。
+Connector 0.2.24／Desktop 0.1.20 新增工作地圖，可查昨天合併的 PR、目前卡點和跨代理接續預覽。14 天開發漏斗中，每個開發工作階段在各確證階段最多計一次。
 
-[Work map](../design/work-map.md#english) reuses Connector PM membership, project and Work bindings, and delivery evidence.
-The shared Dashboard offers global and workspace views, delivery activity, a 14-day funnel and read-only handoff previews.
-Local integration with synthetic projects, Python TaskDaemon, disk SQLite and Chromium covers Work deduplication,
-workspace isolation and previews. Package, production, live model and physical device acceptance are separate.
+[#585](https://github.com/TED-H-com/bat-agent-connector/pull/585) 已合併。[穩定版](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.24)於 2026-12-30 01:26:00 UTC 發布。
+來源為 [`dea28998fd5a31a9282574f4524bcbff4bfa4916`](https://github.com/TED-H-com/bat-agent-connector/commit/dea28998fd5a31a9282574f4524bcbff4bfa4916)，同一來源的 [後端 CI](https://github.com/TED-H-com/bat-agent-connector/actions/runs/52647986816) 與 [桌面 CI](https://github.com/TED-H-com/bat-agent-connector/actions/runs/52647986968) 均通過。
+八個資產包含六個套件、發布清單與校驗碼。Windows 核心升級基準為 0.2.12 和 0.2.23。Linux 與 Windows 未簽章，macOS 採 ad-hoc 簽章且未公證。
+
+[工作地圖](../design/work-map.md#繁體中文)沿用 PM 成員資格、專案與工作綁定。開發版在隔離環境用合成任務實測 Claude → Codex 和 Antigravity（agy）→ Grok，手動傳遞預覽後，兩組接手模型皆回傳預期結果。讀取地圖與預覽未建立代理任務。實際 GitHub 查詢取得部分 PR 資料，Linux WebKit 驗證單一範圍的地圖可直接開啟。這些測試不涵蓋自動續談、使用者安裝或實體裝置驗收。
+
+Connector 0.2.24 / Desktop 0.1.20 adds the Work map. Find yesterday’s merges, check blockers and preview a handoff across agents. The 14-day development funnel counts each coding session once per confirmed stage.
+
+The [Work map](../design/work-map.md#english) reuses PM membership, project and Work bindings.
+The release, source and two main CI runs are linked above. The eight assets include six packages,
+a manifest and checksums. Windows core upgrade tests started from 0.2.12 and 0.2.23. Linux and Windows
+packages are unsigned. macOS uses ad-hoc signing without notarization.
+
+In development, two synthetic tasks used real agents with manual handoffs from Claude to Codex
+and from Antigravity (agy) to Grok. Both recipients returned the expected answer. Map and preview reads
+created no agent tasks. A live GitHub read returned partial PR coverage. Linux WebKit opened a scoped
+map without reading the global map. Automatic resume, owner installation and physical device acceptance
+require separate evidence. E00–E11, R0–R5, A01–A40, PM v1.2 and P0–P4 remain separately tracked.
 
 ## Connector 0.2.23／Desktop 0.1.19 交付
 

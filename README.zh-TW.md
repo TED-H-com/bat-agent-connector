@@ -11,12 +11,12 @@
 [English](README.md) · **繁體中文** · [網站](https://ted-h-com.github.io/bat-agent-connector/?lang=zh-TW) · [安裝與開始使用](docs/getting-started.zh-TW.md) · [進度報告](docs/product/implementation-status.md)
 
 Better Agent Dashboard 把專案狀況、PM 討論與決策放在同一個工作空間。
-先看即時總覽，找到問題，再從原紀錄直接與 PM 討論，不必重新整理脈絡。
+先從工作地圖找出跨專案的卡點，再進入專案總覽，根據原始紀錄與 PM 討論。
 審閱提案後明確採用；需求、工作與交付仍各自保留證據。
 
-**工作地圖 · 原始碼已提供，待發布。** 選「昨天」→「已合併 PR」查看實際合併紀錄。
+**工作地圖 · 0.2.24 已提供。** 選「昨天」→「已合併 PR」查看實際合併紀錄。
 展開主題，就能追蹤各代理接力後的驗收狀態、卡點與下一步。
-[查看接續預覽與統計口徑](docs/design/work-map.md#繁體中文)。
+[操作工作地圖範例](https://ted-h-com.github.io/bat-agent-connector/?lang=zh-TW#work-map) · [查看接續預覽與統計口徑](docs/design/work-map.md#繁體中文)。
 
 ![專案總覽：即時進度、阻礙與待決事項。](site/images/overview-zh.png)
 
@@ -75,11 +75,11 @@ Better Agent Dashboard 把專案狀況、PM 討論與決策放在同一個工作
 
 ## 安裝與連線
 
-Connector 0.2.23／Desktop 0.1.19 修正 uv 乾淨工作區的自動更新問題，並隔離託管安裝與快取。回滾預檢會核對憑證與註冊收據格式，支援經過驗證的 0.2.22 安裝。 完整變更見 [CHANGELOG](CHANGELOG.md)。
+Connector 0.2.24／Desktop 0.1.20 新增工作地圖，可查昨天合併的 PR、目前卡點和跨代理接續預覽。14 天開發漏斗中，每個開發工作階段在各確證階段最多計一次。 完整變更見 [CHANGELOG](CHANGELOG.md)。
 
-最新[穩定版下載](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.23)是 Connector **0.2.23**／desktop **0.1.19**，完整來源記錄於 `release-manifest.json`。[已發布預覽版（prerelease）](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.13-preview.20261022)為 Connector **0.2.13**／desktop **0.1.9**，固定於 `437ee6a7143a82e32eae1d6a008203b2df072aaf`（`437ee6a7`）。每版各有八個檔案：Python wheel 與 sdist、Linux deb、兩個 macOS DMG、Windows 安裝器、`release-manifest.json` 及 `SHA256SUMS`。從發布頁選擇桌面套件，並核對來源清單與校驗碼。Linux 與 Windows 套件未簽章；macOS 採 ad-hoc 簽章，未公證。沒有 signed updater feed。本版不新增 owner 安裝、實體裝置或真 BAT／模型驗收證據。
+最新[穩定版下載](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.24)是 Connector **0.2.24**／desktop **0.1.20**，完整來源記錄於 `release-manifest.json`。[已發布預覽版（prerelease）](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.13-preview.20261022)為 Connector **0.2.13**／desktop **0.1.9**，固定於 `437ee6a7143a82e32eae1d6a008203b2df072aaf`（`437ee6a7`）。每版各有八個檔案：Python wheel 與 sdist、Linux deb、兩個 macOS DMG、Windows 安裝器、`release-manifest.json` 及 `SHA256SUMS`。從發布頁選擇桌面套件，並核對來源清單與校驗碼。Linux 與 Windows 套件未簽章；macOS 採 ad-hoc 簽章，未公證。沒有 signed updater feed。套件驗證與開發測試的範圍見交付紀錄。
 
-Connector 請依[驗證安裝器說明](docs/getting-started.zh-TW.md#2-安裝-connector)操作。穩定版使用 `--tag v0.2.23 --channel-check stable`；本預覽版使用 `--tag v0.2.13-preview.20261022 --channel-check preview`，啟動安裝腳本也取自同一 tag。安裝器必須指定 tag，通道檢查預設為 `preview`，可接受穩定版與預覽版；`stable` 會拒絕預覽版。Linux 加上 `--enable-updates` 才會登記同一通道並啟用排程；單純安裝不會啟用更新。依據見[安裝器原始碼](scripts/install_connector.py)與[更新指南](docs/connector-updates.md)。
+Connector 請依[驗證安裝器說明](docs/getting-started.zh-TW.md#2-安裝-connector)操作。穩定版使用 `--tag v0.2.24 --channel-check stable`；本預覽版使用 `--tag v0.2.13-preview.20261022 --channel-check preview`，啟動安裝腳本也取自同一 tag。安裝器必須指定 tag，通道檢查預設為 `preview`，可接受穩定版與預覽版；`stable` 會拒絕預覽版。Linux 加上 `--enable-updates` 才會登記同一通道並啟用排程；單純安裝不會啟用更新。依據見[安裝器原始碼](scripts/install_connector.py)與[更新指南](docs/connector-updates.md)。
 
 已登記的更新器在 `stable` 提供符合條件的較新穩定版，在 `preview` 提供符合條件的較新穩定版或預覽版；穩定通道不會提供本預覽版。後續開發包可從 [`main` 的 desktop workflow](https://github.com/TED-H-com/bat-agent-connector/actions/workflows/desktop.yml?query=branch%3Amain) 取得，須核對成功的平台 job 與來源；Actions artifacts 可能到期。
 

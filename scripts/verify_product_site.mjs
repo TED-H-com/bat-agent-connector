@@ -52,7 +52,7 @@ async function checkLayout(page, lang, width) {
     const center = element => (bounds(element).left + bounds(element).right) / 2;
     const steps = [...document.querySelectorAll('.install-steps li')].map(element => bounds(element).width);
     const commandBlocks = [...document.querySelectorAll('#start pre code')];
-    const expectedCommands = ['--tag v0.2.23 --channel-check stable', '--tag v0.2.13-preview.20261022 --channel-check preview'];
+    const expectedCommands = ['--tag v0.2.24 --channel-check stable', '--tag v0.2.13-preview.20261022 --channel-check preview'];
     const tokensUnbroken = commandBlocks.every(code => {
       const text = code.firstChild;
       return text?.nodeType === Node.TEXT_NODE && [...text.textContent.matchAll(/\S+/g)].every(match => {
@@ -88,13 +88,13 @@ async function checkLayout(page, lang, width) {
       fullSourceCopy: visibleText('.install-steps').includes('437ee6a7143a82e32eae1d6a008203b2df072aaf'),
       commandCopy: JSON.stringify(commandBlocks.map(code => code.textContent)) === JSON.stringify(expectedCommands),
       releaseVersion: visibleText('.install-steps').includes(lang === 'en'
-        ? 'Stable: Connector 0.2.23 / desktop 0.1.19'
-        : '穩定版：Connector 0.2.23／desktop 0.1.19')
+        ? 'Stable: Connector 0.2.24 / desktop 0.1.20'
+        : '穩定版：Connector 0.2.24／desktop 0.1.20')
         && visibleText('.install-current').includes(lang === 'en'
-          ? 'install the 0.1.19 package' : '安裝 0.1.19 套件')
+          ? 'install the 0.1.20 package' : '安裝 0.1.20 套件')
         && visibleText('.install-current').includes(lang === 'en'
-          ? 'Download stable 0.2.23' : '下載穩定版 0.2.23')
-        && !!document.querySelector('#start a[href="https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.23"]'),
+          ? 'Download stable 0.2.24' : '下載穩定版 0.2.24')
+        && !!document.querySelector('#start a[href="https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.24"]'),
       releaseLimits: visibleText('.install-current').includes(lang === 'en'
         ? 'Linux and Windows packages are unsigned' : 'Linux 與 Windows 套件未簽章')
         && visibleText('.install-current').includes(lang === 'en'
@@ -102,8 +102,8 @@ async function checkLayout(page, lang, width) {
         && visibleText('.install-current').includes(lang === 'en'
           ? 'There is no signed updater feed' : '沒有 signed updater feed'),
       upgradeBaselines: visibleText('.install-current').includes(lang === 'en'
-        ? 'Current candidate upgrade fixtures use cores built from pinned published 0.2.12 and 0.2.23 sources'
-        : '目前候選版的升級 fixture 使用由 0.2.12 與 0.2.23 固定發布來源建出的核心'),
+        ? 'Windows upgrade tests used cores built from the 0.2.12 and 0.2.23 release sources'
+        : 'Windows 升級測試使用由 0.2.12 與 0.2.23 發布來源建出的核心'),
       commandWrapping: commandBlocks.length === 2 && tokensUnbroken && inlineFlagsUnbroken,
       faqHangingIndent: faqAligned,
       updateScope: platformNote.includes(lang === 'en' ? 'Connector automatic updates' : 'Connector 自動更新')
@@ -154,6 +154,35 @@ try {
     assert.equal(await page.getByTestId('composer-textarea').inputValue(), 'Keep this preview draft');
     await other.close();
     await page.goto(base + '?lang=' + lang);
+    await page.locator('.hero a[href="#work-map"]').click();
+    assert.equal(new URL(page.url()).hash, '#work-map');
+    const map = page.locator('#work-map');
+    assert.ok((await map.innerText()).toLowerCase().includes(lang === 'en' ? 'sample data' : '合成資料'));
+    assert.ok((await map.innerText()).includes(lang === 'en' ? '1 PR opened · 2 merged' : '新開 1 個 PR · 合併 2 個'));
+    assert.ok((await map.innerText()).includes('3 → 2 → 2 → 2'));
+    for (const [id, en, zh] of [
+      ['eight', 'squash-merged', 'squash 合併'],
+      ['seven', 'one merge and zero openings', '新開數不變'],
+      ['cohort', 'S3 only shared the branch', 'S3 只有共用分支'],
+      ['preview', 'Acceptance is open', '匯出結果仍待驗收'],
+    ]) {
+      const item = map.locator('#map-' + id);
+      await item.locator('summary').focus();
+      await page.keyboard.press('Enter');
+      assert.equal(await item.getAttribute('open'), '');
+      assert.ok((await item.innerText()).includes(lang === 'en' ? en : zh));
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    }
+    await page.evaluate(() => {
+      document.activeElement.blur();
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    });
+    const mapBounds = await map.boundingBox();
+    await screenshot(page, `work-map-${lang}-${width}`, {
+      fullPage: true, clip: { x: 0, y: Math.floor(mapBounds.y), width, height: Math.ceil(mapBounds.height) },
+    });
+    for (const summary of await map.locator('summary').all()) await summary.click();
+    assert.equal(await map.locator('details[open]').count(), 0);
     await page.locator('#product').scrollIntoViewIfNeeded();
     assert.equal(await page.locator('[data-view]').count(), views.length);
     assert.equal(await page.locator('#view-overview').isVisible(), true);
@@ -229,7 +258,7 @@ try {
     }
     assert.deepEqual(remote, []);
     assert.deepEqual(errors, []);
-    results.push({ lang, width, overflow: false, gallery: true, language: true, navigation: true, errors });
+    results.push({ lang, width, overflow: false, workMap: true, gallery: true, language: true, navigation: true, errors });
     await context.close();
   }
   const noJS = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
@@ -240,6 +269,9 @@ try {
     await fallback.locator(`#view-${view} img:visible`).evaluate(img => img.decode());
   }
   assert.equal(await fallback.locator('h1:visible').count(), 1);
+  assert.equal(await fallback.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await fallback.locator('#map-preview summary').click();
+  assert.equal(await fallback.locator('#map-preview .map-prompt').isVisible(), true);
   assert.equal(await fallback.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await screenshot(fallback, 'no-js-390');
   await noJS.close();
@@ -258,7 +290,7 @@ try {
   await writeFile(resolve(output, 'result.json'), JSON.stringify({ results, layoutResults, noJavaScript: true, blockedStorage: true, notFound: true }, null, 2) + '\n');
   const failedLayout = layoutResults.flatMap(({ lang, width, checks }) => Object.entries(checks).filter(([, passed]) => !passed).map(([check]) => `${lang}/${width}: ${check}`));
   assert.deepEqual(failedLayout, [], 'Public site layout and copy regressions');
-  console.log('Passed 6 responsive bilingual scenarios, all 8 gallery scenes (48 selections), keyboard/mobile navigation, preference persistence, blocked storage, no-JS fallback and 404 recovery.');
+  console.log('Passed 6 responsive bilingual scenarios, Work map evidence and preview, all 8 gallery scenes (48 selections), keyboard/mobile navigation, preference persistence, blocked storage, no-JS fallback and 404 recovery.');
 } finally {
   await browser.close();
   await new Promise(resolve => server.close(resolve));

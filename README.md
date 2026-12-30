@@ -5,12 +5,12 @@
 **English** · [繁體中文](README.zh-TW.md) · [Website](https://ted-h-com.github.io/bat-agent-connector/) · [Install and start](docs/getting-started.md) · [Progress](docs/product/implementation-status.md)
 
 Better Agent Dashboard keeps project state, PM discussions and decisions in one workspace.
-Start with the live Overview, open a problem's original record, and discuss it with the PM without rebuilding the context.
+Open the Work map to spot a blocker across projects. Use the project Overview and original records to discuss it with your PM.
 Review the proposed update and explicitly adopt it; requirements, work and delivery keep their own evidence.
 
-**Work map · source code, pending release.** Choose **Yesterday → PRs merged** to see what landed.
+**Work map · available in 0.2.24.** Choose **Yesterday → PRs merged** to see what landed.
 Expand a topic to check acceptance, blockers and the next step across agents.
-[Preview a handoff and read the counting rules](docs/design/work-map.md#english).
+[Explore the sample work map](https://ted-h-com.github.io/bat-agent-connector/?lang=en#work-map) · [Preview a handoff and read the counting rules](docs/design/work-map.md#english).
 
 [Open the interactive Dashboard demo](https://ted-h-com.github.io/bat-agent-connector/demo/?lang=en).
 Explore the actual shared interface with synthetic, read-only project data: search work,
@@ -77,11 +77,11 @@ Policy-bounded delivery and maintenance remain available through the project's s
 
 ## Install and connect
 
-Connector 0.2.23 / Desktop 0.1.19 fixes automatic updates from clean uv checkouts and isolates managed installs from the package cache. Rollback preview verifies credential and enrollment receipt formats against a compatible reader, including an authenticated 0.2.22 installation. See [CHANGELOG](CHANGELOG.md).
+Connector 0.2.24 / Desktop 0.1.20 adds the Work map. Find yesterday’s merges, check blockers and preview a handoff across agents. The 14-day development funnel counts each coding session once per confirmed stage. See [CHANGELOG](CHANGELOG.md).
 
-The latest [stable download](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.23) is Connector **0.2.23** / desktop **0.1.19**, with its exact source recorded in `release-manifest.json`. The [published prerelease](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.13-preview.20261022) is Connector **0.2.13** / desktop **0.1.9**, pinned to `437ee6a7143a82e32eae1d6a008203b2df072aaf` (`437ee6a7`). Each release has eight assets: a Python wheel and sdist, a Linux deb, two macOS DMGs, a Windows installer, `release-manifest.json` and `SHA256SUMS`. Choose the desktop asset on the release page and check its manifest and checksums. Linux and Windows packages are unsigned; macOS uses ad-hoc signing without notarization. There is no signed updater feed. This release adds no owner installation, physical-device or real BAT/model acceptance evidence.
+The latest [stable download](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.24) is Connector **0.2.24** / desktop **0.1.20**, with its exact source recorded in `release-manifest.json`. The [published prerelease](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.13-preview.20261022) is Connector **0.2.13** / desktop **0.1.9**, pinned to `437ee6a7143a82e32eae1d6a008203b2df072aaf` (`437ee6a7`). Each release has eight assets: a Python wheel and sdist, a Linux deb, two macOS DMGs, a Windows installer, `release-manifest.json` and `SHA256SUMS`. Choose the desktop asset on the release page and check its manifest and checksums. Linux and Windows packages are unsigned; macOS uses ad-hoc signing without notarization. There is no signed updater feed. See the delivery record for the scope of package checks and development tests.
 
-For Connector, follow the [verified installer instructions](docs/getting-started.md#2-install-connector). Use `--tag v0.2.23 --channel-check stable` for stable, or `--tag v0.2.13-preview.20261022 --channel-check preview` for this preview, with the bootstrap from the same tag. The installer requires a tag; its default channel check is `preview`, which accepts stable releases and prereleases. `stable` refuses a preview. On Linux, `--enable-updates` enrolls and schedules that same channel; without it, installation alone does not enable updates. See the [installer source](scripts/install_connector.py) and [update guide](docs/connector-updates.md).
+For Connector, follow the [verified installer instructions](docs/getting-started.md#2-install-connector). Use `--tag v0.2.24 --channel-check stable` for stable, or `--tag v0.2.13-preview.20261022 --channel-check preview` for this preview, with the bootstrap from the same tag. The installer requires a tag; its default channel check is `preview`, which accepts stable releases and prereleases. `stable` refuses a preview. On Linux, `--enable-updates` enrolls and schedules that same channel; without it, installation alone does not enable updates. See the [installer source](scripts/install_connector.py) and [update guide](docs/connector-updates.md).
 
 The enrolled updater offers eligible newer stable releases on `stable`, and eligible newer stable releases or prereleases on `preview`. It does not offer this preview to the stable channel. For later development builds, match a successful [desktop workflow on main](https://github.com/TED-H-com/bat-agent-connector/actions/workflows/desktop.yml?query=branch%3Amain) to its source; Actions artifacts can expire.
 

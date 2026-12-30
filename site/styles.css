@@ -232,3 +232,18 @@ summary { cursor: pointer; padding-block: var(--s4); min-height: 44px; font-weig
   .footer-links { column-gap: var(--s4); }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* The two columns use different counting units. Each source expands in place. */
+.map-example { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s6); }
+.map-example article { min-width: 0; padding: var(--s5); border: 1px solid var(--line); border-radius: var(--radius); }
+.map-example p { font-size: var(--text-sm); color: var(--muted); }
+.map-example .map-value { margin-top: var(--s3); font-size: var(--text-section); line-height: 1.35; font-weight: 680; color: var(--ink); font-variant-numeric: tabular-nums; }
+.map-example details { margin-top: var(--s4); border-top: 1px solid var(--line); }
+.map-example details + details { margin-top: 0; }
+.map-example summary { color: var(--accent); font-size: var(--text-sm); }
+.map-example details p { padding-bottom: var(--s4); }
+.map-example .map-prompt { padding: var(--s4); border-left: 3px solid var(--accent); background: var(--paper); color: var(--ink); user-select: all; }
+@media (max-width: 760px) {
+  .map-example { grid-template-columns: 1fr; gap: var(--s4); }
+  .map-example article { padding: var(--s4); }
+}

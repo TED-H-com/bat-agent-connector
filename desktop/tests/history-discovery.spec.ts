@@ -24,8 +24,11 @@ test(`explicit cleanup discovery ${native?'IPC':'HTTP'} ${locale} ${width}`,asyn
   await discovery(page).getByRole('button',{name:STRINGS[locale].exh_cleanup_discover,exact:true}).focus();await page.keyboard.press('Enter');
   const select=discovery(page).getByRole('combobox');await expect(select).toBeFocused();
   await expect(select.locator(`option[value="${workId(1)}"]`)).toHaveCount(1);
-  const requests=f.discovery.requests.length;await select.selectOption(workId(1));
-  expect(f.discovery.requests).toHaveLength(requests);expect(f.discovery.reads).toEqual([]);readonly(f);
+  // The background event poll can run while the Work selection changes.
+  const nonPollRequests=()=>f.discovery.requests.filter(({method,path})=>method!=='GET'||!path.startsWith('/events?'));
+  const requests=nonPollRequests().length;await select.selectOption(workId(1));
+  await expect(read(page,locale)).toBeEnabled();
+  expect(nonPollRequests()).toHaveLength(requests);expect(f.discovery.reads).toEqual([]);readonly(f);
   await expect(discovery(page)).toContainText(locale==='en'?'including ones whose source you can still read':'包括來源仍可讀取的關聯');
   await read(page,locale).focus();await page.keyboard.press('Enter');await expect(rows(page)).toHaveCount(1);
   await expect(discovery(page).getByRole('button',{name:STRINGS[locale].exh_cleanup_read_again,exact:true})).toBeFocused();
