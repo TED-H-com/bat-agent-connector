@@ -4,24 +4,24 @@
 
 ## Choose the matching package
 
-As of the 0.2.23 publication at 2026-12-25 14:30:07 UTC, the latest [stable download](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.23) is Connector **0.2.23** / desktop **0.1.19**, with its exact source recorded in `release-manifest.json`. The [published prerelease](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.13-preview.20261022) is Connector **0.2.13** / desktop **0.1.9**, from `437ee6a7143a82e32eae1d6a008203b2df072aaf`. Download the selected version's platform asset with its `release-manifest.json` and `SHA256SUMS`. Each release has eight assets: wheel, sdist, deb, two DMGs, Windows installer, manifest and checksums. CI and installation fixtures are separate from native or live acceptance.
+As of the 0.2.24 publication at 2026-12-30 01:26:00 UTC, the latest [stable download](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.24) is Connector **0.2.24** / desktop **0.1.20**, with its exact source recorded in `release-manifest.json`. The [published prerelease](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.13-preview.20261022) is Connector **0.2.13** / desktop **0.1.9**, from `437ee6a7143a82e32eae1d6a008203b2df072aaf`. Download the selected version's platform asset with its `release-manifest.json` and `SHA256SUMS`. Each release has eight assets: wheel, sdist, deb, two DMGs, Windows installer, manifest and checksums. CI and installation fixtures are separate from native or live acceptance.
 
-Connector 0.2.23 / Desktop 0.1.19 fixes automatic updates from clean uv checkouts and isolates managed installs from the package cache. Rollback preview verifies credential and enrollment receipt formats against a compatible reader, including an authenticated 0.2.22 installation. See [CHANGELOG](../CHANGELOG.md).
+Connector 0.2.24 / Desktop 0.1.20 adds the Work map. Find yesterday’s merges, check blockers and preview a handoff across agents. The 14-day development funnel counts each coding session once per confirmed stage. See [CHANGELOG](../CHANGELOG.md).
 
-| Platform | Stable 0.1.19 asset | Preview 0.1.9 asset | Package |
+| Platform | Stable 0.1.20 asset | Preview 0.1.9 asset | Package |
 | --- | --- | --- | --- |
-| Windows x64 | `better-agent-dashboard_0.1.19_windows_x64.exe` | `better-agent-dashboard_0.1.9_windows_x64.exe` | NSIS `.exe` |
-| Mac Apple Silicon | `better-agent-dashboard_0.1.19_macos_arm64.dmg` | `better-agent-dashboard_0.1.9_macos_arm64.dmg` | `.dmg` |
-| Mac Intel | `better-agent-dashboard_0.1.19_macos_x64.dmg` | `better-agent-dashboard_0.1.9_macos_x64.dmg` | `.dmg` |
-| Linux | `better-agent-dashboard_0.1.19_linux_amd64.deb` | `better-agent-dashboard_0.1.9_linux_amd64.deb` | `.deb` |
+| Windows x64 | `better-agent-dashboard_0.1.20_windows_x64.exe` | `better-agent-dashboard_0.1.9_windows_x64.exe` | NSIS `.exe` |
+| Mac Apple Silicon | `better-agent-dashboard_0.1.20_macos_arm64.dmg` | `better-agent-dashboard_0.1.9_macos_arm64.dmg` | `.dmg` |
+| Mac Intel | `better-agent-dashboard_0.1.20_macos_x64.dmg` | `better-agent-dashboard_0.1.9_macos_x64.dmg` | `.dmg` |
+| Linux | `better-agent-dashboard_0.1.20_linux_amd64.deb` | `better-agent-dashboard_0.1.9_linux_amd64.deb` | `.deb` |
 
-Use the platform asset on the release page. Separate GitHub Actions candidates may require sign-in and expire. Linux and Windows packages are unsigned; macOS uses ad-hoc signing without notarization. There is no signed updater feed. This release adds no owner installation, physical-device or real BAT/model acceptance evidence. A Linux persistent native credential vault remains outside this delivery; a GitHub release label does not establish real-device stability.
+Use the platform asset on the release page. Separate GitHub Actions candidates may require sign-in and expire. Linux and Windows packages are unsigned; macOS uses ad-hoc signing without notarization. There is no signed updater feed. See the delivery record for the scope of package checks and development tests. A Linux persistent native credential vault remains outside this delivery; a GitHub release label does not establish real-device stability.
 
 ### Update an existing desktop
 
-For Windows, download `better-agent-dashboard_0.1.19_windows_x64.exe`, quit Dashboard through its tray menu, then run the installer. Preserve the existing application data; do not delete the Connector journal or credentials. Existing unsigned test packages cannot use the in-app signed update path. Other platforms use their matching package above.
+For Windows, download `better-agent-dashboard_0.1.20_windows_x64.exe`, quit Dashboard through its tray menu, then run the installer. Preserve the existing application data; do not delete the Connector journal or credentials. Existing unsigned test packages cannot use the in-app signed update path. Other platforms use their matching package above.
 
-Current candidate checks build older Connector cores from pinned published 0.2.12 and 0.2.23 sources, then exercise the upgrade to the candidate while checking retained identity, data and original operations. The candidate must have a higher Connector version; same-version comparisons are refused. The published 0.2.23 release used the 0.2.12 and 0.2.23 baselines. These core fixtures do not exercise an old desktop installer upgrading to a new installer or establish recovery on your machine. Final source and passed CI evidence are recorded in [delivery status](product/implementation-status.md).
+Windows upgrade tests built the 0.2.12 and 0.2.23 cores from pinned sources and checked identity, data and original operations after upgrading to 0.2.24. Installer upgrades and recovery on individual computers require separate checks. See [delivery status](product/implementation-status.md).
 
 ## First launch: your local Connector
 
@@ -94,7 +94,7 @@ The adjustable left tree keeps the selected conversation, reply controls and res
 
 ### Check yesterday’s merges and pick up work
 
-**Source build, pending release.** A compatible Connector offers **Work map** after setup.
+**Available in Connector 0.2.24.** A compatible Connector offers **Work map** after setup.
 Open it from a PM workspace for **Workspace map**. If the map is empty, check membership
 and the project and Work bindings. For PR updates, check the project's authorized GitHub sync.
 
@@ -343,10 +343,10 @@ write permission from each one that exists, for example
 `chmod g-w,o-w ~/.config ~/.local/bin`.
 
 Both published versions include the installer. Pin the same tag for the bootstrap
-and installation. For stable **v0.2.23**:
+and installation. For stable **v0.2.24**:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/TED-H-com/bat-agent-connector/v0.2.23/scripts/install.sh | sh -s -- --tag v0.2.23 --channel-check stable
+curl -fsSL https://raw.githubusercontent.com/TED-H-com/bat-agent-connector/v0.2.24/scripts/install.sh | sh -s -- --tag v0.2.24 --channel-check stable
 ```
 
 For prerelease **v0.2.13-preview.20261022**:

@@ -259,6 +259,7 @@ REQUIRED_PAGES_INPUTS = (
     "docs/windows.md",
     "docs/windows.zh-TW.md",
     "docs/design/managed-installation.md",
+    "docs/design/work-map.md",
     "docs/product/progress-2026-10-12.md",
     "docs/product/progress-2026-10-14.md",
     "docs/product/progress-2026-10-16.md",

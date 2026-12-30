@@ -4,24 +4,24 @@
 
 ## 選擇相符的安裝包
 
-截至 0.2.23 於 2026-12-25 14:30:07 UTC 發布時，最新[穩定版下載](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.23)為 Connector **0.2.23**／desktop **0.1.19**，完整來源記錄於 `release-manifest.json`。[已發布預覽版（prerelease）](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.13-preview.20261022)為 Connector **0.2.13**／desktop **0.1.9**，來源 `437ee6a7143a82e32eae1d6a008203b2df072aaf`。下載所選版本的相符平台套件及其 `release-manifest.json`、`SHA256SUMS`。每版各有 wheel、sdist、deb、兩個 DMG、Windows 安裝器、來源清單與校驗碼，共八檔。CI 與安裝 fixture 不代表原生或實機驗收。
+截至 0.2.24 於 2026-12-30 01:26:00 UTC 發布時，最新[穩定版下載](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.24)為 Connector **0.2.24**／desktop **0.1.20**，完整來源記錄於 `release-manifest.json`。[已發布預覽版（prerelease）](https://github.com/TED-H-com/bat-agent-connector/releases/tag/v0.2.13-preview.20261022)為 Connector **0.2.13**／desktop **0.1.9**，來源 `437ee6a7143a82e32eae1d6a008203b2df072aaf`。下載所選版本的相符平台套件及其 `release-manifest.json`、`SHA256SUMS`。每版各有 wheel、sdist、deb、兩個 DMG、Windows 安裝器、來源清單與校驗碼，共八檔。CI 與安裝 fixture 不代表原生或實機驗收。
 
-Connector 0.2.23／Desktop 0.1.19 修正 uv 乾淨工作區的自動更新問題，並隔離託管安裝與快取。回滾預檢會核對憑證與註冊收據格式，支援經過驗證的 0.2.22 安裝。 完整變更見 [CHANGELOG](../CHANGELOG.md)。
+Connector 0.2.24／Desktop 0.1.20 新增工作地圖，可查昨天合併的 PR、目前卡點和跨代理接續預覽。14 天開發漏斗中，每個開發工作階段在各確證階段最多計一次。 完整變更見 [CHANGELOG](../CHANGELOG.md)。
 
-| 平台 | 穩定版 0.1.19 資產 | 預覽版 0.1.9 資產 | 格式 |
+| 平台 | 穩定版 0.1.20 資產 | 預覽版 0.1.9 資產 | 格式 |
 | --- | --- | --- | --- |
-| Windows x64 | `better-agent-dashboard_0.1.19_windows_x64.exe` | `better-agent-dashboard_0.1.9_windows_x64.exe` | NSIS `.exe` |
-| Mac Apple Silicon | `better-agent-dashboard_0.1.19_macos_arm64.dmg` | `better-agent-dashboard_0.1.9_macos_arm64.dmg` | `.dmg` |
-| Mac Intel | `better-agent-dashboard_0.1.19_macos_x64.dmg` | `better-agent-dashboard_0.1.9_macos_x64.dmg` | `.dmg` |
-| Linux | `better-agent-dashboard_0.1.19_linux_amd64.deb` | `better-agent-dashboard_0.1.9_linux_amd64.deb` | `.deb` |
+| Windows x64 | `better-agent-dashboard_0.1.20_windows_x64.exe` | `better-agent-dashboard_0.1.9_windows_x64.exe` | NSIS `.exe` |
+| Mac Apple Silicon | `better-agent-dashboard_0.1.20_macos_arm64.dmg` | `better-agent-dashboard_0.1.9_macos_arm64.dmg` | `.dmg` |
+| Mac Intel | `better-agent-dashboard_0.1.20_macos_x64.dmg` | `better-agent-dashboard_0.1.9_macos_x64.dmg` | `.dmg` |
+| Linux | `better-agent-dashboard_0.1.20_linux_amd64.deb` | `better-agent-dashboard_0.1.9_linux_amd64.deb` | `.deb` |
 
-請使用發布頁的相符平台資產；另行提供的 GitHub Actions 候選 artifact 可能要求登入，也會到期。Linux 與 Windows 套件未簽章；macOS 採 ad-hoc 簽章，未公證。沒有 signed updater feed。本版不新增 owner 安裝、實體裝置或真 BAT／模型驗收證據。Linux 原生憑證持久儲存仍不在本次交付範圍；GitHub 發布標記不等於實機穩定性通過。
+請使用發布頁的相符平台資產；另行提供的 GitHub Actions 候選 artifact 可能要求登入，也會到期。Linux 與 Windows 套件未簽章；macOS 採 ad-hoc 簽章，未公證。沒有 signed updater feed。套件驗證與開發測試的範圍見交付紀錄。Linux 原生憑證持久儲存仍不在本次交付範圍；GitHub 發布標記不等於實機穩定性通過。
 
 ### 更新既有桌面安裝
 
-Windows 請下載 `better-agent-dashboard_0.1.19_windows_x64.exe`，從系統匣退出 Dashboard，再執行安裝器。保留既有應用程式資料，不刪除 Connector journal 或憑證。既有未簽章測試包無法透過內建簽章更新安裝；其他平台使用上表的相符套件。
+Windows 請下載 `better-agent-dashboard_0.1.20_windows_x64.exe`，從系統匣退出 Dashboard，再執行安裝器。保留既有應用程式資料，不刪除 Connector journal 或憑證。既有未簽章測試包無法透過內建簽章更新安裝；其他平台使用上表的相符套件。
 
-目前候選版檢查分別由 Connector 0.2.12 與 0.2.23 的固定發布來源建置舊核心，再升級至候選版，核對原身分、資料與操作保留。候選版的 Connector 版本必須較高；同版本比較會被拒絕。已發布的 0.2.23 使用 0.2.12 與 0.2.23 基準。這些核心 fixture 未執行舊桌面安裝器到新安裝器的完整升級，也不代表已在你的機器修復；最終來源與已通過的 CI 證據見[交付狀態](product/implementation-status.md)。
+Windows 升級測試從 0.2.12 與 0.2.23 的固定來源各自建置核心，升級至 0.2.24 後核對身分、資料和原始操作。舊版桌面安裝程式的完整升級與個別電腦的復原仍需另行驗證。詳見[交付狀態](product/implementation-status.md)。
 
 ## 首次啟動：你的本機 Connector
 
@@ -91,7 +91,7 @@ Claude 的回合識別碼時也可選用 Claude。其他主機可將工作包當
 
 ### 看昨天合併了什麼，再選今天要接的工作
 
-**原始碼已提供，待發布。** 相容的 Connector 完成設定後可開啟「工作地圖」。
+**Connector 0.2.24 已提供。** 相容的 Connector 完成設定後可開啟「工作地圖」。
 從 PM 工作區進入時，會看到該區的「工作區地圖」。清單空白時，請核對工作區成員資格、專案和工作綁定。
 若要更新 PR，請確認專案已授權 GitHub 同步。
 
@@ -274,7 +274,7 @@ Ubuntu 預設 umask 為 002，uv 等安裝程式建立的這兩個目錄會是 `
 兩個已發布版本都含驗證安裝器；啟動腳本與安裝須使用同一 tag。穩定版：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/TED-H-com/bat-agent-connector/v0.2.23/scripts/install.sh | sh -s -- --tag v0.2.23 --channel-check stable
+curl -fsSL https://raw.githubusercontent.com/TED-H-com/bat-agent-connector/v0.2.24/scripts/install.sh | sh -s -- --tag v0.2.24 --channel-check stable
 ```
 
 預覽版：

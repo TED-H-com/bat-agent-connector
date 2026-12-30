@@ -10,6 +10,12 @@ blocks network connections. `/prototype/v1.3/` remains a separate simulated work
 preview; neither is evidence of live execution. Preview links to existing product
 views open the demo in a new tab, preserving the preview's draft and work.
 
+The [Work map example](index.html#work-map) uses synthetic data and native HTML disclosures.
+It shows why two PRs can merge during a week with only one new PR, and how two sessions can
+reach merge through one PR. The sample runs locally with JavaScript disabled.
+
+[工作地圖範例](index.html#work-map)使用合成資料，可展開每列查看 PR 流量、同批漏斗與接續提示。此範例不連線，停用 JavaScript 仍可操作。
+
 ## What the page explains
 
 The product introduction follows one project journey: understand its state, find a

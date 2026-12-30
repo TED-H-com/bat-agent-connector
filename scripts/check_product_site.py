@@ -251,6 +251,7 @@ def main() -> None:
         ROOT / "docs/windows.md",
         ROOT / "docs/windows.zh-TW.md",
         ROOT / "docs/design/managed-installation.md",
+        ROOT / "docs/design/work-map.md",
         ROOT / "docs/product/progress-2026-10-12.md",
         ROOT / "docs/product/progress-2026-10-14.md",
         ROOT / "docs/product/progress-2026-10-16.md",

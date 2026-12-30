@@ -4,7 +4,7 @@
 
 ## English
 
-**Source build, pending release.** [Open the map](../getting-started.md#check-yesterdays-merges-and-pick-up-work)
+**Available in Connector 0.2.24.** [Open the map](../getting-started.md#check-yesterdays-merges-and-pick-up-work)
 to check deliveries and open work. **Yesterday → PRs merged** lists merges during that day.
 **Where to pick up** shows current blockers, PRs awaiting merge and topics idle for at least 72 hours.
 Expand a topic to check its sources and next step. A merged PR may still have pending acceptance.
@@ -68,7 +68,7 @@ cannot identify the model that actually ran.
 
 ## 繁體中文
 
-**原始碼已提供，待發布。** [開啟地圖](../getting-started.zh-TW.md#看昨天合併了什麼再選今天要接的工作)，選「昨天」→「已合併 PR」，就能查當天合併的紀錄。
+**Connector 0.2.24 已提供。** [開啟地圖](../getting-started.zh-TW.md#看昨天合併了什麼再選今天要接的工作)，選「昨天」→「已合併 PR」，就能查當天合併的紀錄。
 「今天接哪件工作」會優先列出目前阻塞、待合併及至少 72 小時未更新的主題。展開主題可看來源與下一步。
 PR 合併後，驗收可能仍未通過。工作核准和部署成功也各自需要證據。
 
